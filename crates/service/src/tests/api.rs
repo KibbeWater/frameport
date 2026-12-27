@@ -119,6 +119,18 @@ async fn a_directory_has_one_service() {
 }
 
 #[tokio::test]
+async fn a_new_version_only_takes_over_if_nobody_stops_the_service() {
+    for stop in [None, Some(StopMode::Drain), Some(StopMode::Now)] {
+        let desk = Device::new().await;
+        desk.service.stopper().hand_over();
+        if let Some(mode) = stop {
+            desk.service.stopper().request(mode);
+        }
+        assert_eq!(soon(desk.service.wait()).await, stop.is_none());
+    }
+}
+
+#[tokio::test]
 async fn a_drain_finishes_the_current_shot_only() {
     let desk = Device::new().await;
     let batch =

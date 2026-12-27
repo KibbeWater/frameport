@@ -66,15 +66,14 @@ pub async fn run(home: Layout, options: RunOptions) -> Result<()> {
             let Some(program) = program else { return };
             launch::replaced(&program).await;
             tracing::info!("another version was installed, it takes over after the active shots");
-            stop.request(StopMode::Drain);
+            stop.hand_over();
         }
     });
-    service.wait().await;
+    let start_again = service.wait().await;
     watcher.abort();
     new_version.abort();
     tracing::info!("the service has stopped");
-    // It only ends by itself when it asked for the stop.
-    if program.is_some() && new_version.await.is_ok() {
+    if start_again {
         return launch::again(&home, program.as_deref()).await;
     }
     Ok(())

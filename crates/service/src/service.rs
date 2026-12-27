@@ -25,7 +25,10 @@ use semver::Version;
 use std::{
     collections::BTreeMap,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::{
@@ -100,6 +103,8 @@ pub(crate) struct Inner {
     /// Goes up when the queue, a connection or a request changed.
     wake: watch::Sender<u64>,
     stop: watch::Sender<Option<StopMode>>,
+    /// Another version waits to take over.
+    hand_over: AtomicBool,
     work: watch::Sender<Work>,
     problems: Mutex<BTreeMap<&'static str, Error>>,
     tasks: Mutex<JoinSet<()>>,
@@ -180,6 +185,12 @@ impl Inner {
     }
 
     pub fn request_stop(&self, mode: StopMode) {
+        // Whoever stops the service while it hands over does not want a new one.
+        self.hand_over.store(false, Ordering::Relaxed);
+        self.stop_with(mode);
+    }
+
+    fn stop_with(&self, mode: StopMode) {
         self.stop.send_if_modified(|stop| {
             // A drain can be cut short, but not the other way around.
             let stronger = *stop != Some(StopMode::Now) && *stop != Some(mode);
@@ -275,6 +286,12 @@ impl Stopper {
     pub fn request(&self, mode: StopMode) {
         self.0.request_stop(mode);
     }
+
+    /// Stops after the active shots, and `wait` then asks for a new start.
+    pub fn hand_over(&self) {
+        self.0.hand_over.store(true, Ordering::Relaxed);
+        self.0.stop_with(StopMode::Drain);
+    }
 }
 
 /// Why a start did not lead to a running service.
@@ -348,6 +365,7 @@ impl Service {
             submitting: tokio::sync::Mutex::default(),
             wake: watch::Sender::new(0),
             stop: watch::Sender::new(None),
+            hand_over: AtomicBool::new(false),
             work: watch::Sender::new(Work::default()),
             problems: Mutex::default(),
             tasks: Mutex::default(),
@@ -392,7 +410,7 @@ impl Service {
     }
 
     /// Returns once a stop was requested and everything is closed.
-    pub async fn wait(mut self) {
+    pub async fn wait(mut self) -> bool {
         let inner = self.inner.clone();
         let mut stop = inner.stop.subscribe();
         // The sender lives in `inner`, so waiting cannot fail.
@@ -415,6 +433,7 @@ impl Service {
         self.end_tasks().await;
         inner.local.stop(StopMode::Now).await;
         inner.network.close().await;
+        inner.hand_over.load(Ordering::Relaxed)
     }
 
     pub async fn stop(self, mode: StopMode) {
