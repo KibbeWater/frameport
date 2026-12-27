@@ -70,9 +70,11 @@ A JAR, a ZIP or an unpacked folder is checked and copied into Frameport's store.
 ```sh
 frameport catalog search sodium --kind mod --minecraft 26.3
 frameport catalog resolve AANobbMI --minecraft 26.3 --json
+frameport catalog search complementary --kind shader --minecraft 26.3
+frameport catalog resolve HVnmMxH1 --kind shader --minecraft 26.3 --json
 ```
 
-`search` lists projects with their licence. `resolve` downloads one release with the mods it depends on, pins them by digest and prints entries for `mods`. These two commands are the only ones that [contact Modrinth](privacy.md#modrinth).
+`search` lists projects with their licence. `resolve` downloads one release and pins it by digest. For a mod it adds the mods it depends on and prints entries for `mods`. For `--kind shader` or `--kind resource_pack` it prints the same as `assets import`. The `content` goes into `shader` or `resource_packs`. A shader must support Iris. If a pack requires something else, `warnings` names it. These two commands are the only ones that [contact Modrinth](privacy.md#modrinth).
 
 Your licence to use a mod or shader is between you and its author. Sending a file to your own worker is still a copy.
 

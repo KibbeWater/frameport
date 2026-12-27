@@ -116,6 +116,21 @@ fn catalog(base: &str) -> Routes {
     let projects = r#"[{"id":"TOP","title":"Top","license":{"id":"MIT","name":"","url":null}},
         {"id":"LIB","title":"Lib","license":{"id":"LicenseRef-Custom","name":"","url":null}},
         {"id":"OTHER","title":"Other","license":null}]"#;
+    // Packs use the same shape with another loader and a ZIP.
+    let pack = |project, id, dependencies, data, loader| {
+        entry(project, id, "1.0", "release", "2026-01-01T00:00:00Z", dependencies, data)
+            .json(base)
+            .replace("fabric", loader)
+            .replace(".jar", ".zip")
+    };
+    let glow_needs = r#"{"version_id":null,"project_id":"LIB","file_name":null,"dependency_type":"required"},
+        {"version_id":null,"project_id":null,"file_name":"extra.zip","dependency_type":"required"},
+        {"version_id":null,"project_id":"TOP","file_name":null,"dependency_type":"optional"}"#;
+    let shader = zip(&[("shaders/shaders.properties", b"")]);
+    let resources = zip(&[("pack.mcmeta", br#"{"pack":{"description":"","min_format":1,"max_format":99}}"#)]);
+    let glow = pack("GLOW", "glow1", "", &shader, r#"iris","optifine"#);
+    let glow_old = pack("GLOW", "glow0", "", &shader, "optifine");
+    let stones = pack("STONES", "stones1", glow_needs, &resources, "minecraft");
     let search = r#"{"hits":[{"project_id":"TOP","title":"Top","description":"Demo","license":"MIT","downloads":7}],
         "offset":0,"limit":30,"total_hits":1}"#;
     let ok = |text: String| (200, "", text.into_bytes());
@@ -134,6 +149,11 @@ fn catalog(base: &str) -> Routes {
         ("version/down", (503, "", vec![])),
         ("version/moved", (302, "location: http://example.invalid/\r\n", vec![])),
         ("version/odd", ok("<html>".into())),
+        ("project/GLOW/version", ok(format!("[{glow}]"))),
+        ("version/glow0", ok(glow_old)),
+        ("version/stones1", ok(stones)),
+        ("files/glow1.zip", (200, "", shader)),
+        ("files/stones1.zip", (200, "", resources)),
         ("files/top1.jar", (200, "", top)),
         ("files/lib1.jar", (200, "", lib)),
         ("files/oth1.jar", (200, "", other)),
@@ -184,10 +204,54 @@ async fn installs_a_mod_with_its_dependencies() {
 }
 
 #[tokio::test]
+async fn installs_shaders_and_resource_packs() {
+    let server = Server::start(catalog).await;
+    let client = server.client();
+    let store = Arc::new(DirStore::new());
+    let install = async |project: &str, version, kind| {
+        client.install_pack(project, version, "26.3", kind, store.clone(), &Limits::default()).await
+    };
+    for (project, id, version, kind, needs) in [
+        ("GLOW", "glow1", None, ImportKind::Shader, &[][..]),
+        (
+            "STONES",
+            "stones1",
+            Some("stones1"),
+            ImportKind::ResourcePack,
+            &["STONES also needs LIB. Add it yourself.", "STONES also needs extra.zip. Add it yourself."],
+        ),
+    ] {
+        let ImportResult::Pack { content: PackContent::Zip { asset }, warnings, .. } =
+            install(project, version, kind).await.unwrap()
+        else {
+            panic!("{project} is a ZIP");
+        };
+        assert_eq!(
+            (asset.filename, warnings),
+            (format!("{project}-1.0.zip"), needs.iter().map(|n| n.to_string()).collect())
+        );
+        let source = ContentSource::Modrinth { project_id: project.into(), version_id: id.into() };
+        assert_eq!(asset.source, source);
+        assert!(store.path(&asset.digest).is_ok());
+    }
+    assert_eq!(store.count(), 2);
+    let requests = server.requests();
+    let query = requests.iter().find(|r| r.contains("project/GLOW/version")).unwrap();
+    assert!(query.contains("loaders=%5B%22iris%22%5D"), "{query}");
+
+    let e = install("GLOW", Some("glow0"), ImportKind::Shader).await.unwrap_err();
+    assert_eq!((e.code, e.available.as_deref()), (ErrorCode::ProfileMismatch, Some("optifine")));
+    let e = install("STONES", Some("stones1"), ImportKind::Shader).await.unwrap_err();
+    assert_eq!((e.code, e.available.as_deref()), (ErrorCode::ProfileMismatch, Some("minecraft")));
+    let e = install("TOP", None, ImportKind::Mod).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+}
+
+#[tokio::test]
 async fn a_bad_download_is_not_stored() {
     let server = Server::start(catalog).await;
     let client = server.client();
-    let resolved = client.resolve("LIB", None, "26.3", ImportKind::Mod).await.unwrap();
+    let resolved = client.resolve("LIB", None, "26.3").await.unwrap();
     let release = &resolved.releases[0];
     assert_eq!((release.version.as_str(), release.license.as_deref()), ("2.0", Some("LicenseRef-Custom")));
     let store = Arc::new(DirStore::new());
@@ -200,7 +264,7 @@ async fn problems_are_clear() {
     let server = Server::start(catalog).await;
     let client = server.client();
     let resolve = async |project: &str, version: Option<&str>| {
-        client.resolve(project, version, "26.3", ImportKind::Mod).await.unwrap_err()
+        client.resolve(project, version, "26.3").await.unwrap_err()
     };
     let busy = resolve("TOP", Some("busy")).await;
     assert!(busy.retryable && busy.message.contains("17 seconds"));

@@ -169,7 +169,7 @@ impl Reply {
             R::ProfilesList => Self::Profiles(read(value)?),
             R::ProfilesGet { .. } | R::ProfilesSave { .. } => Self::Profile(read(value)?),
             R::ProfilesDiff { .. } | R::ProfilesSync { .. } => Self::Diff(read(value)?),
-            R::AssetsImport { .. } => Self::Import(read(value)?),
+            R::AssetsImport { .. } | R::CatalogResolvePack { .. } => Self::Import(read(value)?),
             R::CatalogSearch { .. } => Self::Catalog(read(value)?),
             R::CatalogResolve { .. } => Self::Mods(read(value)?),
             R::JobsGet { .. } | R::JobsCancel { .. } | R::JobsRetry { .. } => Self::Job(read(value)?),

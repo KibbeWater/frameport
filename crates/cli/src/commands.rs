@@ -10,9 +10,9 @@ use crate::{
 use frameport_core::{
     Error, ErrorCode, ExitCode, Result, Stage,
     api::{
-        AttemptLog, CacheInfo, Capabilities, CatalogProject, Discovery, Empty, ImportResult, JobFilter,
-        PairingSession, Request, Settings, Status, SubmitBatch, SubmitShot, Submitted, SupportBundle,
-        WorkerEntry,
+        AttemptLog, CacheInfo, Capabilities, CatalogProject, Discovery, Empty, ImportKind, ImportResult,
+        JobFilter, PairingSession, Request, Settings, Status, SubmitBatch, SubmitShot, Submitted,
+        SupportBundle, WorkerEntry,
     },
     job::{Artifacts, Job},
     manifest::ValidationReport,
@@ -128,10 +128,16 @@ pub async fn catalog(session: &Session, command: args::Catalog) -> Result<Reply>
             let found: Vec<CatalogProject> = session.client().await?.call(request).await?;
             Reply::new(&found, text::catalog(&found))
         }
-        args::Catalog::Resolve { project, version, minecraft } => {
-            let request = Request::CatalogResolve { project_id: project, version_id: version, minecraft };
-            let mods: Vec<ModEntry> = session.client().await?.call(request).await?;
-            Reply::new(&mods, text::mods(&mods))
+        args::Catalog::Resolve { project: project_id, kind, version: version_id, minecraft } => {
+            let client = session.client().await?;
+            if kind == ImportKind::Mod {
+                let request = Request::CatalogResolve { project_id, version_id, minecraft };
+                let mods: Vec<ModEntry> = client.call(request).await?;
+                return Reply::new(&mods, text::mods(&mods));
+            }
+            let request = Request::CatalogResolvePack { project_id, version_id, kind, minecraft };
+            let pack: ImportResult = client.call(request).await?;
+            Reply::new(&pack, text::imported(&pack))
         }
     }
 }

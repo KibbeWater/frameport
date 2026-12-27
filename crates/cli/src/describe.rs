@@ -90,7 +90,14 @@ const COMMANDS: &[Meta] = &[
     meta("profiles delete", &["profiles.delete"], &[E::InvalidInput, E::NotFound]),
     meta("assets import", &["assets.import"], &[E::InvalidInput]),
     meta("catalog search", &["catalog.search"], &[E::InvalidInput]),
-    meta("catalog resolve", &["catalog.resolve"], &[E::InvalidInput, E::IncompatibleProfile, E::NotFound]),
+    Meta {
+        constraints: &["The output schema is the second one for a shader or resource pack."],
+        ..meta(
+            "catalog resolve",
+            &["catalog.resolve", "catalog.resolve_pack"],
+            &[E::InvalidInput, E::IncompatibleProfile, E::NotFound],
+        )
+    },
     Meta {
         service: false,
         input: &["shot", "batch"],

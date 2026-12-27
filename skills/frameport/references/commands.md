@@ -166,7 +166,9 @@ Output: one value with `--json`. Schema: `catalog.search`. Exit codes: 0, 1, 2, 
 
 ## `frameport catalog resolve`
 
-Download a pinned release with its dependencies.
+Download a pinned release, for mods with their dependencies.
+
+What a shader or resource pack requires is listed as a warning.
 
 ```sh
 frameport catalog resolve [OPTIONS] --minecraft <MINECRAFT> <PROJECT>
@@ -175,9 +177,12 @@ frameport catalog resolve [OPTIONS] --minecraft <MINECRAFT> <PROJECT>
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `PROJECT` | string | yes |  | Project ID from `catalog search`. |
+| `--kind` | `mod`, `shader`, `resource_pack` | no | `mod` | Kind of project. |
 | `--minecraft` | string | yes |  | Minecraft version that must be supported. |
 
-Output: one value with `--json`. Schema: `catalog.resolve`. Exit codes: 0, 1, 2, 3, 8, 12, 14.
+The output schema is the second one for a shader or resource pack.
+
+Output: one value with `--json`. Schema: `catalog.resolve`, `catalog.resolve_pack`. Exit codes: 0, 1, 2, 3, 8, 12, 14.
 
 ## `frameport validate`
 

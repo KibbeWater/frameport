@@ -453,6 +453,23 @@ async fn the_description_needs_no_service() {
 }
 
 #[tokio::test]
+async fn packs_are_resolved_by_kind() {
+    let service = Service::start().await;
+    let source = json!({"kind": "modrinth", "project_id": "GLOW", "version_id": "glow1"});
+    let digest = format!("b3:{}", "0".repeat(64));
+    let asset = json!({"digest": digest, "size": 7, "filename": "glow.zip", "source": source});
+    let content = json!({"kind": "zip", "asset": asset});
+    let pack = json!({"kind": "pack", "content": content, "options": [], "presets": [], "warnings": []});
+    service.fake.respond("catalog.resolve_pack", Ok(pack.clone()));
+    service.fake.respond("catalog.resolve", Ok(json!([])));
+    let resolve = ["catalog", "resolve", "GLOW", "--minecraft", "26.3", "--json"];
+    let out = service.run(&[&resolve[..], &["--kind", "shader"]].concat()).await;
+    assert_eq!((out.code, out.json()), (0, pack));
+    let out = service.run(&resolve).await;
+    assert_eq!((out.code, out.json()), (0, json!([])));
+}
+
+#[tokio::test]
 async fn an_mcp_wait_that_timed_out_continues_without_repeats() {
     let service = Service::start().await;
     for id in ["job_a", "job_b"] {

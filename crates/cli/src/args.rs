@@ -176,10 +176,15 @@ pub enum Catalog {
         #[arg(long)]
         minecraft: String,
     },
-    /// Download a pinned release with its dependencies
+    /// Download a pinned release, for mods with their dependencies
+    ///
+    /// What a shader or resource pack requires is listed as a warning.
     Resolve {
         /// Project ID from `catalog search`
         project: String,
+        /// Kind of project
+        #[arg(long, value_parser = import_kind(), default_value = "mod")]
+        kind: ImportKind,
         /// Exact version ID. Defaults to the newest compatible release
         #[arg(long)]
         version: Option<String>,
@@ -567,6 +572,7 @@ mod tests {
             "assets import pack.zip --kind resource_pack",
             "catalog search sodium --minecraft 26.3",
             "catalog resolve AANobbMI --minecraft 26.3",
+            "catalog resolve HVnmMxH1 --kind shader --minecraft 26.3",
             "validate shot.json --worker desktop --json",
             "submit shot.json --worker desktop --output ./renders --json",
             "submit shot.json --worker desktop --output ./renders --project film",

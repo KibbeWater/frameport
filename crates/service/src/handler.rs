@@ -73,6 +73,13 @@ impl Handler for Api {
                 }
                 reply(mods)
             }
+            Request::CatalogResolvePack { project_id, version_id, kind, minecraft } => {
+                let store = Arc::new(ProfileObjects(inner.store.objects.clone()));
+                let version = version_id.as_deref();
+                let limits = Limits::default();
+                let modrinth = Modrinth::new(None)?;
+                reply(modrinth.install_pack(&project_id, version, &minecraft, kind, store, &limits).await?)
+            }
 
             Request::Validate(shot) => reply(inner.validate(*shot).await?),
             Request::Submit(shot) => reply(inner.submit_shot(*shot).await?),

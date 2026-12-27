@@ -220,30 +220,15 @@ impl Modrinth {
             .collect())
     }
 
-    /// Pins a release and everything it requires. Without `version_id` the
-    /// newest suitable release is chosen, preferring stable ones.
+    /// Pins a mod and everything it requires. Without `version_id` the newest
+    /// suitable release is chosen, preferring stable ones.
     pub async fn resolve(
         &self,
         project: &str,
         version_id: Option<&str>,
         minecraft: &str,
-        kind: ImportKind,
     ) -> Result<Resolved> {
-        let root = match version_id {
-            Some(id) => {
-                let version = self.version(id).await?;
-                // The project may be given as a slug, so ask rather than compare.
-                if version.project_id != project
-                    && self.get::<Project>(&["project", project], &[]).await?.id != version.project_id
-                {
-                    return Err(Error::invalid("That release belongs to a different project."));
-                }
-                version
-            }
-            None => self.newest(project, minecraft, kind).await?,
-        };
-        check_supports(&root, minecraft, kind)?;
-
+        let root = self.choose(project, version_id, minecraft, ImportKind::Mod).await?;
         let mut pins = HashMap::new();
         let (chosen, warnings) = loop {
             // Every round adds a pin for another project, so this ends.
@@ -265,6 +250,30 @@ impl Modrinth {
             })
             .collect::<Result<_>>()?;
         Ok(Resolved { releases, warnings })
+    }
+
+    async fn choose(
+        &self,
+        project: &str,
+        version_id: Option<&str>,
+        minecraft: &str,
+        kind: ImportKind,
+    ) -> Result<ApiVersion> {
+        let version = match version_id {
+            Some(id) => {
+                let version = self.version(id).await?;
+                // The project may be given as a slug, so ask rather than compare.
+                if version.project_id != project
+                    && self.get::<Project>(&["project", project], &[]).await?.id != version.project_id
+                {
+                    return Err(Error::invalid("That release belongs to a different project."));
+                }
+                version
+            }
+            None => self.newest(project, minecraft, kind).await?,
+        };
+        check_supports(&version, minecraft, kind)?;
+        Ok(version)
     }
 
     /// Follows requirements from `root`. `None` means a release that had been
@@ -357,7 +366,7 @@ impl Modrinth {
         store: Arc<dyn ObjectStore>,
         limits: &Limits,
     ) -> Result<(Vec<ModEntry>, Vec<String>)> {
-        let resolved = self.resolve(project, version_id, minecraft, ImportKind::Mod).await?;
+        let resolved = self.resolve(project, version_id, minecraft).await?;
         let mut warnings = resolved.warnings;
         let mut mods = Vec::new();
         for release in &resolved.releases {
@@ -369,6 +378,34 @@ impl Modrinth {
             }
         }
         Ok((mods, warnings))
+    }
+
+    /// Downloads one shader or resource pack. What it requires could be of any
+    /// kind, so that is only reported.
+    pub async fn install_pack(
+        &self,
+        project: &str,
+        version_id: Option<&str>,
+        minecraft: &str,
+        kind: ImportKind,
+        store: Arc<dyn ObjectStore>,
+        limits: &Limits,
+    ) -> Result<ImportResult> {
+        if kind == ImportKind::Mod {
+            return Err(Error::invalid("Mods are resolved with `catalog.resolve`."));
+        }
+        let version = self.choose(project, version_id, minecraft, kind).await?;
+        let from = &version.project_id;
+        let needs = version.dependencies.iter().filter(|d| d.dependency_type == "required").map(|d| {
+            let what = d.project_id.as_deref().or(d.file_name.as_deref()).unwrap_or("another file");
+            format!("{from} also needs {what}. Add it yourself.")
+        });
+        let needs: Vec<String> = needs.collect();
+        let mut result = self.download(&self.release(version, None)?, kind, store, limits).await?;
+        if let ImportResult::Pack { warnings, .. } = &mut result {
+            warnings.extend(needs);
+        }
+        Ok(result)
     }
 
     /// Downloads a release, checks its SHA-512 and imports it like a local
@@ -545,8 +582,13 @@ impl Modrinth {
 fn check_supports(version: &ApiVersion, minecraft: &str, kind: ImportKind) -> Result<()> {
     let (_, loader) = category(kind);
     let name = format!("{} {}", version.project_id, version.version_number);
-    if kind == ImportKind::Mod && !version.loaders.iter().any(|l| l == loader) {
-        return Err(catalog_error(ErrorCode::ProfileMismatch, format!("{name} is not a Fabric mod."))
+    if !version.loaders.iter().any(|l| l == loader) {
+        let wanted = match kind {
+            ImportKind::Mod => "a Fabric mod",
+            ImportKind::Shader => "a shader pack for Iris",
+            ImportKind::ResourcePack => "a resource pack",
+        };
+        return Err(catalog_error(ErrorCode::ProfileMismatch, format!("{name} is not {wanted}."))
             .versions(loader, version.loaders.join(", ")));
     }
     if !version.game_versions.iter().any(|v| v == minecraft) {

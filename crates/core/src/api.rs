@@ -84,6 +84,10 @@ pub enum Request {
     /// Resolves and downloads a pinned release with dependencies. -> `Vec<ModEntry>`
     #[serde(rename = "catalog.resolve")]
     CatalogResolve { project_id: String, version_id: Option<String>, minecraft: String },
+    /// The same for one shader or resource pack. Names what it requires in the
+    /// warnings and does not download that. -> `ImportResult`
+    #[serde(rename = "catalog.resolve_pack")]
+    CatalogResolvePack { project_id: String, version_id: Option<String>, kind: ImportKind, minecraft: String },
 
     /// -> `ValidationReport`
     #[serde(rename = "validate")]
@@ -464,7 +468,8 @@ pub fn result_schemas() -> Vec<(&'static str, schemars::Schema)> {
         "profiles.save" => ProfileRevision, "profiles.delete" => Empty,
         "profiles.diff" => DiffReport, "profiles.sync" => DiffReport,
         "assets.import" => ImportResult, "catalog.search" => Vec<CatalogProject>,
-        "catalog.resolve" => Vec<ModEntry>, "validate" => ValidationReport,
+        "catalog.resolve" => Vec<ModEntry>, "catalog.resolve_pack" => ImportResult,
+        "validate" => ValidationReport,
         "submit" => Submitted, "submit_batch" => Submitted, "jobs.get" => Job,
         "jobs.list" => Vec<Job>, "jobs.cancel" => Job, "jobs.retry" => Job,
         "batches.retry_failed" => Vec<Job>, "jobs.fetch" => Artifacts,

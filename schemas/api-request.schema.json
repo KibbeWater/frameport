@@ -1460,6 +1460,45 @@
       "type": "object"
     },
     {
+      "description": "The same for one shader or resource pack. Names what it requires in the\nwarnings and does not download that. -> `ImportResult`",
+      "properties": {
+        "method": {
+          "const": "catalog.resolve_pack",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "kind": {
+              "$ref": "#/$defs/ImportKind"
+            },
+            "minecraft": {
+              "type": "string"
+            },
+            "project_id": {
+              "type": "string"
+            },
+            "version_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "project_id",
+            "kind",
+            "minecraft"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
       "description": "-> `ValidationReport`",
       "properties": {
         "method": {
