@@ -24,4 +24,5 @@ gradle.ext.flashbackJar = flashbackJar ? new File(flashbackJar) : null
 
 if (gradle.ext.flashbackJar?.isFile()) {
 	include 'mod'
+	include 'game-test'
 }

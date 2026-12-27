@@ -1,0 +1,85 @@
+name: Game
+
+# Renders staged and plain shots with the real Minecraft and Flashback, without
+# a graphics card. Everything is downloaded from the official sites for the run
+# and never uploaded.
+on:
+  push:
+    branches: [main, ci/game]
+    paths:
+      - .github/workflows/game.yml
+      - bridge/**
+      - crates/render/**
+      - packaging/release.env
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: game-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  render:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: ./.github/actions/rust
+        with:
+          cache: rust-windows-2025
+      - run: cargo build --locked -p frameport-cli
+      - name: Install Mesa, which draws on the processor
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/mesa.7z" \
+            https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z
+          echo "$MESA_SHA256 *$RUNNER_TEMP/mesa.7z" | sha256sum --check
+          7z x -y -o"$RUNNER_TEMP/mesa" "$RUNNER_TEMP/mesa.7z" x64 >/dev/null
+          cp "$RUNNER_TEMP"/mesa/x64/*.dll "$JAVA_HOME/bin/"
+        env:
+          MESA_SHA256: 13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c
+      - name: Install the game
+        run: |
+          python bridge/game-test/install.py "$RUNNER_TEMP/game"
+          python -m pip install --quiet av==19.1.0 numpy==2.5.5
+      - name: Build the mods and record a replay
+        working-directory: bridge
+        run: |
+          export FRAMEPORT_FLASHBACK_JAR=$RUNNER_TEMP/game/mods/flashback.jar
+          ./gradlew --no-daemon --no-configuration-cache :mod:jar :example-scene:build :game-test:runClientGameTest
+          cp mod/build/libs/frameport-bridge-*.jar ../target/debug/frameport-bridge.jar
+      - name: Render and look at the pictures
+        run: >
+          python bridge/game-test/run.py --frameport target/debug/frameport.exe --game "$RUNNER_TEMP/game"
+          --java "$JAVA_HOME/bin/java.exe" --replay bridge/game-test/build/run/clientGameTest/replay.zip
+          --provider bridge/example-scene/build/libs/frameport-example-scene-*.jar --work "$RUNNER_TEMP/work"
+      - name: Collect what to look at
+        if: "!cancelled()"
+        run: |
+          mkdir -p seen
+          cp -r "$RUNNER_TEMP"/work/out "$RUNNER_TEMP"/work/*.json seen/ || true
+          find "$RUNNER_TEMP/work/home" bridge/game-test -name '*.log' -exec cp --parents {} seen/ \; || true
+          find bridge/game-test -name '*.png' -exec cp --parents {} seen/ \; || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: "!cancelled()"
+        with:
+          name: seen
+          path: seen
+          retention-days: 5
