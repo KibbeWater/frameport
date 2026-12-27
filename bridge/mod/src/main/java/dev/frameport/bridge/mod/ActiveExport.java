@@ -30,6 +30,8 @@ public final class ActiveExport {
 	private final Terrain terrain = new Terrain();
 	/** Null without a scene. */
 	private final SceneStage stage;
+	/** Null unless the picture is depth. */
+	private final DepthPicture depth;
 	private CameraTrack track;
 	private boolean running;
 	private boolean rendering;
@@ -45,6 +47,11 @@ public final class ActiveExport {
 		this.observer = observer;
 		this.request = request;
 		this.stage = stage;
+		depth = request.depth() ? new DepthPicture(request.depthRange()) : null;
+	}
+
+	public DepthPicture depth() {
+		return depth;
 	}
 
 	static void prepare(ExportJob job, ExportObserver observer, JobRequest request) throws JobFailure {

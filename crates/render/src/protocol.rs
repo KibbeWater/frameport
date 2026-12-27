@@ -74,7 +74,8 @@ pub struct StartJob {
     pub initial_camera: Option<CameraPose>,
     pub warmup_frames: u32,
     pub transparent: bool,
-    pub depth: bool,
+    /// Draws the distance instead of the colours, white from this many blocks on.
+    pub depth_range: Option<f64>,
     /// A shader pack has to draw. The bridge fails the job if none does.
     pub shaders: bool,
     /// Empty directory for files that belong to the video.

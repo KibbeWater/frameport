@@ -180,7 +180,7 @@ Stages and starts one job.
  "start_tick":40,"end_tick":120,"width":1080,"height":1920,"fps":60.0,
  "bitrate":32000000,"codec":"h264","encoder":"libx264","audio":true,"supersampling":false,
  "initial_camera":{"x":0.5,"y":80.0,"z":0.5,"yaw":90.0,"pitch":10.0},"warmup_frames":60,
- "transparent":false,"depth":false,"shaders":true,"files_path":"/…/files","camera_track":true,
+ "transparent":false,"depth_range":null,"shaders":true,"files_path":"/…/files","camera_track":true,
  "scene":{"provider":"com.example.staging","provider_api":1,"options":{"actor_speed":0.85},"assets":{"cast":"/…/cast.tsv"}}}
 ```
 
@@ -200,7 +200,7 @@ Stages and starts one job.
 | `initial_camera` | Camera pose to use before the first camera keyframe, or `null` |
 | `warmup_frames` | Frames to render and throw away first. Zero on a client that is already warm |
 | `transparent` | Keep the alpha channel |
-| `depth` | Draw the distance from the camera instead of the colours |
+| `depth_range` | Draw the distance from the camera instead of the colours, from black at the camera to white at this many blocks. `null` for colours |
 | `shaders` | A shader pack has to draw. Fail with `UNSUPPORTED_SETTING` if none does |
 | `files_path` | Absolute path of an empty folder. Files in it are delivered together with the video |
 | `camera_track` | Write `camera.json` into `files_path`. See [the manifest](manifest.md#camera-track) |

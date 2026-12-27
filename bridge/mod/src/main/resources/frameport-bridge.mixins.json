@@ -13,8 +13,10 @@
 		"LevelExtractorMixin",
 		"LevelRendererAccessor",
 		"MinecraftMixin",
+		"SaveableFramebufferMixin",
 		"SectionOcclusionGraphAccessor",
-		"ToastManagerMixin"
+		"ToastManagerMixin",
+		"TransformDepthUniformMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

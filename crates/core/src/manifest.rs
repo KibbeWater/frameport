@@ -78,6 +78,10 @@ pub struct ShotSettings {
     /// What the picture shows.
     #[serde(default, skip_serializing_if = "Pass::is_color")]
     pub pass: Pass,
+    /// Distance in blocks at which a depth pass is white. 128 if absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 4096))]
+    pub depth_range: Option<f64>,
     /// Keeps the alpha channel. Needs `prores`, and an editor state that does
     /// not draw the sky.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -94,8 +98,8 @@ pub struct ShotSettings {
 pub enum Pass {
     #[default]
     Color,
-    /// Distance from the camera as grey. Black is the near plane, white the
-    /// far one.
+    /// Distance from the camera as grey. Black is at the camera, white at
+    /// `depth_range` and beyond.
     Depth,
 }
 
@@ -199,6 +203,11 @@ pub struct ValidationReport {
 pub const TICKS_PER_SECOND: f64 = 20.0;
 
 impl ShotSettings {
+    /// Where a depth pass is white. `None` for a pass in colour.
+    pub fn depth_range(&self) -> Option<f64> {
+        (self.pass == Pass::Depth).then(|| self.depth_range.unwrap_or(DEFAULT_DEPTH_RANGE))
+    }
+
     /// Seconds of footage between the two ticks.
     pub fn duration_seconds(&self) -> f64 {
         f64::from(self.end_tick.saturating_sub(self.start_tick)) / TICKS_PER_SECOND
@@ -264,6 +273,11 @@ impl ShotManifest {
         if s.warmup_frames.is_some_and(|n| n > MAX_WARMUP_FRAMES) {
             r.errors.push(bad(format!("warmup_frames can be at most {MAX_WARMUP_FRAMES}.")));
         }
+        if s.depth_range.is_some_and(|d| !(1.0..=MAX_DEPTH_RANGE).contains(&d)) {
+            r.errors.push(bad(format!("depth_range must be between 1 and {MAX_DEPTH_RANGE} blocks.")));
+        } else if s.depth_range.is_some() && s.pass != Pass::Depth {
+            r.errors.push(bad("depth_range needs the pass depth."));
+        }
         if s.pass == Pass::Depth && s.transparent {
             r.errors.push(bad("A depth pass has no transparency."));
         }
@@ -328,6 +342,9 @@ impl ShotManifest {
 }
 
 const MAX_WARMUP_FRAMES: u32 = 3600;
+/// The game never draws farther than this.
+const MAX_DEPTH_RANGE: f64 = 4096.0;
+const DEFAULT_DEPTH_RANGE: f64 = 128.0;
 
 impl BatchManifest {
     pub fn parse(json: &str) -> Result<Self> {
@@ -445,6 +462,7 @@ mod tests {
         for (settings, output) in [
             (json!({}), &mov),
             (json!({"pass": "depth", "supersampling": false, "warmup_frames": 0}), &mp4),
+            (json!({"pass": "depth", "depth_range": 32.5}), &mp4),
             (prores.clone(), &mov),
         ] {
             let report = with(settings, output.clone()).check();
@@ -456,6 +474,8 @@ mod tests {
             (json!({"codec": "av1"}), mov.clone(), "AV1 needs"),
             (json!({"codec": "h264", "transparent": true}), mov.clone(), "Transparency needs"),
             (json!({"codec": "prores", "transparent": true, "pass": "depth"}), mov.clone(), "depth pass"),
+            (json!({"depth_range": 32}), mp4.clone(), "depth_range needs"),
+            (json!({"pass": "depth", "depth_range": 0}), mp4.clone(), "depth_range must"),
             (json!({"warmup_frames": 5000}), mp4.clone(), "at most 3600"),
         ] {
             let errors = with(settings, output).check().errors;

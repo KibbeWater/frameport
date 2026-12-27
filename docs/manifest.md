@@ -49,6 +49,7 @@ Frameport makes no creative choices. The camera, the tick range and the look com
 | `settings.supersampling` | Optional. `true` draws at twice the size and scales down. Otherwise the profile's value |
 | `settings.warmup_frames` | Optional, up to 3600. Frames that are drawn and thrown away first. Otherwise the profile's value. Flashback always draws at least 60 |
 | `settings.pass` | Optional. `color` or `depth`. See [passes for compositing](#passes-for-compositing) |
+| `settings.depth_range` | Optional, 1 to 4096. The distance in blocks at which a depth pass is white. Default 128 |
 | `settings.transparent` | Optional. `true` keeps the alpha channel. Needs `prores` |
 | `settings.camera_track` | Optional. `true` also delivers the [camera of every frame](#camera-track) |
 | `settings.initial_camera` | Optional. `x`, `y`, `z`, `yaw`, `pitch` before the first camera keyframe |
@@ -86,7 +87,7 @@ Everything that you want to add or change later is easier with more than one pic
 
 - **Editing master.** `"codec": "prores"` with `"format": "mov"` is nearly lossless and large. Expect tens of megabytes per second at 1080 by 1920 and 60 fps.
 - **Cut-out.** `"transparent": true` keeps the alpha channel of a ProRes video. The picture is transparent only where nothing is drawn, so turn off "Render Sky" in the editor state, and also blocks or entities if you only want the rest. Shader packs usually fill the whole picture. Use a profile without one.
-- **Depth.** `"pass": "depth"` gives the distance as gray, from black at the camera to white at the end of the render distance. It is linear.
+- **Depth.** `"pass": "depth"` gives the distance as gray, from black at the camera to white at `depth_range` blocks and beyond. It is linear and measured along the view, not along the ray. An MP4 has 256 steps, so choose the range as small as the shot allows. ProRes has finer ones.
 
 ## Camera track
 
@@ -115,7 +116,7 @@ With `"camera_track": true` you get `NAME.files/camera.json`. It has one entry f
 | `rotation` | Quaternion `x, y, z, w` that turns camera axes into world axes. The camera looks along -Z, its X points right and its Y up. Includes roll |
 | `yaw`, `pitch` | Minecraft's own angles in degrees, without roll |
 | `fov` | Vertical field of view in degrees |
-| `near`, `far` | Distances in blocks. The depth pass is white at `far` |
+| `near`, `far` | Distances in blocks at which the game cuts the picture off |
 
 These are the axes of glTF, Blender's camera and three.js.
 

@@ -10,7 +10,7 @@ import java.nio.file.Path;
  * host left them out.
  *
  * @param transparent keeps the alpha channel, which is empty where no sky is drawn
- * @param depth exports distance from the camera instead of colour
+ * @param depthRange exports distance from the camera instead of colour, white from this many blocks on, or null
  * @param shaders whether a shader pack has to draw
  * @param files directory for files that go to the caller together with the video
  * @param cameraTrack whether to write the camera of every frame there
@@ -18,7 +18,7 @@ import java.nio.file.Path;
 public record JobRequest(JobKey key, Path replay, String replayDigest, Path editorState, Path output, int startTick,
 		int endTick, int width, int height, double fps, int bitrate, Codec codec, String encoder, boolean audio,
 		boolean supersampling, CameraPose initialCamera, int warmupFrames, boolean transparent,
-		boolean depth, boolean shaders, Path files, boolean cameraTrack, SceneRequest scene) {
+		Double depthRange, boolean shaders, Path files, boolean cameraTrack, SceneRequest scene) {
 
 	private static final int MAX_TICK = Integer.MAX_VALUE;
 	private static final String MOV = ".mov";
@@ -63,7 +63,7 @@ public record JobRequest(JobKey key, Path replay, String replayDigest, Path edit
 					camera(Json.optional(json, "initial_camera")),
 					(int) Json.integer(json, "warmup_frames", 0, Integer.MAX_VALUE),
 					flag(json, "transparent"),
-					flag(json, "depth"),
+					depthRange(json),
 					flag(json, "shaders"),
 					files,
 					cameraTrack,
@@ -71,6 +71,21 @@ public record JobRequest(JobKey key, Path replay, String replayDigest, Path edit
 		} catch (IllegalArgumentException e) {
 			throw new JobFailure(FailureCode.INVALID_REQUEST, "The request is not valid: " + e.getMessage() + ".");
 		}
+	}
+
+	public boolean depth() {
+		return depthRange != null;
+	}
+
+	private static Double depthRange(JsonObject json) {
+		if (Json.optional(json, "depth_range") == null) {
+			return null;
+		}
+		double range = Json.number(json, "depth_range");
+		if (!(range > 0)) {
+			throw new IllegalArgumentException("depth_range must be positive");
+		}
+		return range;
 	}
 
 	/** Whether the output is a QuickTime file. It is an MP4 otherwise. */

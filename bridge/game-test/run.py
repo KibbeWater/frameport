@@ -26,6 +26,7 @@ import scene as example
 
 FLOOR = -60
 START, LENGTH = 20, 40
+DEPTH_RANGE = 32
 WIDTH, HEIGHT = 640, 360
 RED, MAGENTA = (225, 15, 15), (225, 15, 225)
 FAILED: list[str] = []
@@ -174,9 +175,7 @@ def main() -> None:
         print(f"rendering {name}", flush=True)
         line = [str(args.frameport.resolve()), "watch", "--batch", batch["batch_id"], "--jsonl"]
         subprocess.run(line, env=environment, cwd=work)
-        return {
-            job["external_id"]: frameport("jobs", "get", job["job_id"]) for job in batch["jobs"]
-        }
+        return {job["external_id"]: frameport("jobs", "get", job["id"]) for job in batch["jobs"]}
 
     shutil.copy(args.replay, work / "replay.zip")
     editor_state(work / "editor.json")
@@ -248,7 +247,15 @@ def main() -> None:
             transparent=True,
             fps=15,
         ),
-        shot("depth", "a", fps=15, **{"pass": "depth"}),
+        shot(
+            "depth",
+            "a",
+            format="mov",
+            codec="prores",
+            fps=15,
+            depth_range=DEPTH_RANGE,
+            **{"pass": "depth"},
+        ),
     )
     for name, job in done.items():
         (work / f"job-{name}.json").write_text(json.dumps(job, indent=1))
@@ -259,10 +266,12 @@ def main() -> None:
         staged(out)
     if (out / "cutout.mov").is_file():
         cutout(frames(out / "cutout.mov", "rgba"))
-    if (out / "depth.mp4").is_file():
-        depth(frames(out / "depth.mp4"))
+    if (out / "depth.mov").is_file():
+        depth(frames(out / "depth.mov"))
 
-    shader = frameport("assets", "import", Path(__file__).resolve().parent / "shaders", "--kind", "shader")
+    shader = frameport(
+        "assets", "import", Path(__file__).resolve().parent / "shaders", "--kind", "shader"
+    )
     mods = [mod(path) for path in sorted((args.game / "profile-mods").glob("*.jar"))]
     content = shader.get("content", shader)
     save(
@@ -385,10 +394,18 @@ def cutout(video: np.ndarray) -> None:
 
 
 def depth(video: np.ndarray) -> None:
-    near, far = float(video[10][-10:].mean()), float(video[10][:40].mean())
-    check(near < far - 20, f"the depth pass is darker in front: {near:.0f} and {far:.0f}")
-    colorful = float(np.abs(video[10][..., 0] - video[10][..., 2]).mean())
-    check(colorful < 3, f"the depth pass is gray: {colorful:.1f}")
+    """Compares the gray of the floor with its distance."""
+    picture, scale = video[10], HEIGHT / 2 / math.tan(math.radians(30))
+    worst = 0.0
+    for row in range(HEIGHT // 2 + 40, HEIGHT, 10):
+        below = math.atan((row + 0.5 - HEIGHT / 2) / scale)
+        ray = 1.82 / math.sin(below + math.radians(4))
+        distance = ray * math.cos(below)
+        worst = max(worst, abs(float(picture[row, -40, 0]) / 255 * DEPTH_RANGE - distance))
+    check(worst < 0.3, f"the gray of the floor is its distance, {worst:.2f} blocks off")
+    check(int(picture[:40].min()) > 250, "the sky is white and has no clouds")
+    figure = float(picture[HEIGHT // 2, 350:480].min())
+    check(abs(figure / 255 * DEPTH_RANGE - 8.6) < 0.8, "the figure is as far away as it should be")
 
 
 def shadows(video: np.ndarray, plain: np.ndarray) -> None:

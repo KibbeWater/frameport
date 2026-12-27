@@ -456,6 +456,7 @@ class ShotSettings(_RequiredSettings, total=False):
     supersampling: bool
     warmup_frames: int
     # Not `pass`, which is a keyword. Use a plain dictionary for that setting.
+    depth_range: float
     transparent: bool
     camera_track: bool
 

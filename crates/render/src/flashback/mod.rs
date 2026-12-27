@@ -460,7 +460,7 @@ fn plan(request: &RenderRequest, warm: &Warm) -> Result<(StartJob, Vec<String>)>
         initial_camera: settings.initial_camera,
         warmup_frames,
         transparent: settings.transparent,
-        depth: settings.pass == Pass::Depth,
+        depth_range: settings.depth_range(),
         shaders: request.revision.spec.shader.as_ref().is_some_and(|s| s.enabled),
         files_path: std::path::absolute(&request.files)?,
         camera_track: settings.camera_track,

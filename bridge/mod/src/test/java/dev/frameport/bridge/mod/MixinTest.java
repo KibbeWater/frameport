@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.moulberry.flashback.editor.ui.windows.ExportDoneWindow;
 import com.moulberry.flashback.exporting.ExportJob;
 import com.moulberry.flashback.exporting.FlashbackFFmpegFrameRecorder;
+import com.moulberry.flashback.exporting.SaveableFramebuffer;
+import com.moulberry.flashback.exporting.TransformDepthUniform;
 import com.moulberry.flashback.state.EditorStateManager;
 import java.util.Arrays;
 import net.minecraft.client.Minecraft;
@@ -33,6 +35,8 @@ class MixinTest {
 			LevelRenderer.class,
 			SectionOcclusionGraph.class,
 			ToastManager.class,
+			TransformDepthUniform.class,
+			SaveableFramebuffer.class,
 	})
 	void injectionsApply(Class<?> target) {
 		assertChanged(target);

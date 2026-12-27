@@ -45,7 +45,7 @@ A manifest is a JSON file with one shot or one batch. `frameport schema shot` an
 | `settings.encoder` | Optional exact encoder name. Without it the profile's encoder policy decides |
 | `settings.codec` | Optional: `h264`, `h265`, `av1` or `prores`. The profile decides if it is absent. `prores` needs a `.mov` |
 | `settings.supersampling`, `warmup_frames` | Optional. They replace the profile's values for this shot |
-| `settings.pass` | Optional. `depth` renders the distance as gray instead of the picture |
+| `settings.pass` | Optional. `depth` renders the distance as gray instead of the picture, white from `settings.depth_range` blocks on. The default is 128 |
 | `settings.transparent` | Optional. `true` keeps the alpha channel. Needs `prores` and an editor state without sky |
 | `settings.camera_track` | Optional. `true` also delivers `NAME.files/camera.json` with position, rotation and field of view of every frame |
 | `settings.initial_camera` | Optional `x`, `y`, `z`, `yaw`, `pitch` for the time before the first camera keyframe |
