@@ -28,9 +28,9 @@ Apple and Microsoft do not know the project, so both systems warn once at the fi
 | Part | State |
 | --- | --- |
 | Queue, idempotent submission, events, delivery | Tested with the simulated renderer, on macOS and Windows |
-| Pairing, remote rendering, approvals | Tested between two services on one computer. Not yet between two computers |
-| Flashback renderer and bridge mod | Written. The launch and the protocol have tests. No automated test renders a real video |
-| Same frames as an export made by hand in Flashback | Not verified |
+| Pairing, remote rendering, approvals | Tested between two services on one computer, and by hand from a Mac to a Windows computer |
+| Flashback renderer and bridge mod | An automated test renders in the real game on Windows and measures the pictures |
+| Scenes, ProRes, transparency, depth, camera tracks | Tested in the same way, without a graphics card |
 | Desktop app | Has automated tests on macOS and Windows |
 | Installers and automatic updates | Tested by automated installations and test feeds |
 

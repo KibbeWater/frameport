@@ -29,8 +29,8 @@ A tag `v1.2.3` starts [`release.yml`](../.github/workflows/release.yml). It buil
 
 - [ ] Set the version in `Cargo.toml`, `bridge/gradle.properties` and `python/pyproject.toml`, and update the lock files.
 - [ ] Write `packaging/notes/VERSION.md`: what changed, compatibility, migrations, known issues.
-- [ ] Render a real shot on macOS and on Windows. CI only has the simulated renderer.
-- [ ] Merge to `main` and wait for CI on that commit. `packaging/version.sh vVERSION` must print the version.
+- [ ] Check that the last run of the workflow *Game* on `main` is green. It renders in the real game, but without a graphics card. So also render a real shot on a computer with one.
+- [ ] Merge to `main` and wait for CI on that commit, and for *Game* if it started. `packaging/version.sh vVERSION` must print the version.
 - [ ] Rehearse if packaging, signing or dependencies changed.
 - [ ] Tag that commit and push the tag. A version such as `1.3.0-beta.1` becomes a prerelease and only reaches the beta channel.
 - [ ] Approve `signing` if platform signing is on, then `publishing`. After that the release is public.

@@ -153,8 +153,18 @@ async fn a_closed_pipe_only_detaches() {
     let mut watch = service.spawn(&["watch", "job_a", "--jsonl"]);
     service.watches(1).await;
     watch.close_stdout();
-    service.fake.push(state("job_a", None, JobState::Rendering));
-    let out = watch.finish().await;
+    // On macOS, a program that another test starts at this moment can inherit
+    // the pipe and keep it open for a while. So one event may not be enough.
+    let events = async {
+        loop {
+            service.fake.push(state("job_a", None, JobState::Rendering));
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    };
+    let out = tokio::select! {
+        out = watch.finish() => out,
+        () = events => unreachable!(),
+    };
     assert_eq!((out.code, out.stderr.as_str()), (11, ""));
     assert_only_watched(&service, 1);
 }

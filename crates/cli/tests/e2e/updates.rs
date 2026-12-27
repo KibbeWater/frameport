@@ -1,6 +1,8 @@
 //! The launch check after an update, with the real program in an app bundle.
 
 use crate::harness::*;
+use frameport_ipc::InstanceLock;
+use frameport_store::Store;
 use serde_json::json;
 use std::{fs, os::unix::fs::MetadataExt, path::Path};
 
@@ -30,7 +32,10 @@ async fn a_command_gets_the_previous_version_when_the_new_one_does_not_work() {
     let updates = device.data().join("updates");
     let backup = updates.join("rollback/state");
     fs::create_dir_all(&backup).unwrap();
-    fs::copy(device.layout().state_db(), backup.join("state.sqlite")).unwrap();
+    // The service answers no more, but may still be closing its files.
+    let closed = InstanceLock::acquire(&device.layout()).await.unwrap();
+    Store::open(&device.data()).unwrap().db.backup_to(&backup.join("state.sqlite")).unwrap();
+    drop(closed);
     let new_bundle = fs::metadata(&app).unwrap().ino();
     let record = json!({
         "from": "0.0.1", "to": env!("CARGO_PKG_VERSION"), "install_path": app,
@@ -42,7 +47,11 @@ async fn a_command_gets_the_previous_version_when_the_new_one_does_not_work() {
 
     let mut command = device.program(app.join(PROGRAM));
     command.args(["settings", "get", "--json"]);
-    let settings = finish(command).await.ok().json();
+    let output = finish(command).await;
+    let logs = fs::read_dir(device.data().join("logs")).unwrap();
+    let logs: String = logs.map(|f| fs::read_to_string(f.unwrap().path()).unwrap_or_default()).collect();
+    assert_eq!(output.code, 0, "{}\n{logs}", output.stderr);
+    let settings = output.json();
     assert_eq!(settings["device_name"], "Desk");
     assert_eq!(fs::read_to_string(app.join("name")).unwrap(), "old");
     assert!(!updates.join("install.json").exists() && !workspace.exists());

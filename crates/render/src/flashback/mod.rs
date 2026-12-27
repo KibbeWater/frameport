@@ -15,7 +15,6 @@ use frameport_core::{
     Digest, Error, ErrorCode, RENDERER_FLASHBACK, Result, Stage,
     api::FlashbackSetup,
     job::Timing,
-    manifest::Pass,
     peer::RendererInfo,
     profile::{EncoderPolicy, ProfileRevision, VideoCodec},
     scene::{self, SceneData},

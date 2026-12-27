@@ -95,7 +95,7 @@ evt_7  job_8nxk1ggk9kn3 completed renders/shot-001-v1.mp4
 
 ## Real footage
 
-This path has not been tested from start to finish yet. [Compatibility](compatibility.md) has the details.
+[Compatibility](compatibility.md) lists what has been tested.
 
 You need Minecraft 26.3 with Fabric Loader 0.19.5 or newer, Flashback 0.43.6 to 0.50.0 and Fabric API, installed in Prism Launcher or the official launcher. Start this installation once in its launcher, so that all files are there. Frameport only reads it. It renders in its own copy.
 

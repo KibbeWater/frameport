@@ -29,6 +29,8 @@ Flashback has no public interface for exports. The bridge mod hooks into its cla
 
 ## What was tested
 
+### Without the game
+
 With the simulated renderer, by automated tests on macOS with Apple silicon and on Windows x86-64:
 
 | Function | Tested |
@@ -41,23 +43,39 @@ With the simulated renderer, by automated tests on macOS with Apple silicon and 
 | Skill for Codex and Claude Code | Installation and every command of its example. Not a run with an agent |
 | MCP server | Protocol and tools with a plain client. Not with every agent |
 
-The Flashback part:
+### In the real game
+
+The workflow [Game](../.github/workflows/game.yml) starts Minecraft 26.3 with Flashback 0.50.0 on Windows, without a graphics card. It records a small replay, renders a batch from it and [measures the pictures](../bridge/game-test/run.py). It runs whenever the bridge or the renderer changes.
 
 | Function | Tested |
 | --- | --- |
-| Finding a launcher installation and building the start command | Against made-up installations |
-| Protocol between Frameport and the bridge | On both sides, each against a stand-in for the other |
-| Hooks of the bridge into Minecraft and Flashback | The changed classes load. The game does not start |
-| A real render from replay to MP4 | **No automated test. Not verified** |
+| Replay to finished file: H.264 in MP4, ProRes in MOV | yes |
+| Frame count and start at a tick other than 0 | yes, exact for 40 ticks at 15 and 60 fps |
+| [Scenes](scenes.md): complete from the first frame, two different ones from the same replay, nothing left in the plain shot after them | yes |
+| Same pose at the same moment at 15 and 60 fps, animation at another speed | yes |
+| Recorded people kept or hidden, animals untouched | yes |
+| A scene that cannot be staged fails the shot | yes |
+| Shadows of staged figures with Iris | yes, with a small shader pack made for the test |
+| Transparent background, depth pass, camera track | yes |
+
+By hand, with macOS on Apple silicon as controller and a Windows 11 computer with an NVIDIA card as worker, in one local network, with versions from shortly before 1.0.0:
+
+| Function | Tested |
+| --- | --- |
+| Pairing, approval of mods, transfer, return of the files | yes |
+| H.264 with `h264_nvenc` at 1920 × 1080 and 60 fps, and with `libopenh264` | yes |
+| Sodium, Iris, and Complementary Reimagined patched by Euphoria Patches on the worker | yes |
+| Scenes, ProRes, depth and camera tracks | not yet on this pair |
 
 ## Not verified
 
-- **Frame parity.** Whether a video has the same frames as an export made by hand in Flashback, in particular at the start and end tick. [Manifest](manifest.md#ticks-and-frames) has the rule that Frameport uses.
+- **Scenes together with a large shader pack on a graphics card.** Both were tested, but apart from each other. Render a short shot first.
+- **The same frames as an export by hand in Flashback.** [Manifest](manifest.md#ticks-and-frames) has the rule that Frameport uses. An export by hand can have one frame more at the end.
 - **The same picture on different computers.** Graphics cards, drivers and shaders can differ.
-- **Hardware encoders.** The profile can ask for one. No combination has been tested.
-- **Shaders and mods.** No list of working combinations exists yet.
-- **Two real computers**, in a local network or through a VPN. This includes macOS as controller with Windows as worker.
-- **Networks with IPv6 only, or with several interfaces.**
+- **Hardware encoders other than `h264_nvenc`.** HEVC and AV1 with NVENC, and the encoders of AMD, Intel and Apple.
+- **Minecraft on macOS as a worker.** The program and the bridge have tests there, but no automated render.
+- **Flashback Turbo.** [Profiles](profiles.md#other-mods-for-flashback) says what it would change.
+- **VPN, networks with IPv6 only, or with several interfaces.**
 - **Updates of real installations.** Automated tests cover installing, updating and going back, with test programs and test keys. Version 1.0.0 is the first release, so there was nothing to update from.
 
 ## Between Frameport versions

@@ -27,6 +27,7 @@ fn expected() -> MediaExpectation {
             supersampling: None,
             warmup_frames: None,
             pass: Pass::Color,
+            depth_range: None,
             transparent: false,
             camera_track: false,
         },
