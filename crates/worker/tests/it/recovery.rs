@@ -65,6 +65,22 @@ async fn a_finished_video_survives_a_crash() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_failed_database_write_does_not_cost_the_video() {
+    let w = World::new().await;
+    let a = w.peer("a");
+    let db = rusqlite::Connection::open(w.dir.path().join("state.sqlite")).unwrap();
+    db.busy_timeout(PATIENCE).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER broken BEFORE UPDATE ON worker_jobs WHEN NEW.state IN ('rendering', 'validating')
+         BEGIN SELECT RAISE(FAIL, 'broken'); END",
+    )
+    .unwrap();
+    let status = w.run(&a, "job_a", json!({})).await;
+    assert_eq!(status.state, JobState::Returning, "{:?}", status.error);
+    assert!(!w.read(&a, "job_a", ArtifactKind::Video, 0).await.unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_lost_result_is_reported() {
     let w = World::new().await;
     let a = w.peer("a");

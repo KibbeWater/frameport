@@ -2560,6 +2560,7 @@ dependencies = [
  "frameport-store",
  "futures",
  "regex",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

@@ -165,9 +165,10 @@ fn settle(
     dir: &JobDir,
     outcome: Result<WorkerResult>,
 ) -> Result<()> {
-    let outcome = outcome.and_then(|result| {
+    let outcome = outcome.map(|result| {
         dir.trim();
-        Ok(WorkerResult { log_bytes: log_bytes(inner, offer)?, ..result })
+        // The size is only informative, so failing to read it must not cost the video.
+        WorkerResult { log_bytes: log_bytes(inner, offer).unwrap_or(0), ..result }
     });
     let invalid = matches!(&outcome, Err(e) if e.code == ErrorCode::OutputInvalid);
     let status = inner.ledger.finish(outcome)?;
@@ -323,9 +324,18 @@ fn concerns_renderer(code: ErrorCode) -> bool {
     matches!(code, C::RendererCrashed | C::RendererUnavailable | C::DependencyMissing | C::Timeout)
 }
 
+/// Journals the next stage. Only a cancellation is an error: a stage that
+/// could not be written is no reason to give up a render, and the outcome is
+/// written separately.
 async fn advance(inner: &Arc<Inner>, next: JobState) -> Result<()> {
     let inner = inner.clone();
-    blocking(move || inner.ledger.advance(next)).await
+    match blocking(move || inner.ledger.advance(next)).await {
+        Err(e) if e.code != ErrorCode::Cancelled => {
+            tracing::warn!(code = ?e.code, "could not record a stage: {e}");
+            Ok(())
+        }
+        other => other,
+    }
 }
 
 /// Runs the renderer while journaling its stages and collecting its log.

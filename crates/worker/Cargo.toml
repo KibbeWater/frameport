@@ -27,4 +27,6 @@ zip = { version = "9.10.1", default-features = false, features = ["deflate-flate
 [dev-dependencies]
 frameport-media.workspace = true
 frameport-render.workspace = true
+# Lets tests make single writes to the state database fail.
+rusqlite = "0.44.0"
 tempfile.workspace = true
