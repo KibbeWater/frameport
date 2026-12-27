@@ -346,7 +346,7 @@ async fn abandoned_guesses_count() {
         let connection = a.node.0.endpoint.connect_with(tls, address, "x.invalid").unwrap().await.unwrap();
         let (send, mut recv) = connection.open_bi().await.unwrap();
         let mut send = Sender::new(send);
-        send.send(&Hello::new(&(1..=1)), 1024).await.unwrap();
+        send.send(&Hello::new(&config().protocol), 1024).await.unwrap();
         let share = spake2::Spake2::<spake2::Ed25519Group>::start_a(
             &spake2::Password::new("00000000"),
             &spake2::Identity::new(b""),
@@ -698,7 +698,7 @@ async fn raw(a: &Device, b: &Device) -> quinn::Connection {
     let connection = a.node.0.dial(&[b.address()], tls).await.unwrap();
     let (send, mut recv) = connection.open_bi().await.unwrap();
     let mut send = Sender::new(send);
-    send.send(&Hello::new(&(1..=1)), 1024).await.unwrap();
+    send.send(&Hello::new(&config().protocol), 1024).await.unwrap();
     send.finish();
     wire::read::<Hello>(&mut recv, 1024).await.unwrap();
     connection

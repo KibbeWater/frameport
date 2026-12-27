@@ -25,11 +25,11 @@ pub const API_VERSION: u32 = 1;
 /// Version of the event envelope.
 pub const EVENT_VERSION: u32 = 1;
 /// Newest peer protocol this build speaks.
-pub const PEER_PROTOCOL_VERSION: u32 = 1;
+pub const PEER_PROTOCOL_VERSION: u32 = 2;
 /// Oldest peer protocol this build still accepts.
-pub const PEER_PROTOCOL_MIN: u32 = 1;
+pub const PEER_PROTOCOL_MIN: u32 = 2;
 /// Version of the contract between Rust and the in-game bridge.
-pub const BRIDGE_VERSION: u32 = 1;
+pub const BRIDGE_VERSION: u32 = 2;
 /// Renderer identifier for the public Flashback adapter.
 pub const RENDERER_FLASHBACK: &str = "minecraft.flashback";
 /// The Flashback versions the bridge works with, both included.

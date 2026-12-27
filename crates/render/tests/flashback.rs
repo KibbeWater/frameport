@@ -5,7 +5,7 @@ mod common;
 
 use common::{offer, revision};
 use frameport_core::{
-    Digest, Error, ErrorCode,
+    BRIDGE_VERSION, Digest, Error, ErrorCode,
     api::FlashbackSetup,
     manifest::OutputFormat,
     profile::{EncoderPolicy, VideoCodec},
@@ -296,9 +296,10 @@ async fn every_wait_has_a_limit() {
 
 #[tokio::test]
 async fn startup_problems_are_specific() {
+    let (ours, theirs) = (BRIDGE_VERSION.to_string(), (BRIDGE_VERSION + 1).to_string());
     for (mode, code, versions) in [
         ("exit_early", ErrorCode::RendererCrashed, None),
-        ("old_bridge", ErrorCode::ProtocolMismatch, Some(("1", "2"))),
+        ("old_bridge", ErrorCode::ProtocolMismatch, Some((ours.as_str(), theirs.as_str()))),
         ("old_flashback", ErrorCode::ProfileMismatch, Some(("0.50.0", "0.43.5"))),
     ] {
         let rig = Rig::new(mode, quick());

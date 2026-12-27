@@ -8,7 +8,8 @@ use crate::{
 };
 use async_trait::async_trait;
 use frameport_core::{
-    Digest, Error, ErrorCode, JobId, PeerId, Result, Stage, Timestamp,
+    Digest, Error, ErrorCode, JobId, PEER_PROTOCOL_MIN, PEER_PROTOCOL_VERSION, PeerId, Result, Stage,
+    Timestamp,
     api::{
         AttemptLog, CacheInfo, CatalogProject, Discovery, ImportKind, ImportResult, PairingSession, Request,
         Settings, ShaderOption, ShaderReport, Status, SupportBundle, WatchRequest, WatchSnapshot,
@@ -194,8 +195,8 @@ fn workers() -> Vec<WorkerEntry> {
         connected: true,
         info: Some(WorkerInfo {
             app_version: env!("CARGO_PKG_VERSION").into(),
-            protocol_min: 1,
-            protocol_max: 1,
+            protocol_min: PEER_PROTOCOL_MIN,
+            protocol_max: PEER_PROTOCOL_VERSION,
             platform: platform.into(),
             renderers: vec![renderer],
             free_bytes: free,
@@ -732,8 +733,8 @@ impl Handler for DemoHandler {
                 peers: vec![DiscoveredPeer {
                     instance: "frameport-7f3a".into(),
                     addresses: vec!["192.0.2.24:47800".into()],
-                    protocol_min: 1,
-                    protocol_max: 1,
+                    protocol_min: PEER_PROTOCOL_MIN,
+                    protocol_max: PEER_PROTOCOL_VERSION,
                 }],
                 problems: vec![],
             }),

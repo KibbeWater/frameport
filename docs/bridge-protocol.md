@@ -19,7 +19,7 @@ If the property is not set, the bridge does nothing. The game then behaves as if
 The connection file is UTF-8 JSON:
 
 ```json
-{"bridge_version":1,"host":"127.0.0.1","port":51234,"token":"<64 hex digits>"}
+{"bridge_version":2,"host":"127.0.0.1","port":51234,"token":"<64 hex digits>"}
 ```
 
 The token is random for each launch and works once. The host closes a connection with a wrong token without an answer and keeps listening. Never log the token.
@@ -52,7 +52,7 @@ The bridge retries a refused connection for up to 30 seconds and then quits the 
 First message on the connection. The host waits for it for 10 seconds after the connection opens.
 
 ```json
-{"type":"hello","bridge_version":1,"token":"…",
+{"type":"hello","bridge_version":2,"token":"…",
  "versions":{"minecraft":"26.3","loader":"0.19.5","flashback":"0.50.0","iris":"1.11.7","sodium":"0.9.1","bridge":"1.0.0"},
  "encoders":[{"name":"libx264","codec":"h264","hardware":false},
              {"name":"h264_nvenc","codec":"h264","hardware":true}],
@@ -159,7 +159,7 @@ A diagnostic line. `level` is `debug`, `info`, `warn` or `error`. `job_id` and `
 The handshake worked. The bridge now waits for `start`.
 
 ```json
-{"type":"welcome","bridge_version":1}
+{"type":"welcome","bridge_version":2}
 ```
 
 ### `reject`

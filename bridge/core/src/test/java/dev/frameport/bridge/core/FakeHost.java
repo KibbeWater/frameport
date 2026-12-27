@@ -38,7 +38,7 @@ final class FakeHost implements AutoCloseable {
 
 	void welcome() throws IOException {
 		accept();
-		send("{\"type\":\"welcome\",\"bridge_version\":1}");
+		send("{\"type\":\"welcome\",\"bridge_version\":2}");
 	}
 
 	void send(String line) throws IOException {

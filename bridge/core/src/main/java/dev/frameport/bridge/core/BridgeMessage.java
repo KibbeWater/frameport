@@ -7,7 +7,7 @@ import java.util.Locale;
 
 /** Builds the messages the bridge sends. */
 final class BridgeMessage {
-	static final int BRIDGE_VERSION = 1;
+	static final int BRIDGE_VERSION = 2;
 
 	private static final int MAX_LOG_CHARS = 8000;
 
