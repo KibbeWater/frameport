@@ -133,7 +133,11 @@ impl Inner {
         config.source_instance = setup.flashback.as_ref().map(|f| PathBuf::from(&f.source_instance));
         let mut renderers: Vec<Arc<dyn Renderer>> = Vec::new();
         if let Some(flashback) = &setup.flashback {
-            let bridge = self.options.bridge_jar.clone().unwrap_or_else(find_bridge);
+            let bridge = self
+                .options
+                .bridge_jar
+                .clone()
+                .unwrap_or_else(|| find_bridge(&std::env::current_exe().unwrap_or_default()));
             let runtime_dir = self.layout.run().join("flashback");
             let mut config = FlashbackConfig::new(flashback.clone(), bridge, runtime_dir);
             config.prevent_sleep = setup.prevent_sleep;
@@ -275,11 +279,16 @@ fn find_peer<'a>(peers: &'a [PeerRecord], name: &str) -> Result<&'a PeerRecord> 
     }
 }
 
-fn find_bridge() -> PathBuf {
-    let program = std::env::current_exe().unwrap_or_default();
-    let dir = program.parent().unwrap_or(Path::new(""));
-    let bundled = dir.join("../Resources").join(BRIDGE);
-    if bundled.is_file() { bundled } else { dir.join(BRIDGE) }
+/// `program` may be a link to the one that was installed with the bridge.
+fn find_bridge(program: &Path) -> PathBuf {
+    let beside = |program: &Path| {
+        let dir = program.parent().unwrap_or(Path::new(""));
+        [dir.join("../Resources").join(BRIDGE), dir.join(BRIDGE)]
+    };
+    // Not from `std`, because Java cannot read the paths it returns on Windows.
+    let installed = dunce::canonicalize(program).ok();
+    let mut places = beside(program).into_iter().chain(installed.iter().flat_map(|p| beside(p)));
+    places.find(|path| path.is_file()).unwrap_or_else(|| program.with_file_name(BRIDGE))
 }
 
 /// What a worker cannot do for this shot, judged by its last description.
@@ -347,4 +356,31 @@ pub(crate) fn ignored_extensions(info: &WorkerInfo, manifest: &ShotManifest) -> 
             format!("The worker does not support the optional extension '{name}' and will ignore it.")
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn the_bridge_is_found_through_a_link_to_the_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        for dir in ["App/Helpers", "App/Resources", "bin"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        let (program, bridge) = (root.join("App/Helpers/frameport"), root.join("App/Resources").join(BRIDGE));
+        std::fs::write(&program, "").unwrap();
+        std::fs::write(&bridge, "").unwrap();
+        let (link, second) = (root.join("bin/frameport"), root.join("bin/fp"));
+        std::os::unix::fs::symlink("../App/Helpers/frameport", &link).unwrap();
+        std::os::unix::fs::symlink("frameport", &second).unwrap();
+        for started in [&program, &link, &second] {
+            assert_eq!(find_bridge(started).canonicalize().ok().as_ref(), Some(&bridge), "{started:?}");
+        }
+        // One next to the link was put there on purpose.
+        std::fs::write(root.join("bin").join(BRIDGE), "").unwrap();
+        assert_eq!(find_bridge(&link), root.join("bin").join(BRIDGE));
+    }
 }

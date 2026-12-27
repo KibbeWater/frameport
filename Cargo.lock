@@ -2492,6 +2492,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "blake3",
+ "dunce",
  "frameport-core",
  "frameport-ipc",
  "frameport-media",
