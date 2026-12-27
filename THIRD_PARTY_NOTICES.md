@@ -10,6 +10,7 @@ In the licence texts, `@` in e-mail addresses is written as ` at `. Nothing else
 
 These packages are used unmodified. Their source is available at the address given.
 
+- `libbz2-rs-sys 0.2.8`: bzip2-1.0.6. Source: <https://github.com/trifectatechfoundation/libbzip2-rs>
 - `option-ext 0.2.0`: MPL-2.0. Source: <https://github.com/soc/option-ext.git>
 
 ## Packages
@@ -65,148 +66,149 @@ Where a package offers a choice, Frameport uses it under the first of these that
 | byteorder | 1.5.1 | Unlicense OR MIT | [3](#text-3) |
 | byteorder-lite | 0.1.0 | Unlicense OR MIT | [3](#text-3) |
 | bytes | 1.12.2 | MIT | [25](#text-25) |
+| bzip2 | 0.6.1 | MIT OR Apache-2.0 | [26](#text-26) |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 | [12](#text-12) |
-| chacha20 | 0.10.2 | MIT OR Apache-2.0 | [26](#text-26) |
+| chacha20 | 0.10.2 | MIT OR Apache-2.0 | [27](#text-27) |
 | clap | 4.6.10 | MIT OR Apache-2.0 | [4](#text-4) |
 | clap_builder | 4.6.10 | MIT OR Apache-2.0 | [4](#text-4) |
 | clap_lex | 1.1.2 | MIT OR Apache-2.0 | [4](#text-4) |
-| color_quant | 1.1.0 | MIT | [27](#text-27) |
+| color_quant | 1.1.0 | MIT | [28](#text-28) |
 | colorchoice | 1.0.6 | MIT OR Apache-2.0 | [4](#text-4) |
 | concurrent-queue | 2.5.0 | Apache-2.0 OR MIT | [2](#text-2) |
-| const-oid | 0.10.3 | Apache-2.0 OR MIT | [28](#text-28) |
-| constant_time_eq | 0.6.2 | CC0-1.0 OR MIT-0 OR Apache-2.0 | [29](#text-29) |
-| core-foundation | 0.10.1 | MIT OR Apache-2.0 | [30](#text-30) |
-| core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 | [30](#text-30) |
-| core-graphics | 0.24.0 | MIT OR Apache-2.0 | [30](#text-30), [31](#text-31) |
-| core-graphics-types | 0.2.0 | MIT OR Apache-2.0 | [30](#text-30) |
-| core-text | 21.0.0 | MIT OR Apache-2.0 | [30](#text-30), [31](#text-31) |
-| cpufeatures | 0.2.17 | MIT OR Apache-2.0 | [32](#text-32) |
-| cpufeatures | 0.3.2 | MIT OR Apache-2.0 | [28](#text-28) |
-| crc32fast | 1.5.6 | MIT OR Apache-2.0 | [33](#text-33) |
-| crossbeam-channel | 0.5.17 | MIT OR Apache-2.0 | [34](#text-34) |
-| crossbeam-deque | 0.8.8 | MIT OR Apache-2.0 | [34](#text-34) |
-| crossbeam-epoch | 0.9.21 | MIT OR Apache-2.0 | [34](#text-34) |
-| crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 | [34](#text-34) |
-| crypto-common | 0.1.7 | MIT OR Apache-2.0 | [35](#text-35) |
-| crypto-common | 0.2.2 | MIT OR Apache-2.0 | [36](#text-36) |
-| ctor | 1.0.15 | Apache-2.0 OR MIT | [37](#text-37) |
-| curve25519-dalek | 4.1.4 | BSD-3-Clause | [38](#text-38) |
-| data-url | 0.3.2 | MIT OR Apache-2.0 | [39](#text-39) |
-| deranged | 0.5.9 | MIT OR Apache-2.0 | [40](#text-40) |
-| derive_more | 2.1.1 | MIT | [41](#text-41) |
-| digest | 0.10.7 | MIT OR Apache-2.0 | [42](#text-42) |
-| digest | 0.11.3 | MIT OR Apache-2.0 | [43](#text-43) |
-| directories | 6.0.0 | MIT OR Apache-2.0 | [44](#text-44) |
-| dirs | 6.0.0 | MIT OR Apache-2.0 | [45](#text-45) |
-| dirs-sys | 0.5.0 | MIT OR Apache-2.0 | [45](#text-45) |
+| const-oid | 0.10.3 | Apache-2.0 OR MIT | [29](#text-29) |
+| constant_time_eq | 0.6.2 | CC0-1.0 OR MIT-0 OR Apache-2.0 | [30](#text-30) |
+| core-foundation | 0.10.1 | MIT OR Apache-2.0 | [31](#text-31) |
+| core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 | [31](#text-31) |
+| core-graphics | 0.24.0 | MIT OR Apache-2.0 | [31](#text-31), [32](#text-32) |
+| core-graphics-types | 0.2.0 | MIT OR Apache-2.0 | [31](#text-31) |
+| core-text | 21.0.0 | MIT OR Apache-2.0 | [31](#text-31), [32](#text-32) |
+| cpufeatures | 0.2.17 | MIT OR Apache-2.0 | [33](#text-33) |
+| cpufeatures | 0.3.2 | MIT OR Apache-2.0 | [29](#text-29) |
+| crc32fast | 1.5.6 | MIT OR Apache-2.0 | [34](#text-34) |
+| crossbeam-channel | 0.5.17 | MIT OR Apache-2.0 | [35](#text-35) |
+| crossbeam-deque | 0.8.8 | MIT OR Apache-2.0 | [35](#text-35) |
+| crossbeam-epoch | 0.9.21 | MIT OR Apache-2.0 | [35](#text-35) |
+| crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 | [35](#text-35) |
+| crypto-common | 0.1.7 | MIT OR Apache-2.0 | [36](#text-36) |
+| crypto-common | 0.2.2 | MIT OR Apache-2.0 | [37](#text-37) |
+| ctor | 1.0.15 | Apache-2.0 OR MIT | [38](#text-38) |
+| curve25519-dalek | 4.1.4 | BSD-3-Clause | [39](#text-39) |
+| data-url | 0.3.2 | MIT OR Apache-2.0 | [40](#text-40) |
+| deranged | 0.5.9 | MIT OR Apache-2.0 | [41](#text-41) |
+| derive_more | 2.1.1 | MIT | [42](#text-42) |
+| digest | 0.10.7 | MIT OR Apache-2.0 | [43](#text-43) |
+| digest | 0.11.3 | MIT OR Apache-2.0 | [44](#text-44) |
+| directories | 6.0.0 | MIT OR Apache-2.0 | [45](#text-45) |
+| dirs | 6.0.0 | MIT OR Apache-2.0 | [46](#text-46) |
+| dirs-sys | 0.5.0 | MIT OR Apache-2.0 | [46](#text-46) |
 | dispatch2 | 0.3.1 | Zlib OR Apache-2.0 OR MIT | none |
-| dpi | 0.1.2 | Apache-2.0 AND MIT | [46](#text-46), [47](#text-47) |
+| dpi | 0.1.2 | Apache-2.0 AND MIT | [47](#text-47), [48](#text-48) |
 | dunce | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 | [20](#text-20) |
 | dyn-clone | 1.0.20 | MIT OR Apache-2.0 | [2](#text-2) |
-| either | 1.19.0 | MIT OR Apache-2.0 | [48](#text-48) |
-| enum-iterator | 2.3.0 | 0BSD | [49](#text-49) |
-| equivalent | 1.0.3 | Apache-2.0 OR MIT | [50](#text-50) |
-| errno | 0.3.15 | MIT OR Apache-2.0 | [51](#text-51) |
-| etagere | 0.2.15 | MIT/Apache-2.0 | [52](#text-52) |
-| euclid | 0.22.14 | MIT OR Apache-2.0 | [30](#text-30), [31](#text-31) |
+| either | 1.19.0 | MIT OR Apache-2.0 | [49](#text-49) |
+| enum-iterator | 2.3.0 | 0BSD | [50](#text-50) |
+| equivalent | 1.0.3 | Apache-2.0 OR MIT | [51](#text-51) |
+| errno | 0.3.15 | MIT OR Apache-2.0 | [52](#text-52) |
+| etagere | 0.2.15 | MIT/Apache-2.0 | [53](#text-53) |
+| euclid | 0.22.14 | MIT OR Apache-2.0 | [31](#text-31), [32](#text-32) |
 | event-listener | 5.4.2 | Apache-2.0 OR MIT | [2](#text-2) |
 | event-listener-strategy | 0.5.4 | Apache-2.0 OR MIT | [2](#text-2) |
-| exr | 1.74.3 | BSD-3-Clause | [53](#text-53) |
-| fallible-iterator | 0.3.0 | MIT/Apache-2.0 | [54](#text-54) |
-| fallible-streaming-iterator | 0.1.9 | MIT/Apache-2.0 | [55](#text-55) |
+| exr | 1.74.3 | BSD-3-Clause | [54](#text-54) |
+| fallible-iterator | 0.3.0 | MIT/Apache-2.0 | [55](#text-55) |
+| fallible-streaming-iterator | 0.1.9 | MIT/Apache-2.0 | [56](#text-56) |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT | [2](#text-2) |
-| fax | 0.2.7 | MIT | [56](#text-56) |
-| fdeflate | 0.3.7 | MIT OR Apache-2.0 | [57](#text-57) |
-| flate2 | 1.1.11 | MIT OR Apache-2.0 | [58](#text-58) |
-| float-cmp | 0.9.0 | MIT | [59](#text-59) |
-| float-ord | 0.3.2 | MIT / Apache-2.0 | [60](#text-60) |
-| fluent-uri | 0.1.4 | MIT | [61](#text-61) |
+| fax | 0.2.7 | MIT | [57](#text-57) |
+| fdeflate | 0.3.7 | MIT OR Apache-2.0 | [58](#text-58) |
+| flate2 | 1.1.11 | MIT OR Apache-2.0 | [59](#text-59) |
+| float-cmp | 0.9.0 | MIT | [60](#text-60) |
+| float-ord | 0.3.2 | MIT / Apache-2.0 | [61](#text-61) |
+| fluent-uri | 0.1.4 | MIT | [62](#text-62) |
 | flume | 0.12.0 | Apache-2.0/MIT | [2](#text-2) |
-| fnv | 1.0.7 | Apache-2.0 / MIT | [62](#text-62) |
-| foldhash | 0.2.0 | Zlib | [63](#text-63) |
-| font-types | 0.12.7 | MIT OR Apache-2.0 | [64](#text-64) |
-| fontdb | 0.24.0 | MIT | [65](#text-65) |
-| foreign-types | 0.5.0 | MIT/Apache-2.0 | [66](#text-66) |
-| foreign-types-shared | 0.3.1 | MIT/Apache-2.0 | [66](#text-66) |
-| form_urlencoded | 1.2.3 | MIT OR Apache-2.0 | [67](#text-67) |
-| fs4 | 1.1.1 | MIT OR Apache-2.0 | [68](#text-68) |
-| futf | 0.1.5 | MIT / Apache-2.0 | [69](#text-69) |
-| futures | 0.3.34 | MIT OR Apache-2.0 | [70](#text-70) |
-| futures-channel | 0.3.34 | MIT OR Apache-2.0 | [70](#text-70) |
-| futures-core | 0.3.34 | MIT OR Apache-2.0 | [70](#text-70) |
-| futures-executor | 0.3.34 | MIT OR Apache-2.0 | [70](#text-70) |
-| futures-io | 0.3.34 | MIT OR Apache-2.0 | [70](#text-70) |
+| fnv | 1.0.7 | Apache-2.0 / MIT | [63](#text-63) |
+| foldhash | 0.2.0 | Zlib | [64](#text-64) |
+| font-types | 0.12.7 | MIT OR Apache-2.0 | [65](#text-65) |
+| fontdb | 0.24.0 | MIT | [66](#text-66) |
+| foreign-types | 0.5.0 | MIT/Apache-2.0 | [67](#text-67) |
+| foreign-types-shared | 0.3.1 | MIT/Apache-2.0 | [67](#text-67) |
+| form_urlencoded | 1.2.3 | MIT OR Apache-2.0 | [68](#text-68) |
+| fs4 | 1.1.1 | MIT OR Apache-2.0 | [69](#text-69) |
+| futf | 0.1.5 | MIT / Apache-2.0 | [70](#text-70) |
+| futures | 0.3.34 | MIT OR Apache-2.0 | [71](#text-71) |
+| futures-channel | 0.3.34 | MIT OR Apache-2.0 | [71](#text-71) |
+| futures-core | 0.3.34 | MIT OR Apache-2.0 | [71](#text-71) |
+| futures-executor | 0.3.34 | MIT OR Apache-2.0 | [71](#text-71) |
+| futures-io | 0.3.34 | MIT OR Apache-2.0 | [71](#text-71) |
 | futures-lite | 2.7.0 | Apache-2.0 OR MIT | [2](#text-2) |
-| futures-sink | 0.3.34 | MIT OR Apache-2.0 | [70](#text-70) |
-| futures-task | 0.3.34 | MIT OR Apache-2.0 | [70](#text-70) |
-| futures-util | 0.3.34 | MIT OR Apache-2.0 | [70](#text-70) |
-| generic-array | 0.14.7 | MIT | [71](#text-71) |
-| getrandom | 0.2.17 | MIT OR Apache-2.0 | [72](#text-72) |
-| getrandom | 0.3.4 | MIT OR Apache-2.0 | [73](#text-73) |
-| getrandom | 0.4.4 | MIT OR Apache-2.0 | [74](#text-74) |
-| gif | 0.14.2 | MIT OR Apache-2.0 | [75](#text-75) |
-| gimli | 0.34.1 | MIT OR Apache-2.0 | [68](#text-68) |
+| futures-sink | 0.3.34 | MIT OR Apache-2.0 | [71](#text-71) |
+| futures-task | 0.3.34 | MIT OR Apache-2.0 | [71](#text-71) |
+| futures-util | 0.3.34 | MIT OR Apache-2.0 | [71](#text-71) |
+| generic-array | 0.14.7 | MIT | [72](#text-72) |
+| getrandom | 0.2.17 | MIT OR Apache-2.0 | [73](#text-73) |
+| getrandom | 0.3.4 | MIT OR Apache-2.0 | [74](#text-74) |
+| getrandom | 0.4.4 | MIT OR Apache-2.0 | [75](#text-75) |
+| gif | 0.14.2 | MIT OR Apache-2.0 | [76](#text-76) |
+| gimli | 0.34.1 | MIT OR Apache-2.0 | [69](#text-69) |
 | globset | 0.4.22 | Unlicense OR MIT | [3](#text-3) |
-| gpui | 0.3.0 | Apache-2.0 | [76](#text-76) |
-| gpui-base | 1.1.0 | Apache-2.0 | [77](#text-77) |
-| gpui-component | 1.1.0 | Apache-2.0 | [77](#text-77) |
+| gpui | 0.3.0 | Apache-2.0 | [77](#text-77) |
+| gpui-base | 1.1.0 | Apache-2.0 | [78](#text-78) |
+| gpui-component | 1.1.0 | Apache-2.0 | [78](#text-78) |
 | gpui-kit | 1.1.0 | Apache-2.0 | none |
-| gpui-kit-assets | 1.1.0 | Apache-2.0 | [78](#text-78) |
-| gpui_http_client | 0.3.0 | Apache-2.0 | [76](#text-76) |
-| gpui_platform | 0.3.0 | Apache-2.0 | [76](#text-76) |
-| gpui_platform_apple | 0.3.0 | Apache-2.0 | [76](#text-76) |
-| gpui_platform_macos | 0.3.0 | Apache-2.0 | [76](#text-76) |
-| gpui_platform_windows | 0.3.0 | Apache-2.0 | [76](#text-76) |
-| gpui_refineable | 0.3.0 | Apache-2.0 | [76](#text-76) |
-| gpui_renderer_d3d11 | 0.3.0 | Apache-2.0 | [76](#text-76) |
-| gpui_scheduler | 0.3.0 | Apache-2.0 | [76](#text-76) |
-| gpui_shared_string | 0.3.0 | Apache-2.0 | [76](#text-76) |
-| gpui_sum_tree | 0.3.0 | Apache-2.0 | [76](#text-76) |
-| gpui_util | 0.3.0 | Apache-2.0 | [76](#text-76) |
-| h2 | 0.4.21 | MIT | [79](#text-79) |
-| half | 2.7.1 | MIT OR Apache-2.0 | [80](#text-80) |
-| harfrust | 0.12.0 | MIT | [81](#text-81) |
-| hash32 | 0.3.1 | MIT OR Apache-2.0 | [82](#text-82) |
-| hashbrown | 0.16.1 | MIT OR Apache-2.0 | [83](#text-83) |
-| hashbrown | 0.17.2 | MIT OR Apache-2.0 | [83](#text-83) |
-| hashlink | 0.12.3 | MIT OR Apache-2.0 | [84](#text-84) |
-| heapless | 0.9.4 | MIT OR Apache-2.0 | [85](#text-85) |
-| hex | 0.4.3 | MIT OR Apache-2.0 | [86](#text-86) |
-| hkdf | 0.12.4 | MIT OR Apache-2.0 | [87](#text-87) |
-| hmac | 0.12.1 | MIT OR Apache-2.0 | [42](#text-42) |
-| html5ever | 0.27.0 | MIT OR Apache-2.0 | [88](#text-88) |
-| http | 1.6.0 | MIT OR Apache-2.0 | [89](#text-89) |
-| http-body | 1.1.0 | MIT | [90](#text-90) |
-| http-body-util | 0.1.5 | MIT | [90](#text-90) |
-| httparse | 1.10.1 | MIT OR Apache-2.0 | [91](#text-91) |
-| hybrid-array | 0.4.16 | MIT OR Apache-2.0 | [92](#text-92) |
-| hyper | 1.13.1 | MIT | [93](#text-93) |
-| hyper-rustls | 0.27.11 | Apache-2.0 OR ISC OR MIT | [94](#text-94) |
-| hyper-util | 0.1.22 | MIT | [95](#text-95) |
-| icu_collections | 2.4.0 | Unicode-3.0 | [96](#text-96) |
-| icu_locale_core | 2.4.0 | Unicode-3.0 | [96](#text-96) |
-| icu_locale_fallback | 2.4.0 | Unicode-3.0 | [96](#text-96) |
-| icu_locale_fallback_data | 2.4.0 | Unicode-3.0 | [96](#text-96) |
-| icu_normalizer | 2.4.0 | Unicode-3.0 | [96](#text-96) |
-| icu_normalizer_data | 2.4.0 | Unicode-3.0 | [96](#text-96) |
-| icu_properties | 2.4.0 | Unicode-3.0 | [96](#text-96) |
-| icu_properties_data | 2.4.0 | Unicode-3.0 | [96](#text-96) |
-| icu_provider | 2.4.0 | Unicode-3.0 | [96](#text-96) |
-| icu_segmenter | 2.4.0 | Unicode-3.0 | [96](#text-96) |
-| icu_segmenter_data | 2.4.0 | Unicode-3.0 | [96](#text-96) |
-| idna | 1.1.0 | MIT OR Apache-2.0 | [39](#text-39) |
-| idna_adapter | 1.2.2 | Apache-2.0 OR MIT | [97](#text-97) |
-| if-addrs | 0.15.0 | MIT OR BSD-3-Clause | [98](#text-98) |
-| if-addrs | 0.16.0 | MIT OR BSD-3-Clause | [98](#text-98) |
-| image | 0.25.10 | MIT OR Apache-2.0 | [57](#text-57) |
-| image-webp | 0.2.5 | MIT OR Apache-2.0 | [57](#text-57) |
-| imagesize | 0.15.0 | MIT | [99](#text-99) |
+| gpui-kit-assets | 1.1.0 | Apache-2.0 | [79](#text-79) |
+| gpui_http_client | 0.3.0 | Apache-2.0 | [77](#text-77) |
+| gpui_platform | 0.3.0 | Apache-2.0 | [77](#text-77) |
+| gpui_platform_apple | 0.3.0 | Apache-2.0 | [77](#text-77) |
+| gpui_platform_macos | 0.3.0 | Apache-2.0 | [77](#text-77) |
+| gpui_platform_windows | 0.3.0 | Apache-2.0 | [77](#text-77) |
+| gpui_refineable | 0.3.0 | Apache-2.0 | [77](#text-77) |
+| gpui_renderer_d3d11 | 0.3.0 | Apache-2.0 | [77](#text-77) |
+| gpui_scheduler | 0.3.0 | Apache-2.0 | [77](#text-77) |
+| gpui_shared_string | 0.3.0 | Apache-2.0 | [77](#text-77) |
+| gpui_sum_tree | 0.3.0 | Apache-2.0 | [77](#text-77) |
+| gpui_util | 0.3.0 | Apache-2.0 | [77](#text-77) |
+| h2 | 0.4.21 | MIT | [80](#text-80) |
+| half | 2.7.1 | MIT OR Apache-2.0 | [81](#text-81) |
+| harfrust | 0.12.0 | MIT | [82](#text-82) |
+| hash32 | 0.3.1 | MIT OR Apache-2.0 | [83](#text-83) |
+| hashbrown | 0.16.1 | MIT OR Apache-2.0 | [84](#text-84) |
+| hashbrown | 0.17.2 | MIT OR Apache-2.0 | [84](#text-84) |
+| hashlink | 0.12.3 | MIT OR Apache-2.0 | [85](#text-85) |
+| heapless | 0.9.4 | MIT OR Apache-2.0 | [86](#text-86) |
+| hex | 0.4.3 | MIT OR Apache-2.0 | [87](#text-87) |
+| hkdf | 0.12.4 | MIT OR Apache-2.0 | [88](#text-88) |
+| hmac | 0.12.1 | MIT OR Apache-2.0 | [43](#text-43) |
+| html5ever | 0.27.0 | MIT OR Apache-2.0 | [89](#text-89) |
+| http | 1.6.0 | MIT OR Apache-2.0 | [90](#text-90) |
+| http-body | 1.1.0 | MIT | [91](#text-91) |
+| http-body-util | 0.1.5 | MIT | [91](#text-91) |
+| httparse | 1.10.1 | MIT OR Apache-2.0 | [92](#text-92) |
+| hybrid-array | 0.4.16 | MIT OR Apache-2.0 | [93](#text-93) |
+| hyper | 1.13.1 | MIT | [94](#text-94) |
+| hyper-rustls | 0.27.11 | Apache-2.0 OR ISC OR MIT | [95](#text-95) |
+| hyper-util | 0.1.22 | MIT | [96](#text-96) |
+| icu_collections | 2.4.0 | Unicode-3.0 | [97](#text-97) |
+| icu_locale_core | 2.4.0 | Unicode-3.0 | [97](#text-97) |
+| icu_locale_fallback | 2.4.0 | Unicode-3.0 | [97](#text-97) |
+| icu_locale_fallback_data | 2.4.0 | Unicode-3.0 | [97](#text-97) |
+| icu_normalizer | 2.4.0 | Unicode-3.0 | [97](#text-97) |
+| icu_normalizer_data | 2.4.0 | Unicode-3.0 | [97](#text-97) |
+| icu_properties | 2.4.0 | Unicode-3.0 | [97](#text-97) |
+| icu_properties_data | 2.4.0 | Unicode-3.0 | [97](#text-97) |
+| icu_provider | 2.4.0 | Unicode-3.0 | [97](#text-97) |
+| icu_segmenter | 2.4.0 | Unicode-3.0 | [97](#text-97) |
+| icu_segmenter_data | 2.4.0 | Unicode-3.0 | [97](#text-97) |
+| idna | 1.1.0 | MIT OR Apache-2.0 | [40](#text-40) |
+| idna_adapter | 1.2.2 | Apache-2.0 OR MIT | [98](#text-98) |
+| if-addrs | 0.15.0 | MIT OR BSD-3-Clause | [99](#text-99) |
+| if-addrs | 0.16.0 | MIT OR BSD-3-Clause | [99](#text-99) |
+| image | 0.25.10 | MIT OR Apache-2.0 | [58](#text-58) |
+| image-webp | 0.2.5 | MIT OR Apache-2.0 | [58](#text-58) |
+| imagesize | 0.15.0 | MIT | [100](#text-100) |
 | include_dir | 0.7.4 | MIT | none |
-| indexmap | 2.15.0 | Apache-2.0 OR MIT | [100](#text-100) |
+| indexmap | 2.15.0 | Apache-2.0 OR MIT | [101](#text-101) |
 | inventory | 0.3.29 | MIT OR Apache-2.0 | [2](#text-2) |
-| ipnet | 2.12.3 | MIT OR Apache-2.0 | [101](#text-101) |
+| ipnet | 2.12.3 | MIT OR Apache-2.0 | [102](#text-102) |
 | is_terminal_polyfill | 1.70.2 | MIT OR Apache-2.0 | [4](#text-4) |
-| itertools | 0.14.0 | MIT OR Apache-2.0 | [48](#text-48) |
+| itertools | 0.14.0 | MIT OR Apache-2.0 | [49](#text-49) |
 | itoa | 1.0.19 | MIT OR Apache-2.0 | [2](#text-2) |
 | jiff | 0.2.46 | Unlicense OR MIT | [3](#text-3) |
 | jiff | 1.1.1 | Unlicense OR MIT | [3](#text-3) |
@@ -216,46 +218,47 @@ Where a package offers a choice, Frameport uses it under the first of these that
 | jiff-tzdb | 1.0.0 | Unlicense OR MIT | [3](#text-3) |
 | jiff-tzdb-platform | 0.1.3 | Unlicense OR MIT | [3](#text-3) |
 | jiff-tzdb-platform | 1.0.0 | Unlicense OR MIT | [3](#text-3) |
-| keyboard-types | 0.8.3 | MIT OR Apache-2.0 | [102](#text-102) |
+| keyboard-types | 0.8.3 | MIT OR Apache-2.0 | [103](#text-103) |
 | keyring-core | 1.1.1 | MIT OR Apache-2.0 | [5](#text-5) |
-| kurbo | 0.13.2 | Apache-2.0 OR MIT | [103](#text-103) |
+| kurbo | 0.13.2 | Apache-2.0 OR MIT | [104](#text-104) |
 | lazy_static | 1.5.1 | MIT OR Apache-2.0 | [2](#text-2) |
-| lebe | 0.5.3 | BSD-3-Clause | [104](#text-104) |
-| libc | 0.2.192 | MIT OR Apache-2.0 | [105](#text-105) |
-| libm | 0.2.16 | MIT | [106](#text-106) |
-| libsqlite3-sys | 0.41.0 | MIT | [107](#text-107) |
-| link-section | 0.19.5 | Apache-2.0 OR MIT | [37](#text-37) |
-| litemap | 0.8.3 | Unicode-3.0 | [96](#text-96) |
-| lock_api | 0.4.14 | MIT OR Apache-2.0 | [108](#text-108) |
+| lebe | 0.5.3 | BSD-3-Clause | [105](#text-105) |
+| libbz2-rs-sys | 0.2.8 | bzip2-1.0.6 | [106](#text-106) |
+| libc | 0.2.192 | MIT OR Apache-2.0 | [107](#text-107) |
+| libm | 0.2.16 | MIT | [108](#text-108) |
+| libsqlite3-sys | 0.41.0 | MIT | [109](#text-109) |
+| link-section | 0.19.5 | Apache-2.0 OR MIT | [38](#text-38) |
+| litemap | 0.8.3 | Unicode-3.0 | [97](#text-97) |
+| lock_api | 0.4.14 | MIT OR Apache-2.0 | [110](#text-110) |
 | log | 0.4.35 | MIT OR Apache-2.0 | [17](#text-17) |
-| lru-slab | 0.1.3 | MIT OR Apache-2.0 OR Zlib | [109](#text-109) |
-| lsp-types | 0.97.0 | MIT | [110](#text-110) |
+| lru-slab | 0.1.3 | MIT OR Apache-2.0 OR Zlib | [111](#text-111) |
+| lsp-types | 0.97.0 | MIT | [112](#text-112) |
 | lyon_geom | 1.0.20 | MIT OR Apache-2.0 | none |
 | lyon_path | 1.0.19 | MIT OR Apache-2.0 | none |
 | mac | 0.1.1 | MIT/Apache-2.0 | none |
-| mach2 | 0.6.0 | BSD-2-Clause OR MIT OR Apache-2.0 | [111](#text-111) |
-| markdown | 1.0.0 | MIT | [112](#text-112) |
-| markup5ever | 0.12.1 | MIT OR Apache-2.0 | [88](#text-88) |
-| markup5ever_rcdom | 0.3.0 | MIT OR Apache-2.0 | [88](#text-88) |
-| matchers | 0.2.0 | MIT | [113](#text-113) |
-| mdns-sd | 0.23.1 | Apache-2.0 OR MIT | [114](#text-114) |
+| mach2 | 0.6.0 | BSD-2-Clause OR MIT OR Apache-2.0 | [113](#text-113) |
+| markdown | 1.0.0 | MIT | [114](#text-114) |
+| markup5ever | 0.12.1 | MIT OR Apache-2.0 | [89](#text-89) |
+| markup5ever_rcdom | 0.3.0 | MIT OR Apache-2.0 | [89](#text-89) |
+| matchers | 0.2.0 | MIT | [115](#text-115) |
+| mdns-sd | 0.23.1 | Apache-2.0 OR MIT | [116](#text-116) |
 | memchr | 2.8.4 | Unlicense OR MIT | [3](#text-3) |
-| memmap2 | 0.9.12 | MIT OR Apache-2.0 | [115](#text-115) |
-| miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 | [116](#text-116) |
-| miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | [116](#text-116) |
-| mio | 1.2.6 | MIT | [117](#text-117) |
-| moxcms | 0.8.2 | BSD-3-Clause OR Apache-2.0 | [118](#text-118) |
-| muda | 0.22.3 | Apache-2.0 OR MIT | [119](#text-119) |
-| multiversion | 0.8.1 | MIT OR Apache-2.0 | [120](#text-120) |
-| new_debug_unreachable | 1.0.6 | MIT | [121](#text-121) |
-| nix | 0.31.4 | MIT | [122](#text-122) |
-| nix | 0.32.0 | MIT | [122](#text-122) |
-| notify | 9.0.1 | CC0-1.0 | [123](#text-123) |
-| notify-types | 2.3.1 | MIT OR Apache-2.0 | [124](#text-124) |
-| nu-ansi-term | 0.50.3 | MIT | [125](#text-125) |
-| num-conv | 0.2.2 | MIT OR Apache-2.0 | [126](#text-126) |
+| memmap2 | 0.9.12 | MIT OR Apache-2.0 | [117](#text-117) |
+| miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 | [118](#text-118) |
+| miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | [118](#text-118) |
+| mio | 1.2.6 | MIT | [119](#text-119) |
+| moxcms | 0.8.2 | BSD-3-Clause OR Apache-2.0 | [120](#text-120) |
+| muda | 0.22.3 | Apache-2.0 OR MIT | [121](#text-121) |
+| multiversion | 0.8.1 | MIT OR Apache-2.0 | [122](#text-122) |
+| new_debug_unreachable | 1.0.6 | MIT | [123](#text-123) |
+| nix | 0.31.4 | MIT | [124](#text-124) |
+| nix | 0.32.0 | MIT | [124](#text-124) |
+| notify | 9.0.1 | CC0-1.0 | [125](#text-125) |
+| notify-types | 2.3.1 | MIT OR Apache-2.0 | [126](#text-126) |
+| nu-ansi-term | 0.50.3 | MIT | [127](#text-127) |
+| num-conv | 0.2.2 | MIT OR Apache-2.0 | [128](#text-128) |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 | [17](#text-17) |
-| num_cpus | 1.17.0 | MIT OR Apache-2.0 | [91](#text-91) |
+| num_cpus | 1.17.0 | MIT OR Apache-2.0 | [92](#text-92) |
 | objc-sys | 0.3.5 | MIT | none |
 | objc2 | 0.5.3 | MIT | none |
 | objc2 | 0.6.5 | MIT | none |
@@ -278,218 +281,218 @@ Where a package offers a choice, Frameport uses it under the first of these that
 | objc2-service-management | 0.3.2 | Zlib OR Apache-2.0 OR MIT | none |
 | objc2-uniform-type-identifiers | 0.3.2 | Zlib OR Apache-2.0 OR MIT | none |
 | objc2-user-notifications | 0.3.2 | Zlib OR Apache-2.0 OR MIT | none |
-| object | 0.40.0 | Apache-2.0 OR MIT | [127](#text-127) |
-| olpc-cjson | 0.1.4 | MIT OR Apache-2.0 | [128](#text-128) |
+| object | 0.40.0 | Apache-2.0 OR MIT | [129](#text-129) |
+| olpc-cjson | 0.1.4 | MIT OR Apache-2.0 | [130](#text-130) |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 | [2](#text-2) |
 | once_cell_polyfill | 1.70.2 | MIT OR Apache-2.0 | [4](#text-4) |
 | openh264 | 0.9.10 | BSD-2-Clause | none |
-| openh264-sys2 | 0.9.10 | BSD-2-Clause | [129](#text-129) |
-| option-ext | 0.2.0 | MPL-2.0 | [130](#text-130) |
-| os_info | 3.15.0 | MIT | [131](#text-131) |
+| openh264-sys2 | 0.9.10 | BSD-2-Clause | [131](#text-131) |
+| option-ext | 0.2.0 | MPL-2.0 | [132](#text-132) |
+| os_info | 3.15.0 | MIT | [133](#text-133) |
 | parking | 2.2.1 | Apache-2.0 OR MIT | [2](#text-2) |
-| parking_lot | 0.12.5 | MIT OR Apache-2.0 | [108](#text-108) |
-| parking_lot_core | 0.9.12 | MIT OR Apache-2.0 | [108](#text-108) |
+| parking_lot | 0.12.5 | MIT OR Apache-2.0 | [110](#text-110) |
+| parking_lot_core | 0.9.12 | MIT OR Apache-2.0 | [110](#text-110) |
 | pathfinder_geometry | 0.5.1 | MIT/Apache-2.0 | none |
 | pathfinder_simd | 0.5.7 | MIT OR Apache-2.0 | none |
-| pem | 3.0.6 | MIT | [132](#text-132) |
-| percent-encoding | 2.3.2 | MIT OR Apache-2.0 | [39](#text-39) |
-| phf | 0.11.3 | MIT | [133](#text-133) |
-| phf_shared | 0.11.3 | MIT | [133](#text-133) |
-| pico-args | 0.5.0 | MIT | [134](#text-134) |
+| pem | 3.0.6 | MIT | [134](#text-134) |
+| percent-encoding | 2.3.2 | MIT OR Apache-2.0 | [40](#text-40) |
+| phf | 0.11.3 | MIT | [135](#text-135) |
+| phf_shared | 0.11.3 | MIT | [135](#text-135) |
+| pico-args | 0.5.0 | MIT | [136](#text-136) |
 | pin-project | 1.2.0 | Apache-2.0 OR MIT | [2](#text-2) |
 | pin-project-lite | 0.2.19 | Apache-2.0 OR MIT | [2](#text-2) |
 | piper | 0.2.5 | MIT OR Apache-2.0 | [2](#text-2) |
-| png | 0.18.1 | MIT OR Apache-2.0 | [135](#text-135) |
+| png | 0.18.1 | MIT OR Apache-2.0 | [137](#text-137) |
 | polling | 3.12.0 | Apache-2.0 OR MIT | [2](#text-2) |
-| pollster | 0.4.0 | Apache-2.0/MIT | [136](#text-136) |
-| polycool | 0.4.0 | MIT OR Apache-2.0 | [103](#text-103) |
-| potential_utf | 0.1.6 | Unicode-3.0 | [96](#text-96) |
-| powerfmt | 0.2.1 | MIT OR Apache-2.0 | [137](#text-137) |
-| ppv-lite86 | 0.2.21 | MIT OR Apache-2.0 | [138](#text-138) |
-| precomputed-hash | 0.1.1 | MIT | [139](#text-139) |
+| pollster | 0.4.0 | Apache-2.0/MIT | [138](#text-138) |
+| polycool | 0.4.0 | MIT OR Apache-2.0 | [104](#text-104) |
+| potential_utf | 0.1.6 | Unicode-3.0 | [97](#text-97) |
+| powerfmt | 0.2.1 | MIT OR Apache-2.0 | [139](#text-139) |
+| ppv-lite86 | 0.2.21 | MIT OR Apache-2.0 | [140](#text-140) |
+| precomputed-hash | 0.1.1 | MIT | [141](#text-141) |
 | profiling | 1.0.18 | MIT OR Apache-2.0 | none |
-| pxfm | 0.2.4 | BSD-3-Clause OR Apache-2.0 | [118](#text-118) |
-| qoi | 0.4.1 | MIT/Apache-2.0 | [140](#text-140) |
-| quick-error | 2.0.1 | MIT/Apache-2.0 | [141](#text-141) |
-| quinn | 0.11.12 | MIT OR Apache-2.0 | [142](#text-142) |
-| quinn-proto | 0.11.19 | MIT OR Apache-2.0 | [142](#text-142) |
-| quinn-udp | 0.5.16 | MIT OR Apache-2.0 | [142](#text-142) |
-| rand | 0.10.5 | MIT OR Apache-2.0 | [143](#text-143), [144](#text-144) |
-| rand | 0.9.5 | MIT OR Apache-2.0 | [143](#text-143), [145](#text-145) |
-| rand_chacha | 0.9.0 | MIT OR Apache-2.0 | [143](#text-143), [145](#text-145) |
-| rand_core | 0.10.1 | MIT OR Apache-2.0 | [146](#text-146), [147](#text-147) |
-| rand_core | 0.6.4 | MIT OR Apache-2.0 | [143](#text-143), [145](#text-145) |
-| rand_core | 0.9.5 | MIT OR Apache-2.0 | [143](#text-143), [145](#text-145) |
-| rand_pcg | 0.10.3 | MIT OR Apache-2.0 | [148](#text-148), [145](#text-145) |
-| raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib | [149](#text-149) |
-| rayon | 1.12.0 | MIT OR Apache-2.0 | [150](#text-150) |
-| rayon-core | 1.13.0 | MIT OR Apache-2.0 | [150](#text-150) |
-| rcgen | 0.14.12 | MIT OR Apache-2.0 | [151](#text-151) |
-| read-fonts | 0.41.0 | MIT OR Apache-2.0 | [64](#text-64) |
+| pxfm | 0.2.4 | BSD-3-Clause OR Apache-2.0 | [120](#text-120) |
+| qoi | 0.4.1 | MIT/Apache-2.0 | [142](#text-142) |
+| quick-error | 2.0.1 | MIT/Apache-2.0 | [143](#text-143) |
+| quinn | 0.11.12 | MIT OR Apache-2.0 | [144](#text-144) |
+| quinn-proto | 0.11.19 | MIT OR Apache-2.0 | [144](#text-144) |
+| quinn-udp | 0.5.16 | MIT OR Apache-2.0 | [144](#text-144) |
+| rand | 0.10.5 | MIT OR Apache-2.0 | [145](#text-145), [146](#text-146) |
+| rand | 0.9.5 | MIT OR Apache-2.0 | [145](#text-145), [147](#text-147) |
+| rand_chacha | 0.9.0 | MIT OR Apache-2.0 | [145](#text-145), [147](#text-147) |
+| rand_core | 0.10.1 | MIT OR Apache-2.0 | [148](#text-148), [149](#text-149) |
+| rand_core | 0.6.4 | MIT OR Apache-2.0 | [145](#text-145), [147](#text-147) |
+| rand_core | 0.9.5 | MIT OR Apache-2.0 | [145](#text-145), [147](#text-147) |
+| rand_pcg | 0.10.3 | MIT OR Apache-2.0 | [150](#text-150), [147](#text-147) |
+| raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib | [151](#text-151) |
+| rayon | 1.12.0 | MIT OR Apache-2.0 | [152](#text-152) |
+| rayon-core | 1.13.0 | MIT OR Apache-2.0 | [152](#text-152) |
+| rcgen | 0.14.12 | MIT OR Apache-2.0 | [153](#text-153) |
+| read-fonts | 0.41.0 | MIT OR Apache-2.0 | [65](#text-65) |
 | ref-cast | 1.0.27 | MIT OR Apache-2.0 | [2](#text-2) |
 | regex | 1.13.2 | MIT OR Apache-2.0 | [17](#text-17) |
 | regex-automata | 0.4.19 | MIT OR Apache-2.0 | [17](#text-17) |
 | regex-syntax | 0.8.12 | MIT OR Apache-2.0 | [17](#text-17) |
-| reqwest | 0.13.5 | MIT OR Apache-2.0 | [152](#text-152) |
-| resvg | 0.49.0 | Apache-2.0 OR MIT | [153](#text-153) |
-| rgb | 0.8.53 | MIT | [154](#text-154) |
-| rmcp | 3.17.0 | Apache-2.0 | [155](#text-155) |
-| ropey | 2.0.0-beta.1 | MIT OR Apache-2.0 | [156](#text-156) |
-| roxmltree | 0.21.3 | MIT OR Apache-2.0 | [157](#text-157) |
-| rusqlite | 0.44.0 | MIT | [107](#text-107) |
-| rust-embed | 8.14.0 | MIT | [158](#text-158) |
-| rust-embed-utils | 8.14.0 | MIT | [158](#text-158) |
-| rust-i18n | 4.2.4 | MIT | [159](#text-159) |
+| reqwest | 0.13.5 | MIT OR Apache-2.0 | [154](#text-154) |
+| resvg | 0.49.0 | Apache-2.0 OR MIT | [155](#text-155) |
+| rgb | 0.8.53 | MIT | [156](#text-156) |
+| rmcp | 3.17.0 | Apache-2.0 | [157](#text-157) |
+| ropey | 2.0.0-beta.1 | MIT OR Apache-2.0 | [158](#text-158) |
+| roxmltree | 0.21.3 | MIT OR Apache-2.0 | [159](#text-159) |
+| rusqlite | 0.44.0 | MIT | [109](#text-109) |
+| rust-embed | 8.14.0 | MIT | [160](#text-160) |
+| rust-embed-utils | 8.14.0 | MIT | [160](#text-160) |
+| rust-i18n | 4.2.4 | MIT | [161](#text-161) |
 | rust-i18n-support | 4.2.4 | MIT | none |
 | rustc-demangle | 0.1.28 | MIT/Apache-2.0 | [12](#text-12) |
 | rustc-hash | 2.1.5 | Apache-2.0 OR MIT | [2](#text-2) |
-| rustix | 1.1.7 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | [2](#text-2), [160](#text-160) |
-| rustls | 0.23.49 | Apache-2.0 OR ISC OR MIT | [94](#text-94) |
-| rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 | [161](#text-161) |
-| rustls-platform-verifier | 0.7.1 | MIT OR Apache-2.0 | [162](#text-162) |
-| rustls-webpki | 0.103.17 | ISC | [163](#text-163) |
-| ryu | 1.0.23 | Apache-2.0 OR BSL-1.0 | [29](#text-29) |
-| same-file | 1.0.6 | Unlicense/MIT | [164](#text-164) |
-| schemars | 1.2.3 | MIT | [165](#text-165) |
-| scopeguard | 1.2.0 | MIT OR Apache-2.0 | [166](#text-166) |
+| rustix | 1.1.7 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | [2](#text-2), [162](#text-162) |
+| rustls | 0.23.49 | Apache-2.0 OR ISC OR MIT | [95](#text-95) |
+| rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 | [163](#text-163) |
+| rustls-platform-verifier | 0.7.1 | MIT OR Apache-2.0 | [164](#text-164) |
+| rustls-webpki | 0.103.17 | ISC | [165](#text-165) |
+| ryu | 1.0.23 | Apache-2.0 OR BSL-1.0 | [30](#text-30) |
+| same-file | 1.0.6 | Unlicense/MIT | [166](#text-166) |
+| schemars | 1.2.3 | MIT | [167](#text-167) |
+| scopeguard | 1.2.0 | MIT OR Apache-2.0 | [168](#text-168) |
 | seahash | 4.1.0 | MIT | none |
-| security-framework | 3.7.0 | MIT OR Apache-2.0 | [167](#text-167) |
-| security-framework-sys | 2.17.0 | MIT OR Apache-2.0 | [167](#text-167) |
+| security-framework | 3.7.0 | MIT OR Apache-2.0 | [169](#text-169) |
+| security-framework-sys | 2.17.0 | MIT OR Apache-2.0 | [169](#text-169) |
 | semver | 1.0.28 | MIT OR Apache-2.0 | [2](#text-2) |
 | serde | 1.0.230 | MIT OR Apache-2.0 | [2](#text-2) |
 | serde_core | 1.0.230 | MIT OR Apache-2.0 | [2](#text-2) |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 | [2](#text-2) |
 | serde_plain | 1.0.2 | MIT/Apache-2.0 | [17](#text-17) |
-| serde_urlencoded | 0.7.1 | MIT/Apache-2.0 | [168](#text-168) |
-| sha1_smol | 1.0.1 | BSD-3-Clause | [169](#text-169) |
-| sha2 | 0.10.9 | MIT OR Apache-2.0 | [170](#text-170) |
-| sha2 | 0.11.3 | MIT OR Apache-2.0 | [171](#text-171) |
-| sharded-slab | 0.1.7 | MIT | [172](#text-172) |
-| signal-hook-registry | 1.4.9 | MIT OR Apache-2.0 | [173](#text-173) |
-| simd-adler32 | 0.3.10 | MIT | [174](#text-174) |
-| similar | 2.7.0 | Apache-2.0 | [175](#text-175) |
-| simplecss | 0.2.2 | Apache-2.0 OR MIT | [176](#text-176) |
-| siphasher | 1.0.6 | MIT OR Apache-2.0 | [177](#text-177) |
-| skrifa | 0.44.0 | MIT OR Apache-2.0 | [64](#text-64) |
-| slab | 0.4.12 | MIT | [178](#text-178) |
-| slotmap | 1.1.1 | Zlib | [179](#text-179) |
-| smallvec | 1.16.7 | MIT OR Apache-2.0 | [180](#text-180) |
-| smappservice-rs | 0.1.3 | MIT | [181](#text-181) |
+| serde_urlencoded | 0.7.1 | MIT/Apache-2.0 | [170](#text-170) |
+| sha1_smol | 1.0.1 | BSD-3-Clause | [171](#text-171) |
+| sha2 | 0.10.9 | MIT OR Apache-2.0 | [172](#text-172) |
+| sha2 | 0.11.3 | MIT OR Apache-2.0 | [173](#text-173) |
+| sharded-slab | 0.1.7 | MIT | [174](#text-174) |
+| signal-hook-registry | 1.4.9 | MIT OR Apache-2.0 | [175](#text-175) |
+| simd-adler32 | 0.3.10 | MIT | [176](#text-176) |
+| similar | 2.7.0 | Apache-2.0 | [177](#text-177) |
+| simplecss | 0.2.2 | Apache-2.0 OR MIT | [178](#text-178) |
+| siphasher | 1.0.6 | MIT OR Apache-2.0 | [179](#text-179) |
+| skrifa | 0.44.0 | MIT OR Apache-2.0 | [65](#text-65) |
+| slab | 0.4.12 | MIT | [180](#text-180) |
+| slotmap | 1.1.1 | Zlib | [181](#text-181) |
+| smallvec | 1.16.7 | MIT OR Apache-2.0 | [182](#text-182) |
+| smappservice-rs | 0.1.3 | MIT | [183](#text-183) |
 | smol | 2.0.2 | Apache-2.0 OR MIT | [2](#text-2) |
 | smol_str | 0.3.7 | MIT OR Apache-2.0 | [2](#text-2) |
-| snafu | 0.8.9 | MIT OR Apache-2.0 | [182](#text-182) |
-| socket-pktinfo | 0.4.3 | MIT | [183](#text-183) |
+| snafu | 0.8.9 | MIT OR Apache-2.0 | [184](#text-184) |
+| socket-pktinfo | 0.4.3 | MIT | [185](#text-185) |
 | socket2 | 0.6.7 | MIT OR Apache-2.0 | [12](#text-12) |
-| spake2 | 0.4.0 | MIT OR Apache-2.0 | [184](#text-184) |
-| spin | 0.10.1 | MIT | [185](#text-185) |
-| spin | 0.9.9 | MIT | [185](#text-185) |
-| stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 | [186](#text-186) |
-| static_assertions | 1.1.0 | MIT OR Apache-2.0 | [187](#text-187) |
-| str_indices | 0.4.4 | MIT OR Apache-2.0 | [80](#text-80) |
-| strict-num | 0.1.1 | MIT | [188](#text-188) |
-| string_cache | 0.8.9 | MIT OR Apache-2.0 | [30](#text-30) |
-| strsim | 0.11.1 | MIT | [189](#text-189) |
-| strum | 0.28.0 | MIT | [190](#text-190) |
-| subtle | 2.6.1 | BSD-3-Clause | [191](#text-191) |
+| spake2 | 0.4.0 | MIT OR Apache-2.0 | [186](#text-186) |
+| spin | 0.10.1 | MIT | [187](#text-187) |
+| spin | 0.9.9 | MIT | [187](#text-187) |
+| stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 | [188](#text-188) |
+| static_assertions | 1.1.0 | MIT OR Apache-2.0 | [189](#text-189) |
+| str_indices | 0.4.4 | MIT OR Apache-2.0 | [81](#text-81) |
+| strict-num | 0.1.1 | MIT | [190](#text-190) |
+| string_cache | 0.8.9 | MIT OR Apache-2.0 | [31](#text-31) |
+| strsim | 0.11.1 | MIT | [191](#text-191) |
+| strum | 0.28.0 | MIT | [192](#text-192) |
+| subtle | 2.6.1 | BSD-3-Clause | [193](#text-193) |
 | svg_fmt | 0.4.5 | MIT/Apache-2.0 | none |
-| svgtypes | 0.16.2 | Apache-2.0 OR MIT | [192](#text-192) |
-| sync_wrapper | 1.0.3 | Apache-2.0 | [193](#text-193) |
-| sys-locale | 0.3.2 | MIT OR Apache-2.0 | [194](#text-194) |
-| system-configuration | 0.8.0 | MIT OR Apache-2.0 | [195](#text-195) |
-| system-configuration-sys | 0.6.0 | MIT OR Apache-2.0 | [195](#text-195) |
+| svgtypes | 0.16.2 | Apache-2.0 OR MIT | [194](#text-194) |
+| sync_wrapper | 1.0.3 | Apache-2.0 | [195](#text-195) |
+| sys-locale | 0.3.2 | MIT OR Apache-2.0 | [196](#text-196) |
+| system-configuration | 0.8.0 | MIT OR Apache-2.0 | [197](#text-197) |
+| system-configuration-sys | 0.6.0 | MIT OR Apache-2.0 | [197](#text-197) |
 | taffy | 0.16.1 | MIT | none |
-| target-features | 0.1.6 | MIT OR Apache-2.0 | [196](#text-196) |
-| tempfile | 3.27.0 | MIT OR Apache-2.0 | [197](#text-197) |
-| tendril | 0.4.3 | MIT/Apache-2.0 | [69](#text-69) |
+| target-features | 0.1.6 | MIT OR Apache-2.0 | [198](#text-198) |
+| tempfile | 3.27.0 | MIT OR Apache-2.0 | [199](#text-199) |
+| tendril | 0.4.3 | MIT/Apache-2.0 | [70](#text-70) |
 | thiserror | 2.0.24 | MIT OR Apache-2.0 | [2](#text-2) |
-| thread_local | 1.1.10 | MIT OR Apache-2.0 | [108](#text-108) |
-| tiff | 0.11.3 | MIT | [198](#text-198) |
-| time | 0.3.55 | MIT OR Apache-2.0 | [199](#text-199) |
-| time-core | 0.1.9 | MIT OR Apache-2.0 | [199](#text-199) |
-| tiny-skia | 0.12.0 | BSD-3-Clause | [200](#text-200) |
-| tiny-skia-path | 0.12.0 | BSD-3-Clause | [200](#text-200) |
-| tinystr | 0.8.5 | Unicode-3.0 | [96](#text-96) |
-| tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT | [37](#text-37) |
-| tokio | 1.55.0 | MIT | [201](#text-201) |
-| tokio-rustls | 0.26.6 | MIT OR Apache-2.0 | [202](#text-202) |
-| tokio-util | 0.7.20 | MIT | [201](#text-201) |
-| tough | 0.24.1 | MIT OR Apache-2.0 | [128](#text-128) |
-| tower | 0.5.3 | MIT | [203](#text-203) |
-| tower-http | 0.6.11 | MIT | [204](#text-204) |
-| tower-layer | 0.3.3 | MIT | [203](#text-203) |
-| tower-service | 0.3.3 | MIT | [203](#text-203) |
-| tracing | 0.1.45 | MIT | [205](#text-205) |
-| tracing-core | 0.1.37 | MIT | [205](#text-205) |
-| tracing-log | 0.2.0 | MIT | [205](#text-205) |
-| tracing-subscriber | 0.3.24 | MIT | [205](#text-205) |
-| tray-icon | 0.29.0 | MIT OR Apache-2.0 | [119](#text-119) |
-| triomphe | 0.1.17 | MIT OR Apache-2.0 | [206](#text-206) |
-| try-lock | 0.2.5 | MIT | [207](#text-207) |
-| ttf-parser | 0.25.1 | MIT OR Apache-2.0 | [192](#text-192) |
+| thread_local | 1.1.10 | MIT OR Apache-2.0 | [110](#text-110) |
+| tiff | 0.11.3 | MIT | [200](#text-200) |
+| time | 0.3.55 | MIT OR Apache-2.0 | [201](#text-201) |
+| time-core | 0.1.9 | MIT OR Apache-2.0 | [201](#text-201) |
+| tiny-skia | 0.12.0 | BSD-3-Clause | [202](#text-202) |
+| tiny-skia-path | 0.12.0 | BSD-3-Clause | [202](#text-202) |
+| tinystr | 0.8.5 | Unicode-3.0 | [97](#text-97) |
+| tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT | [38](#text-38) |
+| tokio | 1.55.0 | MIT | [203](#text-203) |
+| tokio-rustls | 0.26.6 | MIT OR Apache-2.0 | [204](#text-204) |
+| tokio-util | 0.7.20 | MIT | [203](#text-203) |
+| tough | 0.24.1 | MIT OR Apache-2.0 | [130](#text-130) |
+| tower | 0.5.3 | MIT | [205](#text-205) |
+| tower-http | 0.6.11 | MIT | [206](#text-206) |
+| tower-layer | 0.3.3 | MIT | [205](#text-205) |
+| tower-service | 0.3.3 | MIT | [205](#text-205) |
+| tracing | 0.1.45 | MIT | [207](#text-207) |
+| tracing-core | 0.1.37 | MIT | [207](#text-207) |
+| tracing-log | 0.2.0 | MIT | [207](#text-207) |
+| tracing-subscriber | 0.3.24 | MIT | [207](#text-207) |
+| tray-icon | 0.29.0 | MIT OR Apache-2.0 | [121](#text-121) |
+| triomphe | 0.1.17 | MIT OR Apache-2.0 | [208](#text-208) |
+| try-lock | 0.2.5 | MIT | [209](#text-209) |
+| ttf-parser | 0.25.1 | MIT OR Apache-2.0 | [194](#text-194) |
 | typed-path | 0.13.0 | MIT OR Apache-2.0 | [2](#text-2) |
 | typed-path | 0.9.3 | MIT OR Apache-2.0 | none |
-| typenum | 1.20.1 | MIT OR Apache-2.0 | [208](#text-208) |
-| unicode-bidi | 0.3.18 | MIT OR Apache-2.0 | [68](#text-68), [209](#text-209) |
-| unicode-general-category | 1.1.0 | Apache-2.0 | [210](#text-210) |
-| unicode-id | 0.3.7 | MIT OR Apache-2.0 | [68](#text-68), [211](#text-211) |
-| unicode-linebreak | 0.1.5 | Apache-2.0 | [212](#text-212) |
-| unicode-normalization | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0 | [211](#text-211), [175](#text-175), [68](#text-68), [213](#text-213) |
-| unicode-script | 0.5.9 | MIT OR Apache-2.0 | [206](#text-206) |
-| unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 | [68](#text-68), [211](#text-211) |
-| unicode-vo | 0.1.0 | MIT/Apache-2.0 | [176](#text-176) |
-| unicode-width | 0.2.3 | MIT OR Apache-2.0 | [68](#text-68), [211](#text-211) |
-| untrusted | 0.7.1 | ISC | [214](#text-214) |
-| untrusted | 0.9.0 | ISC | [214](#text-214) |
-| url | 2.5.9 | MIT OR Apache-2.0 | [39](#text-39) |
-| usvg | 0.49.0 | Apache-2.0 OR MIT | [153](#text-153) |
+| typenum | 1.20.1 | MIT OR Apache-2.0 | [210](#text-210) |
+| unicode-bidi | 0.3.18 | MIT OR Apache-2.0 | [69](#text-69), [211](#text-211) |
+| unicode-general-category | 1.1.0 | Apache-2.0 | [212](#text-212) |
+| unicode-id | 0.3.7 | MIT OR Apache-2.0 | [69](#text-69), [213](#text-213) |
+| unicode-linebreak | 0.1.5 | Apache-2.0 | [214](#text-214) |
+| unicode-normalization | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0 | [213](#text-213), [177](#text-177), [69](#text-69), [215](#text-215) |
+| unicode-script | 0.5.9 | MIT OR Apache-2.0 | [208](#text-208) |
+| unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 | [69](#text-69), [213](#text-213) |
+| unicode-vo | 0.1.0 | MIT/Apache-2.0 | [178](#text-178) |
+| unicode-width | 0.2.3 | MIT OR Apache-2.0 | [69](#text-69), [213](#text-213) |
+| untrusted | 0.7.1 | ISC | [216](#text-216) |
+| untrusted | 0.9.0 | ISC | [216](#text-216) |
+| url | 2.5.9 | MIT OR Apache-2.0 | [40](#text-40) |
+| usvg | 0.49.0 | Apache-2.0 OR MIT | [155](#text-155) |
 | utf-8 | 0.7.6 | MIT OR Apache-2.0 | [2](#text-2) |
-| utf8_iter | 1.1.0 | Apache-2.0 OR MIT | [215](#text-215), [216](#text-216) |
-| utf8parse | 0.2.2 | Apache-2.0 OR MIT | [217](#text-217) |
-| utf_types | 1.0.0 | Apache-2.0 OR MIT | [215](#text-215), [218](#text-218) |
-| uuid | 1.30.0 | Apache-2.0 OR MIT | [219](#text-219) |
+| utf8_iter | 1.1.0 | Apache-2.0 OR MIT | [217](#text-217), [218](#text-218) |
+| utf8parse | 0.2.2 | Apache-2.0 OR MIT | [219](#text-219) |
+| utf_types | 1.0.0 | Apache-2.0 OR MIT | [217](#text-217), [220](#text-220) |
+| uuid | 1.30.0 | Apache-2.0 OR MIT | [221](#text-221) |
 | waker-fn | 1.2.0 | Apache-2.0 OR MIT | [2](#text-2) |
 | walkdir | 2.5.1 | Unlicense/MIT | [3](#text-3) |
-| want | 0.3.2 | MIT | [220](#text-220) |
-| web-time | 1.1.0 | MIT OR Apache-2.0 | [221](#text-221) |
-| weezl | 0.1.12 | MIT OR Apache-2.0 | [222](#text-222) |
-| which | 8.0.7 | MIT | [223](#text-223) |
-| wide | 1.8.0 | Zlib OR Apache-2.0 OR MIT | [224](#text-224) |
-| winapi-util | 0.1.11 | Unlicense OR MIT | [164](#text-164) |
-| windows | 0.62.2 | MIT OR Apache-2.0 | [225](#text-225) |
-| windows-collections | 0.3.2 | MIT OR Apache-2.0 | [225](#text-225) |
-| windows-core | 0.62.2 | MIT OR Apache-2.0 | [225](#text-225) |
-| windows-future | 0.3.2 | MIT OR Apache-2.0 | [225](#text-225) |
-| windows-link | 0.101.0 | MIT OR Apache-2.0 | [225](#text-225) |
-| windows-link | 0.2.1 | MIT OR Apache-2.0 | [225](#text-225) |
+| want | 0.3.2 | MIT | [222](#text-222) |
+| web-time | 1.1.0 | MIT OR Apache-2.0 | [223](#text-223) |
+| weezl | 0.1.12 | MIT OR Apache-2.0 | [224](#text-224) |
+| which | 8.0.7 | MIT | [225](#text-225) |
+| wide | 1.8.0 | Zlib OR Apache-2.0 OR MIT | [226](#text-226) |
+| winapi-util | 0.1.11 | Unlicense OR MIT | [166](#text-166) |
+| windows | 0.62.2 | MIT OR Apache-2.0 | [227](#text-227) |
+| windows-collections | 0.3.2 | MIT OR Apache-2.0 | [227](#text-227) |
+| windows-core | 0.62.2 | MIT OR Apache-2.0 | [227](#text-227) |
+| windows-future | 0.3.2 | MIT OR Apache-2.0 | [227](#text-227) |
+| windows-link | 0.101.0 | MIT OR Apache-2.0 | [227](#text-227) |
+| windows-link | 0.2.1 | MIT OR Apache-2.0 | [227](#text-227) |
 | windows-native-keyring-store | 1.1.0 | MIT OR Apache-2.0 | [5](#text-5) |
-| windows-numerics | 0.3.1 | MIT OR Apache-2.0 | [225](#text-225) |
-| windows-registry | 0.101.0 | MIT OR Apache-2.0 | [225](#text-225) |
-| windows-registry | 0.6.1 | MIT OR Apache-2.0 | [225](#text-225) |
-| windows-result | 0.101.0 | MIT OR Apache-2.0 | [225](#text-225) |
-| windows-result | 0.4.1 | MIT OR Apache-2.0 | [225](#text-225) |
-| windows-strings | 0.101.0 | MIT OR Apache-2.0 | [225](#text-225) |
-| windows-strings | 0.5.1 | MIT OR Apache-2.0 | [225](#text-225) |
-| windows-sys | 0.101.0 | MIT OR Apache-2.0 | [225](#text-225) |
-| windows-sys | 0.61.2 | MIT OR Apache-2.0 | [225](#text-225) |
-| windows-threading | 0.2.1 | MIT OR Apache-2.0 | [225](#text-225) |
-| writeable | 0.6.4 | Unicode-3.0 | [96](#text-96) |
-| xml5ever | 0.18.1 | MIT OR Apache-2.0 | [88](#text-88) |
-| xmlwriter | 0.1.0 | MIT | [226](#text-226) |
-| xxhash-rust | 0.8.21 | BSL-1.0 | [227](#text-227) |
-| yasna | 0.6.0 | MIT OR Apache-2.0 | [228](#text-228) |
-| yoke | 0.8.4 | Unicode-3.0 | [96](#text-96) |
+| windows-numerics | 0.3.1 | MIT OR Apache-2.0 | [227](#text-227) |
+| windows-registry | 0.101.0 | MIT OR Apache-2.0 | [227](#text-227) |
+| windows-registry | 0.6.1 | MIT OR Apache-2.0 | [227](#text-227) |
+| windows-result | 0.101.0 | MIT OR Apache-2.0 | [227](#text-227) |
+| windows-result | 0.4.1 | MIT OR Apache-2.0 | [227](#text-227) |
+| windows-strings | 0.101.0 | MIT OR Apache-2.0 | [227](#text-227) |
+| windows-strings | 0.5.1 | MIT OR Apache-2.0 | [227](#text-227) |
+| windows-sys | 0.101.0 | MIT OR Apache-2.0 | [227](#text-227) |
+| windows-sys | 0.61.2 | MIT OR Apache-2.0 | [227](#text-227) |
+| windows-threading | 0.2.1 | MIT OR Apache-2.0 | [227](#text-227) |
+| writeable | 0.6.4 | Unicode-3.0 | [97](#text-97) |
+| xml5ever | 0.18.1 | MIT OR Apache-2.0 | [89](#text-89) |
+| xmlwriter | 0.1.0 | MIT | [228](#text-228) |
+| xxhash-rust | 0.8.21 | BSL-1.0 | [229](#text-229) |
+| yasna | 0.6.0 | MIT OR Apache-2.0 | [230](#text-230) |
+| yoke | 0.8.4 | Unicode-3.0 | [97](#text-97) |
 | zed-font-kit | 0.3.0 | MIT OR Apache-2.0 | [2](#text-2) |
-| zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | [229](#text-229) |
-| zerofrom | 0.1.8 | Unicode-3.0 | [96](#text-96) |
-| zeroize | 1.9.2 | Apache-2.0 OR MIT | [230](#text-230) |
-| zerotrie | 0.2.5 | Unicode-3.0 | [96](#text-96) |
-| zerovec | 0.11.9 | Unicode-3.0 | [96](#text-96) |
-| zip | 9.10.1 | MIT | [185](#text-185) |
-| zlib-rs | 0.6.10 | Zlib | [231](#text-231) |
+| zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | [231](#text-231) |
+| zerofrom | 0.1.8 | Unicode-3.0 | [97](#text-97) |
+| zeroize | 1.9.2 | Apache-2.0 OR MIT | [232](#text-232) |
+| zerotrie | 0.2.5 | Unicode-3.0 | [97](#text-97) |
+| zerovec | 0.11.9 | Unicode-3.0 | [97](#text-97) |
+| zip | 9.10.1 | MIT | [187](#text-187) |
+| zlib-rs | 0.6.10 | Zlib | [233](#text-233) |
 | zmij | 1.0.23 | MIT | [2](#text-2) |
-| zune-core | 0.5.6 | MIT OR Apache-2.0 OR Zlib | [232](#text-232) |
-| zune-inflate | 0.2.56 | MIT OR Apache-2.0 OR Zlib | [232](#text-232) |
-| zune-jpeg | 0.5.19 | MIT OR Apache-2.0 OR Zlib | [232](#text-232) |
+| zune-core | 0.5.6 | MIT OR Apache-2.0 OR Zlib | [234](#text-234) |
+| zune-inflate | 0.2.56 | MIT OR Apache-2.0 OR Zlib | [234](#text-234) |
+| zune-jpeg | 0.5.19 | MIT OR Apache-2.0 OR Zlib | [234](#text-234) |
 
 ## Packages without a licence file
 
@@ -2282,10 +2285,10 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 26
 
-Used by chacha20 0.10.2.
+Used by bzip2 0.6.1.
 
 ```text
-Copyright (c) 2019-2026 The RustCrypto Project Developers
+Copyright (c) 2014-2025 Alex Crichton and Contributors
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -2316,6 +2319,40 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 27
 
+Used by chacha20 0.10.2.
+
+```text
+Copyright (c) 2019-2026 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+<a id="text-28"></a>
+
+### Text 28
+
 Used by color_quant 1.1.0.
 
 ```text
@@ -2342,9 +2379,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-28"></a>
+<a id="text-29"></a>
 
-### Text 28
+### Text 29
 
 Used by const-oid 0.10.3, cpufeatures 0.3.2.
 
@@ -2376,9 +2413,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-29"></a>
+<a id="text-30"></a>
 
-### Text 29
+### Text 30
 
 Used by constant_time_eq 0.6.2, ryu 1.0.23.
 
@@ -2561,9 +2598,9 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 ```
 
-<a id="text-30"></a>
+<a id="text-31"></a>
 
-### Text 30
+### Text 31
 
 Used by core-foundation 0.10.1, core-foundation-sys 0.8.7, core-graphics 0.24.0, core-graphics-types 0.2.0, core-text 21.0.0, euclid 0.22.14, string_cache 0.8.9.
 
@@ -2595,9 +2632,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-31"></a>
+<a id="text-32"></a>
 
-### Text 31
+### Text 32
 
 Used by core-graphics 0.24.0, core-text 21.0.0, euclid 0.22.14.
 
@@ -2609,9 +2646,9 @@ option. All files in the project carrying such notice may not be
 copied, modified, or distributed except according to those terms.
 ```
 
-<a id="text-32"></a>
+<a id="text-33"></a>
 
-### Text 32
+### Text 33
 
 Used by cpufeatures 0.2.17.
 
@@ -2643,9 +2680,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-33"></a>
+<a id="text-34"></a>
 
-### Text 33
+### Text 34
 
 Used by crc32fast 1.5.6.
 
@@ -2673,9 +2710,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-34"></a>
+<a id="text-35"></a>
 
-### Text 34
+### Text 35
 
 Used by crossbeam-channel 0.5.17, crossbeam-deque 0.8.8, crossbeam-epoch 0.9.21, crossbeam-utils 0.8.23.
 
@@ -2709,9 +2746,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-35"></a>
+<a id="text-36"></a>
 
-### Text 35
+### Text 36
 
 Used by crypto-common 0.1.7.
 
@@ -2743,9 +2780,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-36"></a>
+<a id="text-37"></a>
 
-### Text 36
+### Text 37
 
 Used by crypto-common 0.2.2.
 
@@ -2777,9 +2814,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-37"></a>
+<a id="text-38"></a>
 
-### Text 37
+### Text 38
 
 Used by ctor 1.0.15, link-section 0.19.5, tinyvec 1.13.3.
 
@@ -2791,9 +2828,9 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-38"></a>
+<a id="text-39"></a>
 
-### Text 38
+### Text 39
 
 Used by curve25519-dalek 4.1.4.
 
@@ -2865,9 +2902,9 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-<a id="text-39"></a>
+<a id="text-40"></a>
 
-### Text 39
+### Text 40
 
 Used by data-url 0.3.2, idna 1.1.0, percent-encoding 2.3.2, url 2.5.9.
 
@@ -2899,9 +2936,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-40"></a>
+<a id="text-41"></a>
 
-### Text 40
+### Text 41
 
 Used by deranged 0.5.9.
 
@@ -2927,9 +2964,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-41"></a>
+<a id="text-42"></a>
 
-### Text 41
+### Text 42
 
 Used by derive_more 2.1.1.
 
@@ -2957,9 +2994,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-42"></a>
+<a id="text-43"></a>
 
-### Text 42
+### Text 43
 
 Used by digest 0.10.7, hmac 0.12.1.
 
@@ -2991,9 +3028,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-43"></a>
+<a id="text-44"></a>
 
-### Text 43
+### Text 44
 
 Used by digest 0.11.3.
 
@@ -3026,9 +3063,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-44"></a>
+<a id="text-45"></a>
 
-### Text 44
+### Text 45
 
 Used by directories 6.0.0.
 
@@ -3054,9 +3091,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-45"></a>
+<a id="text-46"></a>
 
-### Text 45
+### Text 46
 
 Used by dirs 6.0.0, dirs-sys 0.5.0.
 
@@ -3082,9 +3119,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-46"></a>
+<a id="text-47"></a>
 
-### Text 46
+### Text 47
 
 Used by dpi 0.1.2.
 
@@ -3292,9 +3329,9 @@ Apache License
    limitations under the License.
 ```
 
-<a id="text-47"></a>
+<a id="text-48"></a>
 
-### Text 47
+### Text 48
 
 Used by dpi 0.1.2.
 
@@ -3352,9 +3389,9 @@ have been licensed under extremely permissive terms.
 ------------------------------------------------------------------------------
 ```
 
-<a id="text-48"></a>
+<a id="text-49"></a>
 
-### Text 48
+### Text 49
 
 Used by either 1.19.0, itertools 0.14.0.
 
@@ -3386,9 +3423,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-49"></a>
+<a id="text-50"></a>
 
-### Text 49
+### Text 50
 
 Used by enum-iterator 2.3.0.
 
@@ -3409,9 +3446,9 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-<a id="text-50"></a>
+<a id="text-51"></a>
 
-### Text 50
+### Text 51
 
 Used by equivalent 1.0.3.
 
@@ -3443,9 +3480,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-51"></a>
+<a id="text-52"></a>
 
-### Text 51
+### Text 52
 
 Used by errno 0.3.15.
 
@@ -3477,9 +3514,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-52"></a>
+<a id="text-53"></a>
 
-### Text 52
+### Text 53
 
 Used by etagere 0.2.15.
 
@@ -3506,9 +3543,9 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-53"></a>
+<a id="text-54"></a>
 
-### Text 53
+### Text 54
 
 Used by exr 1.74.3.
 
@@ -3548,9 +3585,9 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-<a id="text-54"></a>
+<a id="text-55"></a>
 
-### Text 54
+### Text 55
 
 Used by fallible-iterator 0.3.0.
 
@@ -3576,9 +3613,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-55"></a>
+<a id="text-56"></a>
 
-### Text 55
+### Text 56
 
 Used by fallible-streaming-iterator 0.1.9.
 
@@ -3604,9 +3641,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-56"></a>
+<a id="text-57"></a>
 
-### Text 56
+### Text 57
 
 Used by fax 0.2.7.
 
@@ -3620,9 +3657,9 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-57"></a>
+<a id="text-58"></a>
 
-### Text 57
+### Text 58
 
 Used by fdeflate 0.3.7, image 0.25.10, image-webp 0.2.5.
 
@@ -3654,9 +3691,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-58"></a>
+<a id="text-59"></a>
 
-### Text 58
+### Text 59
 
 Used by flate2 1.1.11.
 
@@ -3688,9 +3725,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-59"></a>
+<a id="text-60"></a>
 
-### Text 59
+### Text 60
 
 Used by float-cmp 0.9.0.
 
@@ -3716,9 +3753,9 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
 ```
 
-<a id="text-60"></a>
+<a id="text-61"></a>
 
-### Text 60
+### Text 61
 
 Used by float-ord 0.3.2.
 
@@ -3744,9 +3781,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-61"></a>
+<a id="text-62"></a>
 
-### Text 61
+### Text 62
 
 Used by fluent-uri 0.1.4.
 
@@ -3774,9 +3811,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-62"></a>
+<a id="text-63"></a>
 
-### Text 62
+### Text 63
 
 Used by fnv 1.0.7.
 
@@ -3808,9 +3845,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-63"></a>
+<a id="text-64"></a>
 
-### Text 63
+### Text 64
 
 Used by foldhash 0.2.0.
 
@@ -3836,9 +3873,9 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-<a id="text-64"></a>
+<a id="text-65"></a>
 
-### Text 64
+### Text 65
 
 Used by font-types 0.12.7, read-fonts 0.41.0, skrifa 0.44.0.
 
@@ -3870,9 +3907,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-65"></a>
+<a id="text-66"></a>
 
-### Text 65
+### Text 66
 
 Used by fontdb 0.24.0.
 
@@ -3900,9 +3937,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-66"></a>
+<a id="text-67"></a>
 
-### Text 66
+### Text 67
 
 Used by foreign-types 0.5.0, foreign-types-shared 0.3.1.
 
@@ -3928,9 +3965,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-67"></a>
+<a id="text-68"></a>
 
-### Text 67
+### Text 68
 
 Used by form_urlencoded 1.2.3.
 
@@ -3962,9 +3999,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-68"></a>
+<a id="text-69"></a>
 
-### Text 68
+### Text 69
 
 Used by fs4 1.1.1, gimli 0.34.1, unicode-bidi 0.3.18, unicode-id 0.3.7, unicode-normalization 0.1.26, unicode-segmentation 1.14.0, unicode-width 0.2.3.
 
@@ -3996,9 +4033,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-69"></a>
+<a id="text-70"></a>
 
-### Text 69
+### Text 70
 
 Used by futf 0.1.5, tendril 0.4.3.
 
@@ -4030,9 +4067,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-70"></a>
+<a id="text-71"></a>
 
-### Text 70
+### Text 71
 
 Used by futures 0.3.34, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-io 0.3.34, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34.
 
@@ -4065,9 +4102,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-71"></a>
+<a id="text-72"></a>
 
-### Text 71
+### Text 72
 
 Used by generic-array 0.14.7.
 
@@ -4095,9 +4132,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-72"></a>
+<a id="text-73"></a>
 
-### Text 72
+### Text 73
 
 Used by getrandom 0.2.17.
 
@@ -4130,9 +4167,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-73"></a>
+<a id="text-74"></a>
 
-### Text 73
+### Text 74
 
 Used by getrandom 0.3.4.
 
@@ -4165,9 +4202,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-74"></a>
+<a id="text-75"></a>
 
-### Text 74
+### Text 75
 
 Used by getrandom 0.4.4.
 
@@ -4200,9 +4237,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-75"></a>
+<a id="text-76"></a>
 
-### Text 75
+### Text 76
 
 Used by gif 0.14.2.
 
@@ -4230,9 +4267,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-76"></a>
+<a id="text-77"></a>
 
-### Text 76
+### Text 77
 
 Used by gpui 0.3.0, gpui_http_client 0.3.0, gpui_platform 0.3.0, gpui_platform_apple 0.3.0, gpui_platform_macos 0.3.0, gpui_platform_windows 0.3.0, gpui_refineable 0.3.0, gpui_renderer_d3d11 0.3.0, gpui_scheduler 0.3.0, gpui_shared_string 0.3.0, gpui_sum_tree 0.3.0, gpui_util 0.3.0.
 
@@ -4461,9 +4498,9 @@ Apache License
    END OF TERMS AND CONDITIONS
 ```
 
-<a id="text-77"></a>
+<a id="text-78"></a>
 
-### Text 77
+### Text 78
 
 Used by gpui-base 1.1.0, gpui-component 1.1.0.
 
@@ -4661,9 +4698,9 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 ```
 
-<a id="text-78"></a>
+<a id="text-79"></a>
 
-### Text 78
+### Text 79
 
 Used by gpui-kit-assets 1.1.0.
 
@@ -4713,9 +4750,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-79"></a>
+<a id="text-80"></a>
 
-### Text 79
+### Text 80
 
 Used by h2 0.4.21.
 
@@ -4747,9 +4784,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-80"></a>
+<a id="text-81"></a>
 
-### Text 80
+### Text 81
 
 Used by half 2.7.1, str_indices 0.4.4.
 
@@ -4775,9 +4812,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-81"></a>
+<a id="text-82"></a>
 
-### Text 81
+### Text 82
 
 Used by harfrust 0.12.0.
 
@@ -4806,9 +4843,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-82"></a>
+<a id="text-83"></a>
 
-### Text 82
+### Text 83
 
 Used by hash32 0.3.1.
 
@@ -4840,9 +4877,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-83"></a>
+<a id="text-84"></a>
 
-### Text 83
+### Text 84
 
 Used by hashbrown 0.16.1, hashbrown 0.17.2.
 
@@ -4874,9 +4911,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-84"></a>
+<a id="text-85"></a>
 
-### Text 84
+### Text 85
 
 Used by hashlink 0.12.3.
 
@@ -4909,9 +4946,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-85"></a>
+<a id="text-86"></a>
 
-### Text 85
+### Text 86
 
 Used by heapless 0.9.4.
 
@@ -4943,9 +4980,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-86"></a>
+<a id="text-87"></a>
 
-### Text 86
+### Text 87
 
 Used by hex 0.4.3.
 
@@ -4972,9 +5009,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-87"></a>
+<a id="text-88"></a>
 
-### Text 87
+### Text 88
 
 Used by hkdf 0.12.4.
 
@@ -5007,9 +5044,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-88"></a>
+<a id="text-89"></a>
 
-### Text 88
+### Text 89
 
 Used by html5ever 0.27.0, markup5ever 0.12.1, markup5ever_rcdom 0.3.0, xml5ever 0.18.1.
 
@@ -5041,9 +5078,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-89"></a>
+<a id="text-90"></a>
 
-### Text 89
+### Text 90
 
 Used by http 1.6.0.
 
@@ -5075,9 +5112,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-90"></a>
+<a id="text-91"></a>
 
-### Text 90
+### Text 91
 
 Used by http-body 1.1.0, http-body-util 0.1.5.
 
@@ -5109,9 +5146,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-91"></a>
+<a id="text-92"></a>
 
-### Text 91
+### Text 92
 
 Used by httparse 1.10.1, num_cpus 1.17.0.
 
@@ -5137,9 +5174,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-92"></a>
+<a id="text-93"></a>
 
-### Text 92
+### Text 93
 
 Used by hybrid-array 0.4.16.
 
@@ -5171,9 +5208,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-93"></a>
+<a id="text-94"></a>
 
-### Text 93
+### Text 94
 
 Used by hyper 1.13.1.
 
@@ -5199,9 +5236,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-94"></a>
+<a id="text-95"></a>
 
-### Text 94
+### Text 95
 
 Used by hyper-rustls 0.27.11, rustls 0.23.49.
 
@@ -5233,9 +5270,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-95"></a>
+<a id="text-96"></a>
 
-### Text 95
+### Text 96
 
 Used by hyper-util 0.1.22.
 
@@ -5261,9 +5298,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-96"></a>
+<a id="text-97"></a>
 
-### Text 96
+### Text 97
 
 Used by icu_collections 2.4.0, icu_locale_core 2.4.0, icu_locale_fallback 2.4.0, icu_locale_fallback_data 2.4.0, icu_normalizer 2.4.0, icu_normalizer_data 2.4.0, icu_properties 2.4.0, icu_properties_data 2.4.0, icu_provider 2.4.0, icu_segmenter 2.4.0, icu_segmenter_data 2.4.0, litemap 0.8.3, potential_utf 0.1.6, tinystr 0.8.5, writeable 0.6.4, yoke 0.8.4, zerofrom 0.1.8, zerotrie 0.2.5, zerovec 0.11.9.
 
@@ -5316,9 +5353,9 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-<a id="text-97"></a>
+<a id="text-98"></a>
 
-### Text 97
+### Text 98
 
 Used by idna_adapter 1.2.2.
 
@@ -5350,9 +5387,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-98"></a>
+<a id="text-99"></a>
 
-### Text 98
+### Text 99
 
 Used by if-addrs 0.15.0, if-addrs 0.16.0.
 
@@ -5367,9 +5404,9 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-99"></a>
+<a id="text-100"></a>
 
-### Text 99
+### Text 100
 
 Used by imagesize 0.15.0.
 
@@ -5397,9 +5434,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-100"></a>
+<a id="text-101"></a>
 
-### Text 100
+### Text 101
 
 Used by indexmap 2.15.0.
 
@@ -5431,9 +5468,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-101"></a>
+<a id="text-102"></a>
 
-### Text 101
+### Text 102
 
 Used by ipnet 2.12.3.
 
@@ -5447,9 +5484,9 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-102"></a>
+<a id="text-103"></a>
 
-### Text 102
+### Text 103
 
 Used by keyboard-types 0.8.3.
 
@@ -5475,9 +5512,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-103"></a>
+<a id="text-104"></a>
 
-### Text 103
+### Text 104
 
 Used by kurbo 0.13.2, polycool 0.4.0.
 
@@ -5509,9 +5546,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-104"></a>
+<a id="text-105"></a>
 
-### Text 104
+### Text 105
 
 Used by lebe 0.5.3.
 
@@ -5544,9 +5581,65 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
 USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-<a id="text-105"></a>
+<a id="text-106"></a>
 
-### Text 105
+### Text 106
+
+Used by libbz2-rs-sys 0.2.8.
+
+```text
+--------------------------------------------------------------------------
+
+The original program, "bzip2", the associated library "libbzip2", and all
+documentation, are
+
+Copyright (C) 1996-2021 Julian R Seward.
+Copyright (C) 2019-2020 Federico Mena Quintero
+Copyright (C) 2021 Micah Snyder
+
+This Rust translation, "libbzip2-rs" is a derived work based on "bzip2" and
+"libbzip2", and is Copyright (C) 2024-2025 Trifecta Tech Foundation and contributors
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+
+2. The origin of this software must not be misrepresented; you must
+   not claim that you wrote the original software.  If you use this
+   software in a product, an acknowledgment in the product
+   documentation would be appreciated but is not required.
+
+3. Altered source versions must be plainly marked as such, and must
+   not be misrepresented as being the original software.
+
+4. The name of the author may not be used to endorse or promote
+   products derived from this software without specific prior written
+   permission.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS
+OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Julian Seward, jseward at acm.org
+bzip2/libbzip2 version 1.1.0 of 6 September 2010
+
+--------------------------------------------------------------------------
+```
+
+<a id="text-107"></a>
+
+### Text 107
 
 Used by libc 0.2.192.
 
@@ -5578,9 +5671,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-106"></a>
+<a id="text-108"></a>
 
-### Text 106
+### Text 108
 
 Used by libm 0.2.16.
 
@@ -5845,9 +5938,9 @@ have been licensed under extremely permissive terms.
 Copyright notices are retained in src/* files where relevant.
 ```
 
-<a id="text-107"></a>
+<a id="text-109"></a>
 
-### Text 107
+### Text 109
 
 Used by libsqlite3-sys 0.41.0, rusqlite 0.44.0.
 
@@ -5873,9 +5966,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-108"></a>
+<a id="text-110"></a>
 
-### Text 108
+### Text 110
 
 Used by lock_api 0.4.14, parking_lot 0.12.5, parking_lot_core 0.9.12, thread_local 1.1.10.
 
@@ -5907,9 +6000,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-109"></a>
+<a id="text-111"></a>
 
-### Text 109
+### Text 111
 
 Used by lru-slab 0.1.3.
 
@@ -5923,9 +6016,9 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-110"></a>
+<a id="text-112"></a>
 
-### Text 110
+### Text 112
 
 Used by lsp-types 0.97.0.
 
@@ -5953,9 +6046,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-111"></a>
+<a id="text-113"></a>
 
-### Text 111
+### Text 113
 
 Used by mach2 0.6.0.
 
@@ -5987,9 +6080,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-112"></a>
+<a id="text-114"></a>
 
-### Text 112
+### Text 114
 
 Used by markdown 1.0.0.
 
@@ -6018,9 +6111,9 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-113"></a>
+<a id="text-115"></a>
 
-### Text 113
+### Text 115
 
 Used by matchers 0.2.0.
 
@@ -6046,9 +6139,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-114"></a>
+<a id="text-116"></a>
 
-### Text 114
+### Text 116
 
 Used by mdns-sd 0.23.1.
 
@@ -6076,9 +6169,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-115"></a>
+<a id="text-117"></a>
 
-### Text 115
+### Text 117
 
 Used by memmap2 0.9.12.
 
@@ -6111,9 +6204,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-116"></a>
+<a id="text-118"></a>
 
-### Text 116
+### Text 118
 
 Used by miniz_oxide 0.8.9, miniz_oxide 0.9.1.
 
@@ -6144,9 +6237,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-117"></a>
+<a id="text-119"></a>
 
-### Text 117
+### Text 119
 
 Used by mio 1.2.6.
 
@@ -6172,9 +6265,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-118"></a>
+<a id="text-120"></a>
 
-### Text 118
+### Text 120
 
 Used by moxcms 0.8.2, pxfm 0.2.4.
 
@@ -6382,9 +6475,9 @@ Used by moxcms 0.8.2, pxfm 0.2.4.
    limitations under the License.
 ```
 
-<a id="text-119"></a>
+<a id="text-121"></a>
 
-### Text 119
+### Text 121
 
 Used by muda 0.22.3, tray-icon 0.29.0.
 
@@ -6412,9 +6505,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-120"></a>
+<a id="text-122"></a>
 
-### Text 120
+### Text 122
 
 Used by multiversion 0.8.1.
 
@@ -6428,9 +6521,9 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-121"></a>
+<a id="text-123"></a>
 
-### Text 121
+### Text 123
 
 Used by new_debug_unreachable 1.0.6.
 
@@ -6462,9 +6555,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-122"></a>
+<a id="text-124"></a>
 
-### Text 122
+### Text 124
 
 Used by nix 0.31.4, nix 0.32.0.
 
@@ -6492,9 +6585,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-123"></a>
+<a id="text-125"></a>
 
-### Text 123
+### Text 125
 
 Used by notify 9.0.1.
 
@@ -6542,9 +6635,9 @@ For these and/or other purposes and motivations, and without any expectation of 
      d. Affirmer understands and acknowledges that Creative Commons is not a party to this document and has no duty or obligation with respect to this CC0 or use of the Work.
 ```
 
-<a id="text-124"></a>
+<a id="text-126"></a>
 
-### Text 124
+### Text 126
 
 Used by notify-types 2.3.1.
 
@@ -6576,9 +6669,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-125"></a>
+<a id="text-127"></a>
 
-### Text 125
+### Text 127
 
 Used by nu-ansi-term 0.50.3.
 
@@ -6607,9 +6700,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-126"></a>
+<a id="text-128"></a>
 
-### Text 126
+### Text 128
 
 Used by num-conv 0.2.2.
 
@@ -6635,9 +6728,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-127"></a>
+<a id="text-129"></a>
 
-### Text 127
+### Text 129
 
 Used by object 0.40.0.
 
@@ -6669,9 +6762,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-128"></a>
+<a id="text-130"></a>
 
-### Text 128
+### Text 130
 
 Used by olpc-cjson 0.1.4, tough 0.24.1.
 
@@ -6686,9 +6779,9 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN  NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE  SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-129"></a>
+<a id="text-131"></a>
 
-### Text 129
+### Text 131
 
 Used by openh264-sys2 0.9.10.
 
@@ -6718,9 +6811,9 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-<a id="text-130"></a>
+<a id="text-132"></a>
 
-### Text 130
+### Text 132
 
 Used by option-ext 0.2.0.
 
@@ -7100,9 +7193,9 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ```
 
-<a id="text-131"></a>
+<a id="text-133"></a>
 
-### Text 131
+### Text 133
 
 Used by os_info 3.15.0.
 
@@ -7130,9 +7223,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-132"></a>
+<a id="text-134"></a>
 
-### Text 132
+### Text 134
 
 Used by pem 3.0.6.
 
@@ -7160,9 +7253,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-133"></a>
+<a id="text-135"></a>
 
-### Text 133
+### Text 135
 
 Used by phf 0.11.3, phf_shared 0.11.3.
 
@@ -7189,9 +7282,9 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-134"></a>
+<a id="text-136"></a>
 
-### Text 134
+### Text 136
 
 Used by pico-args 0.5.0.
 
@@ -7217,9 +7310,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-135"></a>
+<a id="text-137"></a>
 
-### Text 135
+### Text 137
 
 Used by png 0.18.1.
 
@@ -7251,9 +7344,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-136"></a>
+<a id="text-138"></a>
 
-### Text 136
+### Text 138
 
 Used by pollster 0.4.0.
 
@@ -7285,9 +7378,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-137"></a>
+<a id="text-139"></a>
 
-### Text 137
+### Text 139
 
 Used by powerfmt 0.2.1.
 
@@ -7313,9 +7406,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-138"></a>
+<a id="text-140"></a>
 
-### Text 138
+### Text 140
 
 Used by ppv-lite86 0.2.21.
 
@@ -7347,9 +7440,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-139"></a>
+<a id="text-141"></a>
 
-### Text 139
+### Text 141
 
 Used by precomputed-hash 0.1.1.
 
@@ -7377,9 +7470,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-140"></a>
+<a id="text-142"></a>
 
-### Text 140
+### Text 142
 
 Used by qoi 0.4.1.
 
@@ -7411,9 +7504,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-141"></a>
+<a id="text-143"></a>
 
-### Text 141
+### Text 143
 
 Used by quick-error 2.0.1.
 
@@ -7439,9 +7532,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-142"></a>
+<a id="text-144"></a>
 
-### Text 142
+### Text 144
 
 Used by quinn 0.11.12, quinn-proto 0.11.19, quinn-udp 0.5.16.
 
@@ -7455,9 +7548,9 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-143"></a>
+<a id="text-145"></a>
 
-### Text 143
+### Text 145
 
 Used by rand 0.10.5, rand 0.9.5, rand_chacha 0.9.0, rand_core 0.6.4, rand_core 0.9.5.
 
@@ -7490,9 +7583,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-144"></a>
+<a id="text-146"></a>
 
-### Text 144
+### Text 146
 
 Used by rand 0.10.5.
 
@@ -7511,9 +7604,9 @@ The Rand project includes code from the Rust project
 published under these same licenses.
 ```
 
-<a id="text-145"></a>
+<a id="text-147"></a>
 
-### Text 145
+### Text 147
 
 Used by rand 0.9.5, rand_chacha 0.9.0, rand_core 0.6.4, rand_core 0.9.5, rand_pcg 0.10.3.
 
@@ -7532,9 +7625,9 @@ The Rand project includes code from the Rust project
 published under these same licenses.
 ```
 
-<a id="text-146"></a>
+<a id="text-148"></a>
 
-### Text 146
+### Text 148
 
 Used by rand_core 0.10.1.
 
@@ -7566,9 +7659,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-147"></a>
+<a id="text-149"></a>
 
-### Text 147
+### Text 149
 
 Used by rand_core 0.10.1.
 
@@ -7584,9 +7677,9 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ```
 
-<a id="text-148"></a>
+<a id="text-150"></a>
 
-### Text 148
+### Text 150
 
 Used by rand_pcg 0.10.3.
 
@@ -7619,9 +7712,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-149"></a>
+<a id="text-151"></a>
 
-### Text 149
+### Text 151
 
 Used by raw-window-handle 0.6.2.
 
@@ -7649,9 +7742,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-150"></a>
+<a id="text-152"></a>
 
-### Text 150
+### Text 152
 
 Used by rayon 1.12.0, rayon-core 1.13.0.
 
@@ -7683,9 +7776,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-151"></a>
+<a id="text-153"></a>
 
-### Text 151
+### Text 153
 
 Used by rcgen 0.14.12.
 
@@ -7906,9 +7999,9 @@ Apache License, version 2.0
    END OF TERMS AND CONDITIONS
 ```
 
-<a id="text-152"></a>
+<a id="text-154"></a>
 
-### Text 152
+### Text 154
 
 Used by reqwest 0.13.5.
 
@@ -7934,9 +8027,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-153"></a>
+<a id="text-155"></a>
 
-### Text 153
+### Text 155
 
 Used by resvg 0.49.0, usvg 0.49.0.
 
@@ -7968,9 +8061,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-154"></a>
+<a id="text-156"></a>
 
-### Text 154
+### Text 156
 
 Used by rgb 0.8.53.
 
@@ -7998,9 +8091,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-155"></a>
+<a id="text-157"></a>
 
-### Text 155
+### Text 157
 
 Used by rmcp 3.17.0.
 
@@ -8223,9 +8316,9 @@ CC-BY-4.0. See https://creativecommons.org/licenses/by/4.0/legalcode for
 the full license text.
 ```
 
-<a id="text-156"></a>
+<a id="text-158"></a>
 
-### Text 156
+### Text 158
 
 Used by ropey 2.0.0-beta.1.
 
@@ -8253,9 +8346,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-157"></a>
+<a id="text-159"></a>
 
-### Text 157
+### Text 159
 
 Used by roxmltree 0.21.3.
 
@@ -8283,9 +8376,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-158"></a>
+<a id="text-160"></a>
 
-### Text 158
+### Text 160
 
 Used by rust-embed 8.14.0, rust-embed-utils 8.14.0.
 
@@ -8313,9 +8406,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-159"></a>
+<a id="text-161"></a>
 
-### Text 159
+### Text 161
 
 Used by rust-i18n 4.2.4.
 
@@ -8343,9 +8436,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-160"></a>
+<a id="text-162"></a>
 
-### Text 160
+### Text 162
 
 Used by rustix 1.1.7.
 
@@ -8381,9 +8474,9 @@ is licensed under:
 at your option.
 ```
 
-<a id="text-161"></a>
+<a id="text-163"></a>
 
-### Text 161
+### Text 163
 
 Used by rustls-pki-types 1.16.0.
 
@@ -8415,9 +8508,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-162"></a>
+<a id="text-164"></a>
 
-### Text 162
+### Text 164
 
 Used by rustls-platform-verifier 0.7.1.
 
@@ -8445,9 +8538,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-163"></a>
+<a id="text-165"></a>
 
-### Text 163
+### Text 165
 
 Used by rustls-webpki 0.103.17.
 
@@ -8473,9 +8566,9 @@ The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
 ```
 
-<a id="text-164"></a>
+<a id="text-166"></a>
 
-### Text 164
+### Text 166
 
 Used by same-file 1.0.6, winapi-util 0.1.11.
 
@@ -8503,9 +8596,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-165"></a>
+<a id="text-167"></a>
 
-### Text 165
+### Text 167
 
 Used by schemars 1.2.3.
 
@@ -8533,9 +8626,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-166"></a>
+<a id="text-168"></a>
 
-### Text 166
+### Text 168
 
 Used by scopeguard 1.2.0.
 
@@ -8567,9 +8660,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-167"></a>
+<a id="text-169"></a>
 
-### Text 167
+### Text 169
 
 Used by security-framework 3.7.0, security-framework-sys 2.17.0.
 
@@ -8596,9 +8689,9 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-168"></a>
+<a id="text-170"></a>
 
-### Text 168
+### Text 170
 
 Used by serde_urlencoded 0.7.1.
 
@@ -8630,9 +8723,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-169"></a>
+<a id="text-171"></a>
 
-### Text 169
+### Text 171
 
 Used by sha1_smol 1.0.1.
 
@@ -8699,9 +8792,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-170"></a>
+<a id="text-172"></a>
 
-### Text 170
+### Text 172
 
 Used by sha2 0.10.9.
 
@@ -8735,9 +8828,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-171"></a>
+<a id="text-173"></a>
 
-### Text 171
+### Text 173
 
 Used by sha2 0.11.3.
 
@@ -8772,9 +8865,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-172"></a>
+<a id="text-174"></a>
 
-### Text 172
+### Text 174
 
 Used by sharded-slab 0.1.7.
 
@@ -8800,9 +8893,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-173"></a>
+<a id="text-175"></a>
 
-### Text 173
+### Text 175
 
 Used by signal-hook-registry 1.4.9.
 
@@ -8834,9 +8927,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-174"></a>
+<a id="text-176"></a>
 
-### Text 174
+### Text 176
 
 Used by simd-adler32 0.3.10.
 
@@ -8864,9 +8957,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-175"></a>
+<a id="text-177"></a>
 
-### Text 175
+### Text 177
 
 Used by similar 2.7.0, unicode-normalization 0.1.26.
 
@@ -9074,9 +9167,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-<a id="text-176"></a>
+<a id="text-178"></a>
 
-### Text 176
+### Text 178
 
 Used by simplecss 0.2.2, unicode-vo 0.1.0.
 
@@ -9104,9 +9197,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-177"></a>
+<a id="text-179"></a>
 
-### Text 177
+### Text 179
 
 Used by siphasher 1.0.6.
 
@@ -9130,9 +9223,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-178"></a>
+<a id="text-180"></a>
 
-### Text 178
+### Text 180
 
 Used by slab 0.4.12.
 
@@ -9164,9 +9257,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-179"></a>
+<a id="text-181"></a>
 
-### Text 179
+### Text 181
 
 Used by slotmap 1.1.1.
 
@@ -9192,9 +9285,9 @@ the following restrictions:
  3. This notice may not be removed or altered from any source distribution.
 ```
 
-<a id="text-180"></a>
+<a id="text-182"></a>
 
-### Text 180
+### Text 182
 
 Used by smallvec 1.16.7.
 
@@ -9226,9 +9319,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-181"></a>
+<a id="text-183"></a>
 
-### Text 181
+### Text 183
 
 Used by smappservice-rs 0.1.3.
 
@@ -9256,9 +9349,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-182"></a>
+<a id="text-184"></a>
 
-### Text 182
+### Text 184
 
 Used by snafu 0.8.9.
 
@@ -9290,9 +9383,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-183"></a>
+<a id="text-185"></a>
 
-### Text 183
+### Text 185
 
 Used by socket-pktinfo 0.4.3.
 
@@ -9320,9 +9413,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-184"></a>
+<a id="text-186"></a>
 
-### Text 184
+### Text 186
 
 Used by spake2 0.4.0.
 
@@ -9350,9 +9443,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-185"></a>
+<a id="text-187"></a>
 
-### Text 185
+### Text 187
 
 Used by spin 0.10.1, spin 0.9.9, zip 9.10.1.
 
@@ -9380,9 +9473,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-186"></a>
+<a id="text-188"></a>
 
-### Text 186
+### Text 188
 
 Used by stable_deref_trait 1.2.1.
 
@@ -9414,9 +9507,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-187"></a>
+<a id="text-189"></a>
 
-### Text 187
+### Text 189
 
 Used by static_assertions 1.1.0.
 
@@ -9444,9 +9537,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-188"></a>
+<a id="text-190"></a>
 
-### Text 188
+### Text 190
 
 Used by strict-num 0.1.1.
 
@@ -9472,9 +9565,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-189"></a>
+<a id="text-191"></a>
 
-### Text 189
+### Text 191
 
 Used by strsim 0.11.1.
 
@@ -9504,9 +9597,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-190"></a>
+<a id="text-192"></a>
 
-### Text 190
+### Text 192
 
 Used by strum 0.28.0.
 
@@ -9534,9 +9627,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-191"></a>
+<a id="text-193"></a>
 
-### Text 191
+### Text 193
 
 Used by subtle 2.6.1.
 
@@ -9572,9 +9665,9 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-<a id="text-192"></a>
+<a id="text-194"></a>
 
-### Text 192
+### Text 194
 
 Used by svgtypes 0.16.2, ttf-parser 0.25.1.
 
@@ -9600,9 +9693,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-193"></a>
+<a id="text-195"></a>
 
-### Text 193
+### Text 195
 
 Used by sync_wrapper 1.0.3.
 
@@ -9785,9 +9878,9 @@ Used by sync_wrapper 1.0.3.
    END OF TERMS AND CONDITIONS
 ```
 
-<a id="text-194"></a>
+<a id="text-196"></a>
 
-### Text 194
+### Text 196
 
 Used by sys-locale 0.3.2.
 
@@ -9815,9 +9908,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-195"></a>
+<a id="text-197"></a>
 
-### Text 195
+### Text 197
 
 Used by system-configuration 0.8.0, system-configuration-sys 0.6.0.
 
@@ -9849,9 +9942,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-196"></a>
+<a id="text-198"></a>
 
-### Text 196
+### Text 198
 
 Used by target-features 0.1.6.
 
@@ -9865,9 +9958,9 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-197"></a>
+<a id="text-199"></a>
 
-### Text 197
+### Text 199
 
 Used by tempfile 3.27.0.
 
@@ -9899,9 +9992,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-198"></a>
+<a id="text-200"></a>
 
-### Text 198
+### Text 200
 
 Used by tiff 0.11.3.
 
@@ -9929,9 +10022,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-199"></a>
+<a id="text-201"></a>
 
-### Text 199
+### Text 201
 
 Used by time 0.3.55, time-core 0.1.9.
 
@@ -9957,9 +10050,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-200"></a>
+<a id="text-202"></a>
 
-### Text 200
+### Text 202
 
 Used by tiny-skia 0.12.0, tiny-skia-path 0.12.0.
 
@@ -9996,9 +10089,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-<a id="text-201"></a>
+<a id="text-203"></a>
 
-### Text 201
+### Text 203
 
 Used by tokio 1.55.0, tokio-util 0.7.20.
 
@@ -10026,9 +10119,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-202"></a>
+<a id="text-204"></a>
 
-### Text 202
+### Text 204
 
 Used by tokio-rustls 0.26.6.
 
@@ -10060,9 +10153,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-203"></a>
+<a id="text-205"></a>
 
-### Text 203
+### Text 205
 
 Used by tower 0.5.3, tower-layer 0.3.3, tower-service 0.3.3.
 
@@ -10094,9 +10187,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-204"></a>
+<a id="text-206"></a>
 
-### Text 204
+### Text 206
 
 Used by tower-http 0.6.11.
 
@@ -10128,9 +10221,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-205"></a>
+<a id="text-207"></a>
 
-### Text 205
+### Text 207
 
 Used by tracing 0.1.45, tracing-core 0.1.37, tracing-log 0.2.0, tracing-subscriber 0.3.24.
 
@@ -10162,9 +10255,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-206"></a>
+<a id="text-208"></a>
 
-### Text 206
+### Text 208
 
 Used by triomphe 0.1.17, unicode-script 0.5.9.
 
@@ -10198,9 +10291,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-207"></a>
+<a id="text-209"></a>
 
-### Text 207
+### Text 209
 
 Used by try-lock 0.2.5.
 
@@ -10227,9 +10320,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-208"></a>
+<a id="text-210"></a>
 
-### Text 208
+### Text 210
 
 Used by typenum 1.20.1.
 
@@ -10257,9 +10350,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-209"></a>
+<a id="text-211"></a>
 
-### Text 209
+### Text 211
 
 Used by unicode-bidi 0.3.18.
 
@@ -10274,9 +10367,9 @@ carrying such notice may not be copied, modified, or distributed except
 according to those terms.
 ```
 
-<a id="text-210"></a>
+<a id="text-212"></a>
 
-### Text 210
+### Text 212
 
 Used by unicode-general-category 1.1.0.
 
@@ -10484,9 +10577,9 @@ Used by unicode-general-category 1.1.0.
    limitations under the License.
 ```
 
-<a id="text-211"></a>
+<a id="text-213"></a>
 
-### Text 211
+### Text 213
 
 Used by unicode-id 0.3.7, unicode-normalization 0.1.26, unicode-segmentation 1.14.0, unicode-width 0.2.3.
 
@@ -10500,9 +10593,9 @@ notice may not be copied, modified, or distributed except
 according to those terms.
 ```
 
-<a id="text-212"></a>
+<a id="text-214"></a>
 
-### Text 212
+### Text 214
 
 Used by unicode-linebreak 0.1.5.
 
@@ -10710,9 +10803,9 @@ Used by unicode-linebreak 0.1.5.
    limitations under the License.
 ```
 
-<a id="text-213"></a>
+<a id="text-215"></a>
 
-### Text 213
+### Text 215
 
 Used by unicode-normalization 0.1.26.
 
@@ -10758,9 +10851,9 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-<a id="text-214"></a>
+<a id="text-216"></a>
 
-### Text 214
+### Text 216
 
 Used by untrusted 0.7.1, untrusted 0.9.0.
 
@@ -10780,9 +10873,9 @@ Used by untrusted 0.7.1, untrusted 0.9.0.
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-<a id="text-215"></a>
+<a id="text-217"></a>
 
-### Text 215
+### Text 217
 
 Used by utf8_iter 1.1.0, utf_types 1.0.0.
 
@@ -10814,9 +10907,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-216"></a>
+<a id="text-218"></a>
 
-### Text 216
+### Text 218
 
 Used by utf8_iter 1.1.0.
 
@@ -10865,9 +10958,9 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ```
 
-<a id="text-217"></a>
+<a id="text-219"></a>
 
-### Text 217
+### Text 219
 
 Used by utf8parse 0.2.2.
 
@@ -10899,9 +10992,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-218"></a>
+<a id="text-220"></a>
 
-### Text 218
+### Text 220
 
 Used by utf_types 1.0.0.
 
@@ -10928,9 +11021,9 @@ Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 ```
 
-<a id="text-219"></a>
+<a id="text-221"></a>
 
-### Text 219
+### Text 221
 
 Used by uuid 1.30.0.
 
@@ -10963,9 +11056,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-220"></a>
+<a id="text-222"></a>
 
-### Text 220
+### Text 222
 
 Used by want 0.3.2.
 
@@ -10991,9 +11084,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-221"></a>
+<a id="text-223"></a>
 
-### Text 221
+### Text 223
 
 Used by web-time 1.1.0.
 
@@ -11021,9 +11114,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-222"></a>
+<a id="text-224"></a>
 
-### Text 222
+### Text 224
 
 Used by weezl 0.1.12.
 
@@ -11051,9 +11144,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-223"></a>
+<a id="text-225"></a>
 
-### Text 223
+### Text 225
 
 Used by which 8.0.7.
 
@@ -11079,9 +11172,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-224"></a>
+<a id="text-226"></a>
 
-### Text 224
+### Text 226
 
 Used by wide 1.8.0.
 
@@ -11109,9 +11202,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-225"></a>
+<a id="text-227"></a>
 
-### Text 225
+### Text 227
 
 Used by windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.101.0, windows-registry 0.6.1, windows-result 0.101.0, windows-result 0.4.1, windows-strings 0.101.0, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.61.2, windows-threading 0.2.1.
 
@@ -11139,9 +11232,9 @@ Used by windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-
     SOFTWARE
 ```
 
-<a id="text-226"></a>
+<a id="text-228"></a>
 
-### Text 226
+### Text 228
 
 Used by xmlwriter 0.1.0.
 
@@ -11169,9 +11262,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-227"></a>
+<a id="text-229"></a>
 
-### Text 227
+### Text 229
 
 Used by xxhash-rust 0.8.21.
 
@@ -11201,9 +11294,9 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-228"></a>
+<a id="text-230"></a>
 
-### Text 228
+### Text 230
 
 Used by yasna 0.6.0.
 
@@ -11217,9 +11310,9 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-229"></a>
+<a id="text-231"></a>
 
-### Text 229
+### Text 231
 
 Used by zerocopy 0.8.66.
 
@@ -11251,9 +11344,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-230"></a>
+<a id="text-232"></a>
 
-### Text 230
+### Text 232
 
 Used by zeroize 1.9.2.
 
@@ -11285,9 +11378,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-231"></a>
+<a id="text-233"></a>
 
-### Text 231
+### Text 233
 
 Used by zlib-rs 0.6.10.
 
@@ -11313,9 +11406,9 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-<a id="text-232"></a>
+<a id="text-234"></a>
 
-### Text 232
+### Text 234
 
 Used by zune-core 0.5.6, zune-inflate 0.2.56, zune-jpeg 0.5.19.
 
