@@ -39,7 +39,13 @@ if [ "$(jq length <<<"$release")" -eq 0 ]; then
     [ "$version" = "${version%%-*}" ] || kind=(--prerelease)
     gh release create "$tag" --repo "$repo" --draft --verify-tag --title "Frameport $version" \
         --notes-file dist/notes.md ${kind[@]+"${kind[@]}"}
-    release=$(find_release)
+    # The list can lag behind for a moment.
+    for _ in $(seq 30); do
+        release=$(find_release)
+        [ "$(jq length <<<"$release")" -eq 0 ] || break
+        sleep 2
+    done
+    [ "$(jq length <<<"$release")" -eq 1 ] || fail "The new draft did not appear. Run this again."
 fi
 
 if [ "$(jq -r '.[0].draft' <<<"$release")" = true ]; then
@@ -52,7 +58,12 @@ if [ "$(jq -r '.[0].draft' <<<"$release")" = true ]; then
     while read -r line; do
         grep -qxF -- "$line" <<<"$present" || gh release upload "$tag" "dist/release/${line% *}" --repo "$repo"
     done <<<"$wanted"
-    [ "$(assets "$(find_release)")" = "$wanted" ] || fail "The draft does not hold the expected files."
+    for _ in $(seq 30); do
+        present=$(assets "$(find_release)")
+        [ "$present" != "$wanted" ] || break
+        sleep 2
+    done
+    [ "$present" = "$wanted" ] || fail "The draft does not hold the expected files."
 
     # The front page shows the highest stable version, not the last one built.
     latest=false
