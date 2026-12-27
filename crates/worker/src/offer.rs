@@ -49,6 +49,8 @@ impl Inner {
             return Err(preflight(ErrorCode::DigestMismatch, "The revision does not match its digest."));
         }
         self.check_profile_size(caller, spec)?;
+        // Before the names in it reach the owner as a question.
+        frameport_profiles::check_structure(spec)?;
         let mut present = BTreeSet::new();
         for (digest, size) in frameport_profiles::transferable_assets(spec) {
             if self.store.objects.contains(&digest, size)? && self.access.may_use(caller, &digest)? {

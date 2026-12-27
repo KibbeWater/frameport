@@ -73,3 +73,31 @@ async fn an_approval_covers_only_the_name_that_was_shown() {
     assert_eq!(code(w.worker.activate(&a, &renamed).await), ErrorCode::PermissionDenied);
     assert!(w.waiting().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_owner_is_not_shown_text_that_hides_something() {
+    let w = World::new().await;
+    let a = w.peer_with("a", grants(&[(Permission::SyncResourcePacks, Grant::Ask)]));
+    let modrinth =
+        |id: &str| ContentSource::Modrinth { project_id: id.into(), version_id: "official".into() };
+    let bad = [
+        labelled("sodium\u{1b}[8m\n", "1.0.0", local("a.jar")),
+        labelled("Sodium", "1.0.0", local("a.jar")),
+        labelled("sodium", "1.0.0\r", local("a.jar")),
+        labelled("sodium", "", local("a.jar")),
+        labelled("sodium", "1.0.0", local("a.jar\u{202e}")),
+        labelled("sodium", "1.0.0", modrinth("AANobbMI\nx")),
+        revision(ProfileSpec {
+            resource_packs: vec![pack(PackContent::Zip {
+                asset: asset(b"x", "a\u{202e}b.zip", local("a.zip")),
+            })],
+            ..spec()
+        }),
+    ];
+    for revision in bad {
+        let result = w.worker.activate(&a, &revision).await;
+        assert!(matches!(code(result), ErrorCode::InvalidInput | ErrorCode::UnsafePath));
+        assert!(w.worker.diff(&a, &revision).await.is_err());
+    }
+    assert!(w.store.db.approvals(false).unwrap().is_empty());
+}

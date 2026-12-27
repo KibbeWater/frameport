@@ -54,18 +54,21 @@ pub fn validate(spec: &ProfileSpec, facts: &Facts) -> ValidationReport {
     check_basics(spec, &mut report.errors);
     check_game(spec, &mut report.errors);
     check_config_files(spec, &mut report.errors);
+    check_shown(spec, &mut report.errors);
     check_packs(spec, facts, &mut report);
     check_mods(spec, facts, &mut report);
     report.valid = report.errors.is_empty();
     report
 }
 
-/// Structure and paths only. A worker runs this on a received revision.
-pub(crate) fn check_structure(spec: &ProfileSpec) -> Result<()> {
+/// Structure, names and paths only. A worker runs this on a received revision
+/// before it shows any of it to its user.
+pub fn check_structure(spec: &ProfileSpec) -> Result<()> {
     let mut report = ValidationReport::default();
     check_basics(spec, &mut report.errors);
     check_game(spec, &mut report.errors);
     check_config_files(spec, &mut report.errors);
+    check_shown(spec, &mut report.errors);
     check_file_names(spec, &mut report.errors);
     report.errors.into_iter().next().map_or(Ok(()), Err)
 }
@@ -202,6 +205,39 @@ fn check_config_files(spec: &ProfileSpec, errors: &mut Vec<Error>) {
                 format!("'{path}' conflicts with another file name."),
             ));
         }
+    }
+}
+
+/// Names, versions and sources a person sees when asked for approval.
+fn check_shown(spec: &ProfileSpec, errors: &mut Vec<Error>) {
+    let plain = |text: &str| (1..=255).contains(&text.len()) && !text.chars().any(paths::is_deceptive);
+    let plain_source = |source: &ContentSource| match source {
+        ContentSource::Modrinth { project_id, version_id } => [project_id, version_id]
+            .iter()
+            .all(|id| (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_graphic())),
+        ContentSource::Local { label } | ContentSource::WorkerProvided { label } => plain(label),
+    };
+    for m in &spec.mods {
+        if !mods::valid_id(&m.id) {
+            errors.push(invalid(
+                "A mod ID needs 2 to 64 lowercase letters, digits, dashes or underscores, \
+                 and starts with a letter.",
+            ));
+        } else if !plain(&m.version) || !plain_source(&m.asset.source) {
+            errors.push(invalid(format!(
+                "The version or source of {} is empty, too long or has characters that cannot be shown.",
+                m.id
+            )));
+        }
+    }
+    let shader = spec.shader.iter().map(|s| &s.content);
+    if !shader
+        .chain(spec.resource_packs.iter().map(|p| &p.content))
+        .all(|content| plain(pack_name(content)) && plain_source(source(content)))
+    {
+        errors.push(invalid(
+            "The name or source of a pack is empty, too long or has characters that cannot be shown.",
+        ));
     }
 }
 

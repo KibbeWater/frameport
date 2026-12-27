@@ -164,7 +164,7 @@ impl ShotManifest {
         }
         if self.external_id.is_empty()
             || self.external_id.len() > 200
-            || self.external_id.chars().any(char::is_control)
+            || self.external_id.chars().any(crate::paths::is_deceptive)
         {
             r.errors.push(bad("external_id must be 1 to 200 printable characters."));
         }

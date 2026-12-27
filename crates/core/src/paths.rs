@@ -6,6 +6,23 @@ fn unsafe_path(message: impl Into<String>) -> Error {
     Error::new(ErrorCode::UnsafePath, Stage::Preflight, message)
 }
 
+/// Whether text can hide or reorder what stands around it: control characters,
+/// line separators and Unicode's direction marks. A person who has to decide
+/// about a name must not be shown any of them.
+pub fn is_deceptive(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{61c}'
+                | '\u{200b}'
+                | '\u{200e}'
+                | '\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{2069}'
+                | '\u{feff}'
+        )
+}
+
 /// Accepts one path component that is valid on macOS and Windows.
 pub fn check_file_name(name: &str) -> Result<()> {
     const RESERVED: &[&str] = &["con", "prn", "aux", "nul", "conin$", "conout$"];
@@ -50,6 +67,14 @@ mod tests {
         }
         for bad in ["", "/a", "a//b", "../a", "a/../b", "a\\b", "C:/x", "a/NUL.txt", "a.", "com1", "x\0"] {
             assert!(check_relative(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn deceptive_characters() {
+        assert!(!"Complementary r5.10 + Ünïcode 影.zip".contains(is_deceptive));
+        for c in ['\n', '\u{1b}', '\u{202e}', '\u{2028}', '\u{2066}', '\u{200b}', '\u{200f}', '\u{61c}'] {
+            assert!(is_deceptive(c), "{c:?}");
         }
     }
 }

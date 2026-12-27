@@ -90,7 +90,7 @@ fn read<R: Read + Seek>(mut jar: Inspected<R>, limits: &Limits, depth: u32) -> R
     Ok(metadata)
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     (2..=64).contains(&id.len())
         && id.starts_with(|c: char| c.is_ascii_lowercase())
         && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')

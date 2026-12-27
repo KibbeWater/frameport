@@ -30,7 +30,7 @@ pub use diff::{WorkerState, check_authorized, diff, transferable_assets};
 pub use import::{FolderChanges, folder_changes, import};
 pub use objects::{InstalledContent, ObjectStore, scan_installed};
 pub use presets::{Starter, starter};
-pub use validate::{Facts, validate};
+pub use validate::{Facts, check_structure, validate};
 
 use frameport_core::{Error, ErrorCode, Stage};
 
