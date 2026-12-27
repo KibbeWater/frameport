@@ -11,6 +11,7 @@ use frameport_core::{
     job::{InputRef, JobState, WorkerTarget},
     manifest::{BatchManifest, ShotManifest, ValidationReport},
     paths,
+    peer::{Grant, Permission, WorkerInfo},
     profile::ProfileRevision,
 };
 use frameport_profiles::{Facts, Limits, ObjectStore};
@@ -459,6 +460,7 @@ impl Inner {
         let Some(worker) = self.endpoint(target) else {
             if let Some(info) = self.last_info(target).await? {
                 report.errors.extend(capability_errors(&info, manifest));
+                check_submitting(&info, report);
             }
             let text =
                 "The worker's current state, because it is not connected. A submitted shot waits for it.";
@@ -470,6 +472,7 @@ impl Inner {
         let no_renderer = capabilities.iter().any(|e| e.code == ErrorCode::RendererUnavailable);
         report.errors.extend(capabilities);
         report.warnings.extend(ignored_extensions(&info, manifest));
+        check_submitting(&info, report);
         if let Some(reason) = info.unavailable_reason {
             report.warnings.push(format!("The worker takes no shots right now: {reason}"));
         }
@@ -502,6 +505,24 @@ impl Inner {
             );
         }
         Ok(())
+    }
+}
+
+/// Whether the worker lets this device submit. That a shot has to be approved
+/// is no error, because submitting it is how to ask.
+fn check_submitting(info: &WorkerInfo, report: &mut ValidationReport) {
+    match info.permissions.get(Permission::SubmitRenders) {
+        Grant::Allow => {}
+        Grant::Ask => report.warnings.push(
+            "The worker's user has to approve this shot. Submit it to ask. Until then it fails with \
+             AUTHORIZATION_REQUIRED. Retry the job after the approval."
+                .into(),
+        ),
+        Grant::Deny => {
+            let message =
+                "The worker does not allow this device to submit renders. Its user can change that.";
+            report.errors.push(preflight(ErrorCode::PermissionDenied, message));
+        }
     }
 }
 

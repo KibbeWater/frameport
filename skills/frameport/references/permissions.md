@@ -22,6 +22,8 @@ It appears in one of three places:
 - as the result of `profiles sync`, with exit code 4 and a filled `approvals` list
 - as `error.code` in a `job.failed` event, with exit code 9
 
+If `submit_renders` is `ask`, `validate` only gives a warning. Submitting the shot is how to ask. The job then fails with this code until the user has approved it.
+
 Example from `validate`:
 
 ```json

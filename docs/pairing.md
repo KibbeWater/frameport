@@ -41,6 +41,8 @@ error: The code is wrong. 2 attempts are left. (PAIRING_FAILED)
 
 `frameport devices discover` lists devices that are nearby, so that you do not have to type the address. It needs [discovery](privacy.md#discovery) on both sides.
 
+In a script, `frameport workers wait desktop --timeout 60` returns as soon as the worker is connected. If the limit is reached, the exit code is 6. A submission does not need this: a shot waits for its worker.
+
 If the address of the worker changes, discovery finds it again. Without discovery, give the worker a fixed address and set a fixed `listen_port`.
 
 A firewall on the worker has to allow incoming UDP for Frameport.
@@ -91,7 +93,9 @@ The digest identifies the exact file. Name, version and source are what the othe
 
 An approval covers exactly what you see, from this device. The same file for another purpose, or under another name, needs a new one. So does another version. A denial covers the file for this purpose under every name.
 
-A job that needs an approval fails with `AUTHORIZATION_REQUIRED`. It does not wait. After you approve, run `frameport jobs retry JOB_ID` on the computer that submitted it. To avoid this, run `frameport profiles sync` before the first job.
+A job that needs an approval fails with `AUTHORIZATION_REQUIRED`. It does not wait. After you approve, run `frameport jobs retry JOB_ID` on the computer that submitted it. To avoid this for the content of a profile, run `frameport profiles sync` before the first job.
+
+If `submit_renders` is `ask`, every new shot needs an approval, and only submitting it asks for one. `frameport validate` warns about this. A retry of an approved shot does not ask again.
 
 You can change your mind with the same commands. `approvals list --all` shows past decisions.
 

@@ -1,7 +1,8 @@
 use super::*;
 use frameport_core::{
     api::{OverallState, PairingSession, Status, WorkerEntry},
-    peer::PeerRecord,
+    manifest::ValidationReport,
+    peer::{Approval, Grant, PeerRecord, Permission},
 };
 use std::{
     net::SocketAddr,
@@ -372,4 +373,36 @@ async fn both_sides_announce_a_pairing() {
         assert!(!known[0].revoked);
         assert_eq!(paired, (known[0].id.clone(), other.to_owned()));
     }
+}
+
+#[tokio::test]
+async fn validate_predicts_what_happens_to_the_shot() {
+    let pair = Pair::new().await;
+    let me = pair.studio.call::<Vec<PeerRecord>>(Request::DevicesList).await.remove(0);
+    let validate = async || {
+        let request = SubmitShot { worker: Some("Studio".into()), ..pair.desk.request(shot("take")) };
+        let report: ValidationReport = pair.desk.call(Request::Validate(Box::new(request))).await;
+        report
+    };
+    let allow = async |grant| {
+        let mut permissions = me.permissions.clone();
+        permissions.0.insert(Permission::SubmitRenders, grant);
+        let request = Request::DevicesSetPermissions { peer_id: me.id.clone(), permissions };
+        let _: PeerRecord = pair.studio.call(request).await;
+    };
+    let report = validate().await;
+    let asks = |r: &ValidationReport| r.warnings.iter().any(|w| w.contains("has to approve this shot"));
+    assert!(report.valid && !asks(&report), "{report:?}");
+
+    // Submitting is the only way to ask, so this is no error.
+    allow(Grant::Ask).await;
+    let report = validate().await;
+    assert!(report.valid && asks(&report), "{report:?}");
+    assert!(
+        pair.studio.call::<Vec<Approval>>(Request::ApprovalsList { pending_only: true }).await.is_empty()
+    );
+
+    allow(Grant::Deny).await;
+    let report = validate().await;
+    assert_eq!(report.errors.iter().map(|e| e.code).collect::<Vec<_>>(), [ErrorCode::PermissionDenied]);
 }
