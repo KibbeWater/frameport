@@ -16,7 +16,11 @@ use frameport_core::{
 use frameport_ipc::Update;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    fmt,
+    sync::Arc,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Screen {
@@ -241,11 +245,42 @@ pub enum Msg {
         last_check: Option<Timestamp>,
     },
     UpdateFailed(Error),
+    /// The answers to `Change`, one for each and in the same order.
+    SettingsEdited(Result<Box<Settings>>),
+    ProfileEdited(Result<Box<ProfileRevision>>),
+}
+
+/// One change by the user. It is shown at once and then made to the newest
+/// version in the service, so it keeps what the CLI or an agent changed.
+#[derive(Clone)]
+pub struct Edit<T>(Arc<dyn Fn(&mut T) + Send + Sync>);
+
+impl<T> Edit<T> {
+    pub fn new(change: impl Fn(&mut T) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(change))
+    }
+    pub fn apply(&self, to: &mut T) {
+        (self.0)(to);
+    }
+}
+
+impl<T> fmt::Debug for Edit<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Edit")
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum Change {
+    Settings(Edit<Settings>),
+    /// By name.
+    Profile(String, Edit<ProfileSpec>),
 }
 
 #[derive(Clone, Debug)]
 pub enum Effect {
     Call(Op, Request),
+    Edit(Change),
     Notify(Notice),
     /// `shader_controls` changed and should survive a restart.
     Remember,
@@ -294,6 +329,9 @@ pub struct AppModel {
     /// Failures since the history was last opened.
     pub unseen_failures: HashSet<JobId>,
     ops: HashMap<Op, OpState>,
+    /// Shown already, but not answered by the service yet. Oldest first.
+    settings_edits: VecDeque<Edit<Settings>>,
+    profile_edits: VecDeque<(String, Edit<ProfileSpec>)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -332,6 +370,8 @@ impl Default for AppModel {
             last_update_check: None,
             unseen_failures: HashSet::new(),
             ops: HashMap::new(),
+            settings_edits: VecDeque::new(),
+            profile_edits: VecDeque::new(),
         }
     }
 }
@@ -472,6 +512,28 @@ impl AppModel {
                         body: "Open the settings to install it and restart.".into(),
                     })],
                     _ => Vec::new(),
+                }
+            }
+            Msg::SettingsEdited(result) => {
+                self.settings_edits.pop_front();
+                match result {
+                    Ok(settings) => {
+                        self.edited(Op::SaveSettings, self.settings_edits.is_empty());
+                        self.put_settings(*settings);
+                        [Topic::Status, Topic::Cache, Topic::Workers].map(Topic::load).to_vec()
+                    }
+                    Err(error) => self.refused(Op::SaveSettings, error),
+                }
+            }
+            Msg::ProfileEdited(result) => {
+                self.profile_edits.pop_front();
+                match result {
+                    Ok(revision) => {
+                        self.edited(Op::SaveProfile, self.profile_edits.is_empty());
+                        self.put_profile(*revision);
+                        Vec::new()
+                    }
+                    Err(error) => self.refused(Op::SaveProfile, error),
                 }
             }
             Msg::UpdateFailed(error) => {
@@ -669,22 +731,60 @@ impl AppModel {
     }
 
     /// Shows the edit at once. `None` if nothing changed.
-    pub fn save_profile(&mut self, spec: ProfileSpec) -> Option<Effect> {
-        if let Some(known) = self.profiles.iter_mut().find(|p| p.spec.name == spec.name) {
-            if known.spec == spec {
-                return None;
-            }
-            known.spec = spec.clone();
+    pub fn edit_settings(&mut self, edit: Edit<Settings>) -> Option<Effect> {
+        let settings = self.settings.as_mut()?;
+        let before = settings.clone();
+        edit.apply(settings);
+        if *settings == before {
+            return None;
         }
-        Some(Effect::Call(Op::SaveProfile, Request::ProfilesSave { spec: Box::new(spec) }))
+        self.settings_edits.push_back(edit.clone());
+        self.begin(Op::SaveSettings);
+        Some(Effect::Edit(Change::Settings(edit)))
     }
 
-    fn put_profile(&mut self, revision: ProfileRevision) {
+    /// Shows the edit at once. `None` if nothing changed.
+    pub fn edit_profile(&mut self, name: &str, edit: Edit<ProfileSpec>) -> Option<Effect> {
+        let known = self.profiles.iter_mut().find(|p| p.spec.name == name)?;
+        let before = known.spec.clone();
+        edit.apply(&mut known.spec);
+        if known.spec == before {
+            return None;
+        }
+        self.profile_edits.push_back((name.to_owned(), edit.clone()));
+        self.begin(Op::SaveProfile);
+        Some(Effect::Edit(Change::Profile(name.to_owned(), edit)))
+    }
+
+    fn edited(&mut self, op: Op, all: bool) {
+        if all {
+            self.ops.remove(&op);
+        }
+    }
+
+    /// What the service has, with the edits that are still on their way.
+    fn put_settings(&mut self, mut settings: Settings) {
+        self.settings_edits.iter().for_each(|edit| edit.apply(&mut settings));
+        self.settings = Some(settings);
+    }
+
+    fn put_profile(&mut self, mut revision: ProfileRevision) {
+        // Earlier reports describe an older revision.
+        self.diffs.retain(|(profile, _), _| *profile != revision.spec.name);
+        self.edit_again(&mut revision);
         match self.profiles.iter_mut().find(|p| p.profile_id == revision.profile_id) {
             Some(known) => *known = revision,
             None => self.profiles.push(revision),
         }
         self.profiles.sort_by(|a, b| a.spec.name.cmp(&b.spec.name));
+    }
+
+    fn edit_again(&self, revision: &mut ProfileRevision) {
+        for (name, edit) in &self.profile_edits {
+            if *name == revision.spec.name {
+                edit.apply(&mut revision.spec);
+            }
+        }
     }
 
     fn replied(&mut self, op: Op, request: Request, reply: Reply) -> Vec<Effect> {
@@ -694,20 +794,12 @@ impl AppModel {
                 self.status = Some(status);
             }
             (Reply::Workers(workers), _) => self.workers = workers,
-            (Reply::Profiles(profiles), _) => {
+            (Reply::Profiles(mut profiles), _) => {
+                profiles.iter_mut().for_each(|p| self.edit_again(p));
                 self.profiles = profiles;
                 self.profiles.sort_by(|a, b| a.spec.name.cmp(&b.spec.name));
             }
-            (Reply::Profile(revision), request) => {
-                // Earlier reports describe an older revision.
-                self.diffs.retain(|(profile, _), _| *profile != revision.spec.name);
-                let outdated = matches!(&request, Request::ProfilesSave { spec }
-                    if self.profile(&spec.name).is_some_and(|p| p.spec != **spec));
-                // Otherwise a newer edit is still on its way.
-                if !outdated {
-                    self.put_profile(*revision);
-                }
-            }
+            (Reply::Profile(revision), _) => self.put_profile(*revision),
             (
                 Reply::Diff(report),
                 Request::ProfilesDiff { profile, worker } | Request::ProfilesSync { profile, worker },
@@ -718,14 +810,14 @@ impl AppModel {
                 }
             }
             (Reply::Import(import), Request::AssetsImport { kind, .. }) => {
-                let edit = match &op {
-                    Op::Import(Some(profile)) => self
-                        .profile(profile)
-                        .map(|p| profile_edit::with_import(p.spec.clone(), kind, &import)),
-                    _ => None,
-                };
                 let mut effects = vec![Topic::Cache.load()];
-                effects.extend(edit.and_then(|spec| self.save_profile(spec)));
+                if let Op::Import(Some(profile)) = &op {
+                    let import = import.clone();
+                    let edit = Edit::new(move |spec: &mut ProfileSpec| {
+                        *spec = profile_edit::with_import(spec.clone(), kind, &import);
+                    });
+                    effects.extend(self.edit_profile(profile, edit));
+                }
                 if let ImportResult::Pack { content, options, presets, .. } = &*import
                     && kind == ImportKind::Shader
                 {
@@ -741,9 +833,11 @@ impl AppModel {
             }
             (Reply::Mods(mods), _) => {
                 if let Op::AddMod { profile, .. } = &op {
-                    let edit = self.profile(profile).map(|p| profile_edit::with_mods(p.spec.clone(), mods));
-                    return edit
-                        .and_then(|spec| self.save_profile(spec))
+                    let edit = Edit::new(move |spec: &mut ProfileSpec| {
+                        *spec = profile_edit::with_mods(spec.clone(), mods.clone());
+                    });
+                    return self
+                        .edit_profile(profile, edit)
                         .into_iter()
                         .chain([Topic::Cache.load()])
                         .collect();
@@ -791,19 +885,7 @@ impl AppModel {
                 return vec![Topic::Status.load()];
             }
             (Reply::Cache(cache), _) => self.cache = Some(cache),
-            (Reply::Settings(settings), request) => {
-                let outdated = match &request {
-                    Request::SettingsSet(sent) => self.settings.as_ref().is_some_and(|s| s != &**sent),
-                    _ => self.is_busy(&Op::SaveSettings),
-                };
-                // Otherwise a newer edit is still on its way.
-                if !outdated {
-                    self.settings = Some(*settings);
-                }
-                if op == Op::SaveSettings {
-                    return [Topic::Status, Topic::Cache, Topic::Workers].map(Topic::load).to_vec();
-                }
-            }
+            (Reply::Settings(settings), _) => self.put_settings(*settings),
             (Reply::Support(text), _) => self.support = Some(text),
             (Reply::Done, Request::ProfilesDelete { profile_id }) => {
                 self.profiles.retain(|p| p.profile_id != profile_id);

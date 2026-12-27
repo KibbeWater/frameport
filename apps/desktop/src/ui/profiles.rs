@@ -68,7 +68,7 @@ fn create(preset: Preset, cx: &mut App) {
     let store = app::store(cx);
     let names: Vec<_> = store.read(cx).model.profiles.iter().map(|p| p.spec.name.clone()).collect();
     let name = unused_name(preset.default_name(), names.iter().map(String::as_str));
-    app::save_profile(cx, preset.spec(name));
+    app::create_profile(cx, preset.spec(name));
 }
 
 fn new_menu(cx: &App) -> AnyElement {
@@ -89,14 +89,14 @@ fn new_menu(cx: &App) -> AnyElement {
 }
 
 /// Calls `edit` on the named profile when a control changes.
-fn editing<V: 'static>(
+fn editing<V: Clone + Send + Sync + 'static>(
     name: &str,
-    edit: impl Fn(&mut ProfileSpec, V) + Clone + 'static,
+    edit: impl Fn(&mut ProfileSpec, V) + Clone + Send + Sync + 'static,
 ) -> impl Fn(V, &mut App) + Clone + 'static {
     let name = name.to_owned();
     move |value, cx| {
         let edit = edit.clone();
-        app::edit_profile(cx, &name, move |spec| edit(spec, value));
+        app::edit_profile(cx, &name, move |spec| edit(spec, value.clone()));
     }
 }
 
@@ -366,11 +366,17 @@ fn packs(spec: &ProfileSpec, model: &AppModel, cx: &App) -> Vec<AnyElement> {
         .enumerate()
         .map(|(i, pack)| {
             let label = format::pack_name(&pack.content).to_owned();
+            // Someone else may have changed the list, so the place says nothing.
+            let content = pack.content.clone();
             let enable = editing(name, move |s, on| {
-                s.resource_packs.get_mut(i).into_iter().for_each(|p| p.enabled = on);
+                let same = s.resource_packs.iter_mut().filter(|p| p.content == content);
+                same.for_each(|p| p.enabled = on);
             });
+            let content = pack.content.clone();
             let order = editing(name, move |s, up| {
-                move_pack(&mut s.resource_packs, i, up);
+                if let Some(i) = s.resource_packs.iter().position(|p| p.content == content) {
+                    move_pack(&mut s.resource_packs, i, up);
+                }
             });
             let down = order.clone();
             let content = pack.content.clone();
@@ -800,7 +806,7 @@ fn title(profile: &ProfileRevision, model: &AppModel, cx: &App) -> AnyElement {
     let copy = Button::new("duplicate").small().ghost().icon(IconName::Copy).label("Duplicate").on_click(
         move |_, _, cx| {
             let name = unused_name(&spec.name, names.iter().map(String::as_str));
-            app::save_profile(cx, ProfileSpec { name, ..spec.clone() });
+            app::create_profile(cx, ProfileSpec { name, ..spec.clone() });
         },
     );
     let (id, name) = (profile.profile_id.clone(), profile.spec.name.clone());

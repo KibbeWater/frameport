@@ -82,7 +82,7 @@ impl Onboarding {
                 ));
                 let login =
                     toggle("onboarding-login", "Start when I sign in", s.launch_at_login, |on, cx| {
-                        app::edit_settings(cx, |s| s.launch_at_login = on)
+                        app::edit_settings(cx, move |s| s.launch_at_login = on)
                     });
                 body.push(rows(
                     vec![

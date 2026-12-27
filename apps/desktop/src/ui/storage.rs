@@ -82,7 +82,7 @@ impl Render for Storage {
                     trim(s.cache_limit_bytes as f64 / GB),
                     |t, cx| {
                         let gb = number(t, 1.0, 100_000.0)?;
-                        app::edit_settings(cx, |s| s.cache_limit_bytes = (gb * GB) as u64);
+                        app::edit_settings(cx, move |s| s.cache_limit_bytes = (gb * GB) as u64);
                         Ok(())
                     },
                 )

@@ -4,14 +4,15 @@
 use crate::{
     launch::LaunchCheck,
     login,
-    model::{Msg, Op, Reply},
+    model::{Change, Edit, Msg, Op, Reply},
     updates::{UpdateCommand, Updates},
 };
 use async_trait::async_trait;
 use frameport_core::{
     Error, ErrorCode, JobId, Result, Stage,
-    api::{Request, WatchRequest},
+    api::{Request, Settings, WatchRequest},
     job::RenderReport,
+    profile::{ProfileRevision, ProfileSpec},
 };
 use frameport_ipc::{Client, Connect, Follow, Layout, START_TIMEOUT, connect_or_start};
 use futures::channel::mpsc::UnboundedSender;
@@ -31,6 +32,7 @@ pub enum Command {
         op: Op,
         request: Request,
     },
+    Edit(Change),
     /// Watch again after a final failure.
     Reconnect,
     /// Whether a lost service may be started again.
@@ -43,6 +45,8 @@ pub enum Command {
     LoginItem {
         app: PathBuf,
         enabled: bool,
+        /// The user just changed it. Otherwise the app has started.
+        chosen: bool,
     },
 }
 
@@ -174,9 +178,13 @@ impl Backend {
     pub async fn run(self, mut commands: mpsc::UnboundedReceiver<Command>) {
         let this = Arc::new(self);
         let watch = tokio::spawn(this.clone().watch());
+        let (edits, received) = mpsc::unbounded_channel();
+        tokio::spawn(this.clone().edit(received));
         while let Some(command) = commands.recv().await {
             match command {
                 Command::Reconnect => this.rewatch.notify_one(),
+                // Received until this function drops the sender.
+                Command::Edit(change) => drop(edits.send(change)),
                 Command::AllowStart(yes) => {
                     if let Some(service) = &this.service {
                         service.allow_start(yes);
@@ -214,25 +222,59 @@ impl Backend {
                 None => self
                     .send(Msg::Update { state: crate::model::UpdateState::NotConfigured, last_check: None }),
             },
-            Command::LoginItem { app, enabled } => {
-                let done = tokio::task::spawn_blocking(move || login::set(&app, enabled)).await;
+            Command::LoginItem { app, enabled, chosen } => {
+                let change = if chosen { login::set } else { login::restore };
+                let done = tokio::task::spawn_blocking(move || change(&app, enabled)).await;
                 if let Ok(Err(error)) = done {
                     let _ = self.to_ui.unbounded_send(Incoming::LoginItemFailed(error));
                 }
             }
-            Command::Reconnect | Command::AllowStart(_) => {}
+            Command::Reconnect | Command::AllowStart(_) | Command::Edit(_) => {}
         }
     }
 
+    /// One after the other, because each builds on the one before.
+    async fn edit(self: Arc<Self>, mut changes: mpsc::UnboundedReceiver<Change>) {
+        while let Some(change) = changes.recv().await {
+            self.send(match change {
+                Change::Settings(edit) => Msg::SettingsEdited(self.edit_settings(&edit).await),
+                Change::Profile(name, edit) => Msg::ProfileEdited(self.edit_profile(name, &edit).await),
+            });
+        }
+    }
+
+    async fn edit_settings(&self, edit: &Edit<Settings>) -> Result<Box<Settings>> {
+        let client = self.client().await?;
+        let current: Settings = client.call(Request::SettingsGet).await?;
+        let mut wanted = current.clone();
+        edit.apply(&mut wanted);
+        if wanted == current {
+            return Ok(Box::new(current));
+        }
+        client.call(Request::SettingsSet(Box::new(wanted))).await.map(Box::new)
+    }
+
+    async fn edit_profile(&self, name: String, edit: &Edit<ProfileSpec>) -> Result<Box<ProfileRevision>> {
+        let client = self.client().await?;
+        let current: ProfileRevision = client.call(Request::ProfilesGet { profile: name }).await?;
+        let mut wanted = current.spec.clone();
+        edit.apply(&mut wanted);
+        if wanted == current.spec {
+            return Ok(Box::new(current));
+        }
+        client.call(Request::ProfilesSave { spec: Box::new(wanted) }).await.map(Box::new)
+    }
+
+    async fn client(&self) -> Result<Client> {
+        let mut client = self.client.lock().await;
+        Ok(match &*client {
+            Some(c) if c.is_connected() => c.clone(),
+            _ => client.insert(self.connect.connect().await?).clone(),
+        })
+    }
+
     async fn call(&self, request: &Request) -> Result<Reply> {
-        let client = {
-            let mut client = self.client.lock().await;
-            match &*client {
-                Some(c) if c.is_connected() => c.clone(),
-                _ => client.insert(self.connect.connect().await?).clone(),
-            }
-        };
-        let value = client.call::<Value>(request.clone()).await?;
+        let value = self.client().await?.call::<Value>(request.clone()).await?;
         Reply::decode(request, value)
     }
 

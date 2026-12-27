@@ -37,7 +37,7 @@ fn switch(
     set: fn(&mut Settings, bool),
     cx: &App,
 ) -> AnyElement {
-    row(label, hint, toggle(id, label, on, move |on, cx| app::edit_settings(cx, |s| set(s, on))), cx)
+    row(label, hint, toggle(id, label, on, move |on, cx| app::edit_settings(cx, move |s| set(s, on))), cx)
 }
 
 pub fn roles(s: &Settings, cx: &App) -> [AnyElement; 2] {
@@ -70,7 +70,7 @@ pub fn device_name(s: &Settings, cx: &App) -> AnyElement {
                 return Err("Use 1 to 64 characters.".into());
             }
             let name = t.to_owned();
-            app::edit_settings(cx, |s| s.device_name = name);
+            app::edit_settings(cx, move |s| s.device_name = name.clone());
             Ok(())
         })
         .width(220.),
@@ -84,14 +84,14 @@ fn flashback(s: &Settings, cx: &App) -> AnyElement {
     let change = |apply: fn(&mut FlashbackSetup, String)| {
         move |t: &str, cx: &mut App| -> Result<(), SharedString> {
             let value = t.to_owned();
-            app::edit_settings(cx, |s| {
+            app::edit_settings(cx, move |s| {
                 let empty = FlashbackSetup {
                     source_instance: String::new(),
                     java_executable: None,
                     extra_jvm_args: Vec::new(),
                 };
                 let setup = s.flashback.get_or_insert(empty);
-                apply(setup, value);
+                apply(setup, value.clone());
                 if setup.source_instance.is_empty() {
                     s.flashback = None;
                 }
@@ -289,7 +289,7 @@ fn updates(s: &Settings, store: &Store, cx: &App) -> AnyElement {
                     "Update channel",
                     &s.update_channel,
                     vec![(UpdateChannel::Stable, "Stable".into()), (UpdateChannel::Beta, "Beta".into())],
-                    |channel, _, cx| app::edit_settings(cx, |s| s.update_channel = channel),
+                    |channel, _, cx| app::edit_settings(cx, move |s| s.update_channel = channel),
                 ),
                 cx,
             ),
@@ -338,17 +338,17 @@ impl Render for SettingsScreen {
         let minutes =
             Field::new("idle", "Idle minutes", (s.idle_timeout_seconds / 60).to_string(), |t, cx| {
                 let minutes = number(t, 0, 1440)?;
-                app::edit_settings(cx, |s| s.idle_timeout_seconds = minutes * 60);
+                app::edit_settings(cx, move |s| s.idle_timeout_seconds = minutes * 60);
                 Ok(())
             });
         let retries = Field::new("retries", "Automatic retries", s.max_retries.to_string(), |t, cx| {
             let n = number(t, 0, 10)?;
-            app::edit_settings(cx, |s| s.max_retries = n);
+            app::edit_settings(cx, move |s| s.max_retries = n);
             Ok(())
         });
         let port = Field::new("port", "Network port", s.listen_port.to_string(), |t, cx| {
             let port = number(t, 0, u16::MAX)?;
-            app::edit_settings(cx, |s| s.listen_port = port);
+            app::edit_settings(cx, move |s| s.listen_port = port);
             Ok(())
         });
 

@@ -4,7 +4,7 @@ use crate::{
     backend::{Command, Incoming},
     format,
     local::{LocalFile, LocalState},
-    model::{AppModel, Effect, Msg, Notice, Op, Screen, UPDATE_NOTICE, UpdateState},
+    model::{AppModel, Edit, Effect, Msg, Notice, Op, Screen, UPDATE_NOTICE, UpdateState},
     quit::{Choice, QuitFlow, Step, Work},
     tray::{self, Tray, TrayAction},
     ui::shell,
@@ -112,36 +112,31 @@ pub fn send(cx: &mut App, command: Command) {
 }
 
 /// Changes the settings here at once and in the service right after.
-pub fn edit_settings(cx: &mut App, edit: impl FnOnce(&mut Settings)) {
+pub fn edit_settings(cx: &mut App, edit: impl Fn(&mut Settings) + Send + Sync + 'static) {
     store(cx).update(cx, |s, cx| {
-        let Some(settings) = &mut s.model.settings else { return };
-        let before = settings.clone();
-        edit(settings);
-        if *settings != before {
-            let settings = Box::new(settings.clone());
-            s.call(Op::SaveSettings, Request::SettingsSet(settings));
-            cx.notify();
-        }
-    });
-}
-
-/// Saves an edited or a new profile and selects it.
-pub fn save_profile(cx: &mut App, spec: ProfileSpec) {
-    store(cx).update(cx, |s, cx| {
-        s.profile = Some(spec.name.clone());
-        if let Some(effect) = s.model.save_profile(spec) {
-            s.perform(vec![effect], cx);
-        }
+        let effect = s.model.edit_settings(Edit::new(edit));
+        s.perform(effect.into_iter().collect(), cx);
         cx.notify();
     });
 }
 
-pub fn edit_profile(cx: &mut App, name: &str, edit: impl FnOnce(&mut ProfileSpec)) {
-    let spec = store(cx).read(cx).model.profile(name).map(|p| p.spec.clone());
-    if let Some(mut spec) = spec {
-        edit(&mut spec);
-        save_profile(cx, spec);
-    }
+/// Saves a new profile and selects it.
+pub fn create_profile(cx: &mut App, spec: ProfileSpec) {
+    store(cx).update(cx, |s, cx| {
+        s.profile = Some(spec.name.clone());
+        s.call(Op::SaveProfile, Request::ProfilesSave { spec: Box::new(spec) });
+        cx.notify();
+    });
+}
+
+/// Changes a profile here at once and in the service right after.
+pub fn edit_profile(cx: &mut App, name: &str, edit: impl Fn(&mut ProfileSpec) + Send + Sync + 'static) {
+    store(cx).update(cx, |s, cx| {
+        s.profile = Some(name.to_owned());
+        let effect = s.model.edit_profile(name, Edit::new(edit));
+        s.perform(effect.into_iter().collect(), cx);
+        cx.notify();
+    });
 }
 
 pub fn navigate(cx: &mut App, screen: Screen) {
@@ -390,6 +385,7 @@ impl Store {
         for effect in effects {
             match effect {
                 Effect::Call(op, request) => self.call(op, request),
+                Effect::Edit(change) => self.send(Command::Edit(change)),
                 Effect::Notify(notice) => self.notify_user(notice, cx),
                 Effect::Remember => {
                     self.local.shader_controls = self.model.shader_controls.clone();
@@ -429,9 +425,11 @@ impl Store {
         let enabled = settings.launch_at_login;
         if self.login_set != Some(enabled) {
             let app = app.clone();
+            // The first time is the start of the app and not a choice.
+            let chosen = self.login_set.is_some();
             self.login_set = Some(enabled);
             self.login_error = None;
-            self.send(Command::LoginItem { app, enabled });
+            self.send(Command::LoginItem { app, enabled, chosen });
         }
     }
 

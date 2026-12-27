@@ -655,6 +655,11 @@ impl Handler for DemoHandler {
             }
             R::WorkersList => value(workers()),
             R::ProfilesList => value(&self.state().profiles),
+            R::ProfilesGet { profile } => {
+                let state = self.state();
+                let known = state.profiles.iter().find(|p| p.spec.name == profile);
+                value(known.ok_or_else(|| Error::not_found("The profile"))?)
+            }
             R::ProfilesSave { spec } => value(self.save_profile(*spec)),
             R::ProfilesDelete { profile_id } => {
                 self.state().profiles.retain(|p| p.profile_id != profile_id);

@@ -39,6 +39,8 @@ fn reply(op: Op, request: Request, reply: Reply) -> Msg {
 }
 fn methods(effects: &[Effect]) -> Vec<String> {
     let method = |e: &Effect| match e {
+        Effect::Edit(Change::Settings(_)) => "edit settings".into(),
+        Effect::Edit(Change::Profile(name, _)) => format!("edit {name}"),
         Effect::Call(_, request) => serde_json::to_value(request).unwrap()["method"].as_str().unwrap().into(),
         Effect::Notify(notice) => format!("notify {}", notice.title),
         Effect::Remember => "remember".into(),
@@ -184,10 +186,11 @@ fn failures_stay_with_the_action_that_caused_them() {
 #[test]
 fn a_refused_settings_change_is_read_back() {
     let mut model = online(vec![]);
-    model.settings = Some(Settings { device_name: "edited".into(), ..Settings::default() });
-    model.begin(Op::SaveSettings);
-    let request = Request::SettingsSet(Box::default());
-    let effects = model.apply(Msg::Reply { op: Op::SaveSettings, request, result: Err(error()) });
+    model.settings = Some(Settings::default());
+    let effect = model.edit_settings(Edit::new(|s: &mut Settings| s.device_name = "edited".into()));
+    assert_eq!(methods(&effect.into_iter().collect::<Vec<_>>()), ["edit settings"]);
+    assert_eq!(model.settings.as_ref().unwrap().device_name, "edited");
+    let effects = model.apply(Msg::SettingsEdited(Err(error())));
     assert_eq!(methods(&effects), ["settings.get"]);
     model.apply(reply(Op::Load(Topic::Settings), Request::SettingsGet, Reply::Settings(Box::default())));
     assert_eq!(model.settings, Some(Settings::default()));
@@ -253,9 +256,8 @@ fn an_import_from_the_library_saves_the_chosen_profile() {
     let request = Request::AssetsImport { path: "x.zip".into(), kind: ImportKind::Shader };
     let effects =
         model.apply(reply(Op::Import(Some("draft".into())), request, Reply::Import(Box::new(import))));
-    assert_eq!(methods(&effects), ["cache.info", "profiles.save", "remember"]);
-    let Effect::Call(_, Request::ProfilesSave { spec }) = &effects[1] else { panic!() };
-    assert!(spec.shader.is_some());
+    assert_eq!(methods(&effects), ["cache.info", "edit draft", "remember"]);
+    assert!(model.profile("draft").unwrap().spec.shader.is_some());
     assert_eq!(model.shader_controls.len(), 1);
 }
 
@@ -292,40 +294,45 @@ fn replies_are_decoded_by_their_request() {
 #[test]
 fn a_late_reply_does_not_undo_a_newer_edit() {
     let mut model = online(vec![]);
-    let named = |name: &str| Settings { device_name: name.into(), ..Settings::default() };
-    model.settings = Some(named("second"));
-    let saved = |name: &str| {
-        let request = Request::SettingsSet(Box::new(named(name)));
-        reply(Op::SaveSettings, request, Reply::Settings(Box::new(named(name))))
+    let settings = |name: &str, retries| Settings {
+        device_name: name.into(),
+        max_retries: retries,
+        ..Settings::default()
     };
-    model.apply(saved("first"));
-    assert_eq!(model.settings, Some(named("second")));
-    model.apply(saved("second"));
-    assert_eq!(model.settings, Some(named("second")));
+    let rename = |name: &'static str| Edit::new(move |s: &mut Settings| s.device_name = name.into());
+    model.settings = Some(settings("old", 1));
+    assert!(model.edit_settings(rename("first")).is_some());
+    assert!(model.edit_settings(rename("second")).is_some());
+    assert!(model.edit_settings(rename("second")).is_none());
+    // Someone else changed the retries, which shows up at once.
+    model.apply(Msg::SettingsEdited(Ok(Box::new(settings("first", 5)))));
+    assert_eq!(model.settings, Some(settings("second", 5)));
+    assert!(model.is_busy(&Op::SaveSettings));
+    let loaded = Reply::Settings(Box::new(settings("first", 5)));
+    model.apply(reply(Op::Load(Topic::Settings), Request::SettingsGet, loaded));
+    assert_eq!(model.settings, Some(settings("second", 5)));
+    model.apply(Msg::SettingsEdited(Ok(Box::new(settings("second", 5)))));
+    assert_eq!((model.settings.clone(), model.op(&Op::SaveSettings)), (Some(settings("second", 5)), None));
 
-    let spec = |memory| {
+    let revision = |memory, java| {
         let mut spec = Preset::Preview.spec("draft".into());
-        spec.runtime.memory_mb = memory;
-        spec
-    };
-    let saved = |memory| {
-        let revision = ProfileRevision {
+        (spec.runtime.memory_mb, spec.runtime.java_major) = (memory, java);
+        ProfileRevision {
             profile_id: "prof_1".into(),
             number: memory,
-            digest: spec(memory).digest(),
+            digest: spec.digest(),
             created_at: Timestamp::from_unix_millis(0),
-            spec: spec(memory),
-        };
-        let request = Request::ProfilesSave { spec: Box::new(spec(memory)) };
-        reply(Op::SaveProfile, request, Reply::Profile(Box::new(revision)))
+            spec,
+        }
     };
-    model.apply(saved(1));
-    assert!(model.save_profile(spec(2)).is_some());
-    assert!(model.save_profile(spec(3)).is_some());
-    assert!(model.save_profile(spec(3)).is_none());
-    model.apply(saved(2));
-    assert_eq!(model.profile("draft").unwrap().spec, spec(3));
-    model.apply(saved(3));
+    let grow = |memory| Edit::new(move |s: &mut ProfileSpec| s.runtime.memory_mb = memory);
+    model.profiles.push(revision(1, 21));
+    assert!(model.edit_profile("draft", grow(2)).is_some());
+    assert!(model.edit_profile("draft", grow(3)).is_some());
+    assert!(model.edit_profile("draft", grow(3)).is_none());
+    model.apply(Msg::ProfileEdited(Ok(Box::new(revision(2, 25)))));
+    assert_eq!(model.profile("draft").unwrap().spec, revision(3, 25).spec);
+    model.apply(Msg::ProfileEdited(Ok(Box::new(revision(3, 25)))));
     assert_eq!(model.profile("draft").unwrap().number, 3);
 }
 

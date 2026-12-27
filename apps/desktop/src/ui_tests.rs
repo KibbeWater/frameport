@@ -10,8 +10,12 @@ use crate::{
     theme,
     ui::shell,
 };
-use frameport_core::{api::OverallState, job::JobState};
-use frameport_ipc::testing::FakeService;
+use frameport_core::{
+    api::{OverallState, Request, Settings},
+    job::JobState,
+    profile::ProfileRevision,
+};
+use frameport_ipc::{Connect, testing::FakeService};
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext, OperatingSystem, Role, TestAppContext, Window,
@@ -195,4 +199,35 @@ fn a_lost_service_shows_the_error_and_comes_back(cx: &mut TestAppContext) {
     ui.cx.update(|cx| app::navigate(cx, Screen::Queue));
     ui.settle();
     assert!(ui.shows("Cancel harbour-pier-take-02"));
+}
+
+/// Nothing tells the app that the CLI or an agent changed something.
+#[gpui_kit::test]
+fn an_edit_keeps_what_others_changed_in_the_meantime(cx: &mut TestAppContext) {
+    let mut ui = Ui::new(true, cx);
+    let name = ui.store(|s| s.model.profiles[0].spec.name.clone());
+    let client = ui.runtime.block_on(ui.service.connect()).unwrap();
+    let settings = |ui: &Ui| ui.runtime.block_on(client.call::<Settings>(Request::SettingsGet)).unwrap();
+    let get = || Request::ProfilesGet { profile: name.clone() };
+    let profile = |ui: &Ui| ui.runtime.block_on(client.call::<ProfileRevision>(get())).unwrap();
+
+    let mut changed = settings(&ui);
+    let notifications = changed.notifications;
+    changed.max_retries = 7;
+    let set = Request::SettingsSet(Box::new(changed));
+    let _: Settings = ui.runtime.block_on(client.call(set)).unwrap();
+    let mut spec = profile(&ui).spec;
+    spec.runtime.memory_mb = 12_345;
+    let save = Request::ProfilesSave { spec: Box::new(spec) };
+    let _: ProfileRevision = ui.runtime.block_on(client.call(save)).unwrap();
+
+    ui.shortcut("8");
+    ui.click("notifications");
+    ui.cx.update(|cx| app::edit_profile(cx, &name, |s| s.runtime.java_major = 25));
+    ui.settle();
+    let now = settings(&ui);
+    assert_eq!((now.notifications, now.max_retries), (!notifications, 7));
+    assert!(ui.store(|s| s.model.settings.as_ref() == Some(&now)));
+    let runtime = profile(&ui).spec.runtime;
+    assert_eq!((runtime.java_major, runtime.memory_mb), (25, 12_345));
 }
