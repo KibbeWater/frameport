@@ -36,7 +36,7 @@ echo "tools=$(changed "$shared|^packaging/(tool|tests|publish)|^crates/(core|upd
 if [ "$EVENT" = workflow_dispatch ]; then
     echo "package=${PACKAGE:-false}"
 else
-    files=$(grep -vE '^packaging/(tool|tests|notes)/|^packaging/(ci-plan|publish|feed|new-root|collect|sbom)\.sh$' <<<"$files" || true)
+    files=$(grep -vE '^packaging/(tool|tests|notes)/|^packaging/(ci-plan|publish|feed|new-root|setup-github|collect|sbom)\.sh$' <<<"$files" || true)
     all=false
     echo "package=$(changed '^packaging/')"
 fi

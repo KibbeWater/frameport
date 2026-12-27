@@ -18,7 +18,8 @@ runs:
       with:
         shared-key: ${{ inputs.cache }}
         workspaces: ${{ inputs.workspaces }}
-        # A failed test does not make the built dependencies worse.
-        cache-on-failure: true
+        # A cache is never replaced under the same key. One from a job that
+        # stopped early would lack most dependencies until Cargo.lock changes.
+        cache-on-failure: false
         # Pull requests read the caches of main. Their own would push those out.
         save-if: ${{ github.ref == 'refs/heads/main' }}

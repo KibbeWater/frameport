@@ -24,6 +24,10 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  # Failed tests name their line without it, and linking is faster.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  # Much faster than the linker of Visual Studio. Releases do not use it.
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
 
 defaults:
   run:
@@ -84,6 +88,8 @@ jobs:
       - run: shellcheck -x packaging/*.sh packaging/macos/*.sh examples/*.sh
       - run: packaging/version.sh
       - run: cargo xtask privacy-check
+      - run: cargo xtask schemas --check
+      - run: cargo xtask docs --check
       - run: python3 docs/tools/third_party_notices.py --check
       - run: cmp docs/command-reference.md skills/frameport/references/commands.md
       - run: cargo deny --config packaging/deny.toml --locked --all-features check
@@ -92,7 +98,7 @@ jobs:
           --allow license-not-encountered --allow license-exception-not-encountered --allow advisory-not-detected
 
   rust:
-    name: rust (${{ matrix.os }})
+    name: ${{ matrix.part }} (${{ matrix.os }})
     needs: plan
     if: needs.plan.outputs.rust == 'true'
     strategy:
@@ -100,8 +106,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, windows-2025]
+        # The app builds its dependencies with other features, so one job for
+        # both would not save anything.
+        part: [rust, desktop]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       # Schemas, scripts and the skill are compared byte by byte.
       - run: git config --global core.autocrlf false
@@ -110,25 +119,21 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/rust
         with:
-          cache: rust-${{ matrix.os }}
-      - run: cargo clippy --locked --all-targets -- -D warnings
+          cache: ${{ matrix.part }}-${{ matrix.os }}
       # Later steps run even if one fails, so that one run shows every problem.
-      - if: ${{ !cancelled() }}
+      - if: matrix.part == 'rust'
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: matrix.part == 'rust' && !cancelled()
         run: cargo test --locked --no-fail-fast
-      - if: ${{ !cancelled() }}
-        run: cargo xtask schemas --check
-      - if: ${{ !cancelled() }}
-        run: cargo xtask docs --check
       - name: Install the skill and render the documented example
-        if: ${{ !cancelled() }}
+        if: matrix.part == 'rust' && !cancelled()
         run: |
           cargo build --locked -p frameport-cli
           packaging/smoke.sh target/debug/frameport${{ runner.os == 'Windows' && '.exe' || '' }}
-      # In the same job, so that dependencies are built once. The crates it
-      # uses were linted above, with their own features.
-      - if: ${{ !cancelled() }}
+      # The crates it uses are linted by the other part, with their own features.
+      - if: matrix.part == 'desktop'
         run: cargo clippy --locked -p frameport-desktop --all-targets --no-deps -- -D warnings
-      - if: ${{ !cancelled() }}
+      - if: matrix.part == 'desktop' && !cancelled()
         run: cargo test --locked -p frameport-desktop
 
   python:
