@@ -7,7 +7,7 @@
 use crate::{
     SELF,
     attempts::{Automatic, OpenAttempt, OpenAttempts},
-    delivery::{self, Shipment},
+    delivery::{self, Shipment, Step},
     is_interruption, lock,
     service::Inner,
     transfer::{self, Report},
@@ -130,23 +130,17 @@ impl Inner {
     /// Cancels a waiting job at once. A running one stops when its worker
     /// confirms it.
     pub async fn cancel(&self, id: JobId) -> Result<Job> {
-        let job = self.with_store(move |s| {
-            let job = s.db.job(&id)?;
-            let change = match job.state {
-                JobState::Cancelled | JobState::Cancelling => return Ok(job),
-                state if state.is_active() => Change::State(JobState::Cancelling),
-                _ => Change::Cancelled(cancelled()),
-            };
-            s.db.change_job(&id, job.attempt, change).map(|(job, _)| job)
-        });
-        let job = job.await?;
+        let (job, _) = self.with_store(move |s| s.db.cancel_job(&id, cancelled())).await?;
         self.poke();
         Ok(job)
     }
 
-    /// Follows the worker's stages. A job that was cancelled or changed
-    /// meanwhile stays as it is.
-    async fn advance(&self, job: &Job, state: JobState) -> Result<()> {
+    /// Follows the worker's stages. Returns whether the lane still works on
+    /// this attempt. If not, the job was paused, ended or started again by
+    /// someone else, and nothing more may be done for the attempt. A running
+    /// job that refuses the change, such as one that is being cancelled, stays
+    /// as it is.
+    async fn advance(&self, job: &Job, state: JobState) -> Result<bool> {
         let (id, attempt) = (job.id.clone(), job.attempt);
         let progress = self.progress.get(&id, attempt);
         self.with_store(move |s| {
@@ -154,8 +148,11 @@ impl Inner {
                 s.db.set_progress(&id, attempt, &progress)?;
             }
             match s.db.change_job(&id, attempt, Change::State(state)) {
-                Err(e) if e.code == ErrorCode::InvalidState => Ok(()),
-                other => other.map(drop),
+                Err(e) if e.code == ErrorCode::InvalidState => {
+                    let now = s.db.job(&id)?;
+                    Ok(now.attempt == attempt && now.state.is_active())
+                }
+                other => other.map(|_| true),
             }
         })
         .await
@@ -166,12 +163,16 @@ impl Inner {
         self.with_store(move |s| s.db.job(&id).map(|j| j.state)).await
     }
 
-    /// Resolves when the user cancels `job`.
+    /// Resolves when the user cancels `job`, or when this attempt is over.
     async fn cancellation(&self, job: &Job) {
         let mut wakes = self.wakes();
         loop {
             wakes.borrow_and_update();
-            if matches!(self.state_of(job).await, Ok(JobState::Cancelling)) {
+            let id = job.id.clone();
+            let ended = |now: Job| {
+                now.attempt != job.attempt || now.state == JobState::Cancelling || now.state.is_terminal()
+            };
+            if self.with_store(move |s| s.db.job(&id)).await.is_ok_and(ended) {
                 return;
             }
             // The sender lives in `self`, so this cannot fail.
@@ -190,7 +191,12 @@ impl Inner {
                 if let Some(progress) = progress {
                     s.db.set_progress(&job.id, job.attempt, &progress)?;
                 }
-                if s.db.job(&job.id)?.state == JobState::Cancelling {
+                let now = s.db.job(&job.id)?;
+                if now.attempt != job.attempt || now.state.is_terminal() {
+                    // The user ended it meanwhile, so nothing is left to fail.
+                    return Ok(None);
+                }
+                if now.state == JobState::Cancelling {
                     s.db.change_job(&job.id, job.attempt, Change::Cancelled(cancelled()))?;
                     return Ok(None);
                 }
@@ -219,10 +225,18 @@ impl Inner {
         Ok(())
     }
 
+    /// Ends an attempt whose cancellation is complete. A job that someone else
+    /// paused, ended or started again stays as it is.
     async fn finish_cancelled(&self, job: &Job) -> Result<()> {
         let (id, attempt) = (job.id.clone(), job.attempt);
-        self.with_store(move |s| s.db.change_job(&id, attempt, Change::Cancelled(cancelled())).map(drop))
-            .await?;
+        self.with_store(move |s| {
+            let now = s.db.job(&id)?;
+            if now.attempt == attempt && now.state == JobState::Cancelling {
+                s.db.change_job(&id, attempt, Change::Cancelled(cancelled()))?;
+            }
+            Ok(())
+        })
+        .await?;
         self.progress.forget(&job.id);
         Ok(())
     }
@@ -247,29 +261,9 @@ impl Inner {
         }
     }
 
-    /// Puts every waiting job of this worker in the state that says why it
-    /// waits. Returns its open jobs in queue order.
     async fn settle_queue(&self, target: &WorkerTarget, connected: bool) -> Result<Vec<Job>> {
         let target = target.clone();
-        let (mut jobs, paused) = self
-            .with_store(move |s| {
-                let mut jobs = s.db.jobs(&JobFilter { states: open_states(), ..Default::default() })?;
-                jobs.retain(|j| j.worker == target);
-                Ok((jobs, s.db.queue_paused()?))
-            })
-            .await?;
-        let resting = match (paused, connected) {
-            (true, _) => JobState::Paused,
-            (_, true) => JobState::Queued,
-            (_, false) => JobState::WaitingForWorker,
-        };
-        for job in jobs.iter_mut().filter(|j| !j.state.is_active()) {
-            if job.state != resting {
-                self.advance(job, resting).await?;
-                job.state = resting;
-            }
-        }
-        Ok(jobs)
+        self.with_store(move |s| s.db.settle_queue(&target, connected)).await
     }
 
     /// Picks the job to work on. One that was started before always goes on.
@@ -284,7 +278,10 @@ impl Inner {
                 // The worker cannot know this attempt, so nothing has to be asked.
                 match job.state {
                     JobState::Cancelling => self.finish_cancelled(job).await?,
-                    JobState::Transferring => self.advance(job, JobState::WaitingForWorker).await?,
+                    // A refusal means that the user cancelled it, which the next turn handles.
+                    JobState::Transferring => {
+                        self.advance(job, JobState::WaitingForWorker).await?;
+                    }
                     _ => return Ok(Next::Wait(None)),
                 }
                 self.poke();
@@ -383,6 +380,7 @@ impl Inner {
     async fn work(self: &Arc<Self>, record: &JobRecord, worker: &Worker) -> Result<()> {
         let job = &record.job;
         let status = worker.job_status(SELF, &job.id, job.attempt).await?;
+        self.reach(Step::Chosen).await;
         let (status, transfer_ms) = match (status, job.state) {
             (Some(status), _) => (status, None),
             (None, JobState::Cancelling) => return self.finish_cancelled(job).await,
@@ -405,11 +403,13 @@ impl Inner {
     }
 
     /// Sends what the worker lacks and offers the job. `None` if the job was
-    /// cancelled before the offer.
+    /// cancelled or paused before the offer.
     async fn dispatch(&self, record: &JobRecord, worker: &Worker) -> Result<Option<(WorkerJobStatus, u64)>> {
         let job = &record.job;
         let started = Instant::now();
-        self.advance(job, JobState::Transferring).await?;
+        if !self.advance(job, JobState::Transferring).await? {
+            return Ok(None);
+        }
         for round in 1.. {
             tokio::select! {
                 biased;
@@ -421,6 +421,7 @@ impl Inner {
             // Not cancellable: a lost answer would leave a render that nobody follows.
             match worker.offer(SELF, &record.offer()).await {
                 Ok(status) => {
+                    // `follow` looks at the job again.
                     self.advance(job, JobState::Preparing).await?;
                     // The inputs of the next shot can follow now.
                     self.poke();
@@ -479,7 +480,7 @@ impl Inner {
         let mut asked_to_cancel = false;
         loop {
             self.progress.update(&job.id, job.attempt, |p| merge(p, &status.progress));
-            match status.state {
+            let ours = match status.state {
                 JobState::Returning => {
                     let result = status.result.ok_or_else(|| {
                         Error::internal("The worker finished without describing its result.")
@@ -497,6 +498,10 @@ impl Inner {
                 }
                 JobState::Rendering | JobState::Validating => self.advance(job, status.state).await?,
                 _ => self.advance(job, JobState::Preparing).await?,
+            };
+            if !ours {
+                // The next turn tells the worker to stop.
+                return Ok(());
             }
             status = loop {
                 wakes.borrow_and_update();
@@ -564,7 +569,9 @@ impl Inner {
     /// Delivers a finished export.
     async fn ship(self: &Arc<Self>, shipment: Shipment) -> Result<()> {
         let (job, source) = (&shipment.record.job, shipment.source);
-        self.advance(job, JobState::Returning).await?;
+        if !self.advance(job, JobState::Returning).await? {
+            return Ok(());
+        }
         let dir = Path::new(&shipment.record.output_dir);
         let ready = tokio::select! {
             biased;

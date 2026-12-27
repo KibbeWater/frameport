@@ -259,6 +259,25 @@ impl Device {
         .await;
     }
 
+    fn stop_at(&self, step: Step) {
+        *lock(&self.service.inner().crash.at) = Some(step);
+    }
+
+    /// Continues after `stops_at`.
+    fn go_on(&self) {
+        *lock(&self.service.inner().crash.at) = None;
+        self.service.inner().crash.resume.notify_one();
+    }
+
+    /// What the worker on this device knows about an attempt.
+    fn on_worker(&self, id: &JobId, attempt: u32) -> Option<JobState> {
+        self.store().db.worker_status(crate::SELF, id, attempt).unwrap().map(|s| s.state)
+    }
+
+    fn renders_started(&self, id: &JobId) -> usize {
+        self.states(id).iter().filter(|s| **s == JobState::Rendering).count()
+    }
+
     async fn stops_at(&self, step: Step) {
         soon(self.service.inner().crash.reached.notified()).await;
         assert_eq!(*lock(&self.service.inner().crash.at), Some(step));

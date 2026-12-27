@@ -213,6 +213,53 @@ async fn cancelling_waiting_and_running_shots() {
 }
 
 #[tokio::test]
+async fn a_shot_cancelled_while_its_worker_is_asked_is_not_offered() {
+    let desk = Device::new().await;
+    desk.stop_at(Step::Chosen);
+    let job = desk.submit(shot("a")).await;
+    desk.stops_at(Step::Chosen).await;
+    let cancelled: Job = desk.call(Request::JobsCancel { job_id: job.id.clone() }).await;
+    assert_eq!(cancelled.state, JobState::Cancelled);
+    desk.go_on();
+    // The lane works in order, so it is done with the first shot after this.
+    let next = desk.submit(shot("b")).await;
+    desk.completes(&next.id).await;
+    assert_eq!(desk.on_worker(&job.id, 1), None);
+    assert_eq!(desk.job(&job.id).await.state, JobState::Cancelled);
+    assert_eq!(desk.delivered(), three("b"));
+}
+
+#[tokio::test]
+async fn a_shot_that_is_cancelled_and_retried_renders_once() {
+    let desk = Device::new().await;
+    desk.stop_at(Step::Chosen);
+    let job = desk.submit(shot("a")).await;
+    desk.stops_at(Step::Chosen).await;
+    let _: Job = desk.call(Request::JobsCancel { job_id: job.id.clone() }).await;
+    let _: Job = desk.call(Request::JobsRetry { job_id: job.id.clone() }).await;
+    desk.go_on();
+    assert_eq!(desk.completes(&job.id).await.attempt, 2);
+    assert_eq!((desk.on_worker(&job.id, 1), desk.renders_started(&job.id)), (None, 1));
+}
+
+#[tokio::test]
+async fn a_shot_paused_while_its_worker_is_asked_waits() {
+    let desk = Device::new().await;
+    desk.stop_at(Step::Chosen);
+    let job = desk.submit(shot("a")).await;
+    desk.stops_at(Step::Chosen).await;
+    let _: frameport_core::api::Status = desk.call(Request::QueuePause).await;
+    desk.reaches(&job.id, JobState::Paused).await;
+    desk.go_on();
+    // Returns when the lane has finished what it was doing.
+    let desk = desk.restart(StopMode::Drain).await;
+    assert_eq!(desk.job(&job.id).await.state, JobState::Paused);
+    assert_eq!(desk.on_worker(&job.id, 1), None);
+    let _: frameport_core::api::Status = desk.call(Request::QueueResume).await;
+    assert_eq!(desk.completes(&job.id).await.attempt, 1);
+}
+
+#[tokio::test]
 async fn a_running_render_survives_a_restart_as_a_new_attempt() {
     let desk = Device::new().await;
     // The first attempt never ends, so only the restart can end it.

@@ -39,6 +39,8 @@ const STALLED: Duration = Duration::from_secs(60);
 /// Moments at which a crash leaves a different state behind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Step {
+    /// A lane chose a job and asked its worker about it.
+    Chosen,
     Received,
     Planned,
     LogPublished,
@@ -347,11 +349,11 @@ fn report(
 
 impl Inner {
     #[cfg_attr(not(test), allow(clippy::unused_async))]
-    async fn reach(&self, step: Step) {
+    pub async fn reach(&self, step: Step) {
         #[cfg(test)]
         if *crate::lock(&self.crash.at) == Some(step) {
             self.crash.reached.notify_one();
-            std::future::pending::<()>().await;
+            self.crash.resume.notified().await;
         }
         #[cfg(not(test))]
         let _ = step;

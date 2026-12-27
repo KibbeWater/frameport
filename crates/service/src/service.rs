@@ -100,12 +100,14 @@ pub(crate) struct Inner {
     _lock: InstanceLock,
 }
 
-/// Holds a delivery at one step until the service is crashed.
+/// Holds a job at one step until the service is crashed.
 #[cfg(test)]
 #[derive(Default)]
 pub(crate) struct CrashPoint {
     pub at: Mutex<Option<delivery::Step>>,
     pub reached: tokio::sync::Notify,
+    /// Lets the service go on from there instead.
+    pub resume: tokio::sync::Notify,
 }
 
 impl Inner {

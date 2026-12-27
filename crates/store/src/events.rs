@@ -12,7 +12,7 @@ use frameport_core::{
 };
 use rusqlite::{OptionalExtension, Row, Transaction, named_params, params};
 
-const QUEUE_PAUSED: &str = "queue_paused";
+pub(crate) const QUEUE_PAUSED: &str = "queue_paused";
 
 /// Which events a reader wants. Unset fields match everything.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -6,7 +6,7 @@ async fn a_crash_at_any_step_leads_to_one_complete_delivery() {
     use Step::*;
     for step in [Received, Planned, LogPublished, ReportPublished, VideoPublished, Completed] {
         let desk = Device::new().await;
-        *lock(&desk.service.inner().crash.at) = Some(step);
+        desk.stop_at(step);
         let job = desk.submit(shot("intro")).await;
         desk.stops_at(step).await;
         let video = desk.renders().join("intro.mp4");

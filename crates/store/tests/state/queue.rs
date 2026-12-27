@@ -245,6 +245,47 @@ fn unfinished_jobs_pin_their_inputs() {
 }
 
 #[test]
+fn cancelling_depends_on_the_current_state() {
+    let h = Home::new();
+    let (waiting, running) = (h.submit("a").id, h.submit("b").id);
+    h.set(&running, JobState::Transferring);
+    let cancel = |id| h.db.cancel_job(id, failure()).unwrap();
+    assert_eq!(cancel(&waiting).0.state, JobState::Cancelled);
+    let (job, events) = cancel(&running);
+    assert_eq!((job.state, events.len()), (JobState::Cancelling, 1), "its worker has to confirm it");
+    for id in [&waiting, &running] {
+        assert!(cancel(id).1.is_empty(), "repeating it changes nothing");
+    }
+    let done = h.submit("c").id;
+    h.complete(&done);
+    assert_eq!(h.db.cancel_job(&done, failure()).unwrap_err().code, ErrorCode::InvalidState);
+}
+
+#[test]
+fn settling_the_queue_only_moves_waiting_jobs() {
+    let h = Home::new();
+    let ids: Vec<JobId> = ["a", "b", "c", "d"].iter().map(|n| h.submit(n).id).collect();
+    h.set(&ids[0], JobState::Transferring);
+    h.db.cancel_job(&ids[1], failure()).unwrap();
+    let mut elsewhere = h.shot("e", "e");
+    elsewhere.worker = WorkerTarget::Peer("peer_a".into());
+    let elsewhere = h.db.submit("p", &elsewhere).unwrap().jobs.remove(0);
+    let settle = |connected| -> Vec<_> {
+        let jobs = h.db.settle_queue(&WorkerTarget::Local, connected).unwrap();
+        jobs.into_iter().map(|j| (j.id, j.state)).collect()
+    };
+    let expected = |state| {
+        vec![(ids[0].clone(), JobState::Transferring), (ids[2].clone(), state), (ids[3].clone(), state)]
+    };
+    assert_eq!(settle(true), expected(JobState::Queued));
+    assert_eq!(settle(false), expected(JobState::WaitingForWorker));
+    h.db.set_queue_paused(true).unwrap();
+    assert_eq!(settle(true), expected(JobState::Paused));
+    let states = [&ids[1], &elsewhere.id].map(|id| h.db.job(id).unwrap().state);
+    assert_eq!(states, [JobState::Cancelled, JobState::Queued]);
+}
+
+#[test]
 fn filters_and_limits_keep_queue_order() {
     let h = Home::new();
     let ids: Vec<JobId> = ["a", "b", "c"].iter().map(|n| h.submit(n).id).collect();

@@ -1,7 +1,7 @@
 use crate::{
     Db,
-    db::{int, json, json_opt, latest_cursor, tag, to_json},
-    events::append,
+    db::{self, int, json, json_opt, latest_cursor, tag, to_json},
+    events::{QUEUE_PAUSED, append},
     fault::{Fault, Outcome},
 };
 use frameport_core::{
@@ -294,6 +294,45 @@ impl Db {
     /// nothing and returns no events.
     pub fn change_job(&self, id: &JobId, attempt: u32, change: Change) -> Result<(Job, Vec<Event>)> {
         self.write(|tx| apply(tx, id, attempt, &change))
+    }
+
+    /// Cancels a waiting job at once and asks a running one to stop. Decides
+    /// and changes in one transaction, because the job may start meanwhile.
+    /// Repeating it does nothing and returns no events.
+    pub fn cancel_job(&self, id: &JobId, reason: Error) -> Result<(Job, Vec<Event>)> {
+        self.write(|tx| {
+            let job = job_by_id(tx, id)?;
+            let change = match job.state {
+                JobState::Cancelled | JobState::Cancelling => return Ok((job, Vec::new())),
+                state if state.is_active() => Change::State(JobState::Cancelling),
+                _ => Change::Cancelled(reason),
+            };
+            apply(tx, id, job.attempt, &change)
+        })
+    }
+
+    /// Puts every waiting job of a worker in the state that says why it waits.
+    /// Returns the worker's unfinished jobs in queue order. A job that starts
+    /// or ends at the same time is seen either before or after that.
+    pub fn settle_queue(&self, worker: &WorkerTarget, connected: bool) -> Result<Vec<Job>> {
+        self.write(|tx| {
+            let resting = match (db::value(tx, QUEUE_PAUSED)?.unwrap_or(false), connected) {
+                (true, _) => JobState::Paused,
+                (_, true) => JobState::Queued,
+                (_, false) => JobState::WaitingForWorker,
+            };
+            let states = JobState::ALL.into_iter().filter(|s| !s.is_terminal()).collect();
+            let open = list(tx, &JobFilter { states, ..Default::default() })?;
+            open.into_iter()
+                .filter(|job| job.worker == *worker)
+                .map(|job| {
+                    if job.state.is_active() || job.state == resting {
+                        return Ok(job);
+                    }
+                    Ok(apply(tx, &job.id, job.attempt, &Change::State(resting))?.0)
+                })
+                .collect()
+        })
     }
 
     /// Retries every failed and cancelled member of a batch, all or nothing.
