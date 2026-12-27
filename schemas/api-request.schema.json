@@ -1363,6 +1363,37 @@
       "type": "object"
     },
     {
+      "description": "What the shader pack of a profile offers, with what its mods add. The\nprofile does not have to be saved. `settings` is the absolute path of an\nIris settings file to read values from. -> `ShaderReport`",
+      "properties": {
+        "method": {
+          "const": "profiles.shader",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "settings": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "spec": {
+              "$ref": "#/$defs/ProfileSpec"
+            }
+          },
+          "required": [
+            "spec"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
       "description": "Copies a local file or folder into the object store. -> `ImportResult`",
       "properties": {
         "method": {

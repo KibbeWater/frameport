@@ -11,7 +11,7 @@ use frameport_core::{
     API_VERSION, EVENT_VERSION, Error, ErrorCode, JobId, MANIFEST_VERSION, Result, Stage,
     api::{
         AttemptLog, Capabilities, Empty, ImportKind, ImportResult, JobFilter, OverallState, Request,
-        Settings, Status, WatchRequest, WatchSnapshot,
+        Settings, ShaderReport, Status, WatchRequest, WatchSnapshot,
     },
     job::{Job, JobState},
     profile::{DiffReport, ProfileRevision, ProfileSpec},
@@ -21,7 +21,7 @@ use frameport_profiles::{Facts, Limits, modrinth::Modrinth};
 use frameport_store::{LogRole, MAX_LOG_BYTES};
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::{path::PathBuf, sync::Arc};
+use std::{fs::File, io::Read, path::PathBuf, sync::Arc};
 
 const MAX_NAME_CHARS: usize = 64;
 const MAX_AUTOMATIC_RETRIES: u32 = 20;
@@ -59,6 +59,7 @@ impl Handler for Api {
                 reply(worker.diff(crate::SELF, &revision).await?)
             }
             Request::ProfilesSync { profile, worker } => reply(inner.sync_profile(profile, &worker).await?),
+            Request::ProfilesShader { spec, settings } => reply(inner.shader(*spec, settings).await?),
             Request::AssetsImport { path, kind } => reply(inner.import(path, kind).await?),
             Request::CatalogSearch { query, kind, minecraft } => {
                 reply(Modrinth::new(None)?.search(&query, kind, &minecraft).await?)
@@ -226,7 +227,12 @@ impl Inner {
             }
             let digests: Vec<_> = assets.into_iter().map(|(digest, _)| digest).collect();
             let _hold = store.objects.hold(&digests)?;
-            let facts = Facts::load(&spec, &ProfileObjects(store.objects.clone()), &Limits::default())?;
+            let mut facts = Facts::load(&spec, &ProfileObjects(store.objects.clone()), &Limits::default())?;
+            // The mod, the pack and the options that depend on both can only be
+            // changed one after the other. Shots are still refused until they fit.
+            if spec.mods.iter().any(|m| m.id == frameport_profiles::euphoria::MOD_ID) {
+                (facts.shader, facts.patch_problem) = (None, None);
+            }
             if let Some(error) = frameport_profiles::validate(&spec, &facts).errors.into_iter().next() {
                 return Err(error);
             }
@@ -263,6 +269,29 @@ impl Inner {
         }
         let store = ProfileObjects(self.store.objects.clone());
         blocking(move || frameport_profiles::import(&path, kind, None, &store, &Limits::default())).await
+    }
+
+    async fn shader(&self, spec: ProfileSpec, settings: Option<String>) -> Result<ShaderReport> {
+        const MAX_SETTINGS_BYTES: u64 = 1 << 20;
+        let store = ProfileObjects(self.store.objects.clone());
+        blocking(move || {
+            let text = settings
+                .map(|path| {
+                    let path = PathBuf::from(path);
+                    if !path.is_absolute() {
+                        return Err(Error::invalid("The path must be absolute."));
+                    }
+                    let mut data = Vec::new();
+                    File::open(&path)?.take(MAX_SETTINGS_BYTES + 1).read_to_end(&mut data)?;
+                    if data.len() as u64 > MAX_SETTINGS_BYTES {
+                        return Err(Error::invalid("This file is too large for shader settings."));
+                    }
+                    String::from_utf8(data).map_err(|_| Error::invalid("This is not a text file."))
+                })
+                .transpose()?;
+            frameport_profiles::shader::report(&spec, &store, text.as_deref())
+        })
+        .await
     }
 
     /// Stored logs, and what the worker has so far for a running attempt.

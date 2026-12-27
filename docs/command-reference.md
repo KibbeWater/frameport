@@ -136,6 +136,26 @@ frameport profiles sync [OPTIONS] --worker <WORKER> <PROFILE>
 
 Output: one value with `--json`. Schema: `profiles.sync`. Exit codes: 0, 1, 2, 3, 4, 5, 8, 12, 14, 15.
 
+## `frameport profiles shader`
+
+Show the presets and options of a profile's shader pack.
+
+Includes what Euphoria Patches adds, if the profile has that mod.
+
+```sh
+frameport profiles shader [OPTIONS] <PROFILE>
+```
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `PROFILE` | string | yes |  | Profile name or ID. |
+| `--settings` | path | no |  | Read values from an Iris settings file, the .txt next to a pack. |
+| `--save` | boolean | no |  | Save these values in the profile instead of its preset and options. |
+
+--save needs --settings.
+
+Output: one value with `--json`. Schema: `profiles.shader`. Exit codes: 0, 1, 2, 3, 8, 12, 14.
+
 ## `frameport profiles delete`
 
 Delete a profile that no job uses.

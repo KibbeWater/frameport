@@ -5,9 +5,9 @@ use crate::{
 };
 use frameport_core::{
     Digest, ErrorCode, Stage,
-    api::{StopMode, WatchSnapshot},
+    api::{ShaderSettings, StopMode, WatchSnapshot},
     event::BatchSummary,
-    profile::{AssetRef, ContentSource, PackContent},
+    profile::{AssetRef, ContentSource, PackContent, ShaderSelection},
 };
 use frameport_ipc::testing::job;
 
@@ -366,4 +366,74 @@ fn work_for_another_computer_is_shown_and_asked_about() {
     assert_eq!((model.hosted(), model.overall()), (1, OverallState::Active));
     let asked = QuitFlow::default().request(true, Work::of(&model));
     assert!(matches!(asked, Step::Ask(_)));
+}
+
+#[test]
+fn a_patcher_mod_makes_the_app_read_the_pack_again() {
+    let mut model = online(vec![]);
+    let source = ContentSource::Local { label: "x".into() };
+    let asset = |name: &str| AssetRef {
+        digest: Digest::of(name.as_bytes()),
+        size: 1,
+        filename: name.into(),
+        source: source.clone(),
+    };
+    let mut spec = Preset::Preview.spec("draft".into());
+    spec.shader = Some(ShaderSelection {
+        enabled: true,
+        content: PackContent::Zip { asset: asset("ComplementaryReimagined.zip") },
+        preset: Some("EXTREME".into()),
+        options: [("OLD".into(), "1".into())].into(),
+    });
+    let revision = |spec: &ProfileSpec| ProfileRevision {
+        profile_id: "prof_1".into(),
+        number: 1,
+        digest: spec.digest(),
+        created_at: Timestamp::from_unix_millis(0),
+        spec: spec.clone(),
+    };
+    let load = |spec: &ProfileSpec| {
+        reply(Op::Load(Topic::Profiles), Request::ProfilesList, Reply::Profiles(vec![revision(spec)]))
+    };
+    let answer = |op: Op, spec: &ProfileSpec, settings: Option<ShaderSettings>| {
+        let request = Request::ProfilesShader { spec: Box::new(spec.clone()), settings: None };
+        reply(op, request, Reply::Shader(Box::new(ShaderReport { settings, ..Default::default() })))
+    };
+    assert_eq!(methods(&model.apply(load(&spec))), ["profiles.shader"]);
+    let key = |spec: &ProfileSpec| Op::Shader(profile_edit::shader_key(spec).unwrap());
+    model.begin(key(&spec));
+    // It is asked once, also if it fails.
+    assert!(model.apply(load(&spec)).is_empty());
+    assert_eq!(methods(&model.apply(answer(key(&spec), &spec, None))), ["remember"]);
+    assert!(model.apply(load(&spec)).is_empty());
+
+    let plain = key(&spec);
+    spec.mods.push(ModEntry {
+        id: profile_edit::EUPHORIA_ID.into(),
+        version: "1".into(),
+        enabled: true,
+        asset: asset("patcher.jar"),
+    });
+    assert_ne!(key(&spec), plain);
+    assert_eq!(methods(&model.apply(load(&spec))), ["profiles.shader"]);
+
+    // The values of the file replace the preset and the old options.
+    let found =
+        ShaderSettings { values: [("AURORA".into(), "2".into())].into(), unknown: vec!["GONE".into()] };
+    let effects = model.apply(answer(Op::ShaderSettings("draft".into()), &spec, Some(found)));
+    assert_eq!(methods(&effects), ["remember", "edit draft"]);
+    let shader = model.profile("draft").unwrap().spec.shader.clone().unwrap();
+    assert_eq!((shader.preset, shader.options), (None, [("AURORA".into(), "2".into())].into()));
+    assert_eq!(model.unused_settings, Some(("draft".into(), vec!["GONE".into()])));
+
+    // An import of another pack knows nothing about the options of the mod.
+    let import = ImportResult::Pack {
+        content: PackContent::Zip { asset: asset("ComplementaryUnbound.zip") },
+        options: vec![],
+        presets: vec![],
+        warnings: vec![],
+    };
+    let request = Request::AssetsImport { path: "x.zip".into(), kind: ImportKind::Shader };
+    model.apply(reply(Op::Import(Some("draft".into())), request, Reply::Import(Box::new(import))));
+    assert_eq!(model.profile("draft").unwrap().spec.shader.as_ref().unwrap().options.len(), 1);
 }

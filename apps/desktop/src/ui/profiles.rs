@@ -8,8 +8,10 @@ use super::{
 };
 use crate::{
     app, format,
-    model::{AppModel, Op, Screen},
-    profile_edit::{Preset, move_pack, pack_key, unused_name},
+    model::{AppModel, Op, OpState, Screen},
+    profile_edit::{
+        EUPHORIA_ID, EUPHORIA_PROJECT, Preset, ShaderControls, is_offered, move_pack, shader_key, unused_name,
+    },
 };
 use frameport_core::{
     RENDERER_FLASHBACK, RENDERER_SIMULATED,
@@ -18,8 +20,8 @@ use frameport_core::{
     profile::{DiffReport, EncoderPolicy, ExportDefaults, ProfileRevision, ProfileSpec, VideoCodec},
 };
 use gpui_kit::{
-    AnyElement, App, Context, FontWeight, IntoElement, ParentElement, Render, SharedString, Styled,
-    Subscription, Window,
+    AnyElement, App, Context, FontWeight, IntoElement, ParentElement, PathPromptOptions, Render,
+    SharedString, Styled, Subscription, Window,
     assets::IconName,
     component::{
         Disableable, Selectable, Sizable, WindowExt,
@@ -55,12 +57,19 @@ pub struct Profiles {
     part: Part,
     /// Name of the worker to compare with. The first one if unset.
     worker: Option<String>,
+    /// Which options of a large shader pack are shown.
+    options: Option<String>,
     _store: Subscription,
 }
 
 impl Profiles {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        Self { part: Part::Mods, worker: None, _store: cx.observe(&app::store(cx), |_, _, cx| cx.notify()) }
+        Self {
+            part: Part::Mods,
+            worker: None,
+            options: None,
+            _store: cx.observe(&app::store(cx), |_, _, cx| cx.notify()),
+        }
     }
 }
 
@@ -232,7 +241,70 @@ fn remove_button(id: String, label: String, remove: impl Fn(&mut App) + 'static)
         .on_click(move |_, _, cx| remove(cx))
 }
 
-fn shader(spec: &ProfileSpec, model: &AppModel, cx: &App) -> Vec<AnyElement> {
+/// More options than this are shown one group at a time.
+const MANY_OPTIONS: usize = 60;
+/// The group of options that the profile sets.
+const CHANGED: &str = "Changed in this profile";
+
+/// The mod that patches Complementary, or a way to add it.
+fn euphoria(spec: &ProfileSpec, controls: Option<&ShaderControls>, cx: &App) -> Option<AnyElement> {
+    let selection = spec.shader.as_ref()?;
+    if let Some(m) = spec.mods.iter().find(|m| m.id == EUPHORIA_ID) {
+        let enable = editing(&spec.name, |s, on| {
+            s.mods.iter_mut().filter(|m| m.id == EUPHORIA_ID).for_each(|m| m.enabled = on);
+        });
+        let hint = match controls.and_then(|c| c.patched_by.as_ref()) {
+            Some(_) => {
+                "Patches this pack on the computer that renders. Its presets and options are listed here"
+            }
+            None => "Patches Complementary shader packs on the computer that renders",
+        };
+        let on = toggle("euphoria-on", "Use Euphoria Patches", m.enabled, enable);
+        return Some(row(format!("Euphoria Patches {}", m.version), hint, on, cx));
+    }
+    if !format::pack_name(&selection.content).contains("Complementary") {
+        return None;
+    }
+    let op = Op::AddMod { project: EUPHORIA_PROJECT.into(), profile: spec.name.clone() };
+    let minecraft = spec.runtime.minecraft.clone();
+    let add = op_button("add-euphoria", "Add from Modrinth", &op, cx).outline().on_click(move |_, _, cx| {
+        let (project_id, minecraft) = (EUPHORIA_PROJECT.into(), minecraft.clone());
+        app::call(cx, op.clone(), Request::CatalogResolve { project_id, version_id: None, minecraft });
+    });
+    let hint = "A mod with more effects, presets and options for Complementary";
+    Some(row("Euphoria Patches", hint, add, cx))
+}
+
+/// Reads the options from a file that the game wrote.
+fn settings_button(spec: &ProfileSpec, cx: &App) -> Button {
+    let op = Op::ShaderSettings(spec.name.clone());
+    let spec = spec.clone();
+    op_button("shader-settings", "Import Iris settings…", &op, cx).outline().on_click(move |_, _, cx| {
+        let choose = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Import".into()),
+        });
+        let (op, spec) = (op.clone(), Box::new(spec.clone()));
+        cx.spawn(async move |cx| {
+            let Ok(Ok(Some(paths))) = choose.await else { return };
+            let settings = paths.first().and_then(|p| p.to_str()).map(str::to_owned);
+            if settings.is_some() {
+                cx.update(|cx| app::call(cx, op, Request::ProfilesShader { spec, settings }));
+            }
+        })
+        .detach();
+    })
+}
+
+fn shader(
+    spec: &ProfileSpec,
+    shown: &Option<String>,
+    this: gpui_kit::Entity<Profiles>,
+    model: &AppModel,
+    cx: &App,
+) -> Vec<AnyElement> {
     let name = &spec.name;
     let import = |label: &'static str| {
         let button = import_button(ImportKind::Shader, Some(spec.name.clone()), cx).label(label);
@@ -251,7 +323,9 @@ fn shader(spec: &ProfileSpec, model: &AppModel, cx: &App) -> Vec<AnyElement> {
         return body;
     };
 
-    let controls = model.shader_controls.get(&pack_key(&selection.content));
+    let key = shader_key(spec).unwrap_or_default();
+    let controls = model.shader_controls.get(&key);
+    let reading = Op::Shader(key);
     let enable = editing(name, |s, on| s.shader.iter_mut().for_each(|x| x.enabled = on));
     let remove = editing(name, |s, ()| s.shader = None);
     let preset = editing(name, |s, v| {
@@ -266,33 +340,57 @@ fn shader(spec: &ProfileSpec, model: &AppModel, cx: &App) -> Vec<AnyElement> {
         presets.push((Some(p.clone()), p.into()));
     }
 
-    let mut pack = vec![rows(
-        vec![
-            row(
-                format::pack_name(&selection.content).to_owned(),
-                format::bytes(format::pack_size(&selection.content)),
-                h_flex()
-                    .gap_2()
-                    .child(toggle("shader-on", "Use this shader pack", selection.enabled, enable))
-                    .child(remove_button("remove-shader".into(), "Remove shader pack".into(), move |cx| {
-                        remove((), cx)
-                    })),
-                cx,
-            ),
-            row(
-                "Preset",
-                "",
-                choice("preset", "Shader preset", &selection.preset, presets, move |v, _, cx| preset(v, cx)),
-                cx,
-            ),
-        ],
-        cx,
-    )];
-    pack.push(import("Replace shader pack…"));
+    let mut lines = vec![
+        row(
+            format::pack_name(&selection.content).to_owned(),
+            format::bytes(format::pack_size(&selection.content)),
+            h_flex()
+                .gap_2()
+                .child(toggle("shader-on", "Use this shader pack", selection.enabled, enable))
+                .child(remove_button("remove-shader".into(), "Remove shader pack".into(), move |cx| {
+                    remove((), cx)
+                })),
+            cx,
+        ),
+        row(
+            "Preset",
+            "",
+            choice("preset", "Shader preset", &selection.preset, presets, move |v, _, cx| preset(v, cx)),
+            cx,
+        ),
+    ];
+    if let Some(line) = euphoria(spec, controls, cx) {
+        lines.insert(1, line);
+    }
+    let mut pack = vec![rows(lines, cx)];
+    pack.push(
+        h_flex()
+            .gap_2()
+            .child(import("Replace shader pack…"))
+            .child(settings_button(spec, cx))
+            .into_any_element(),
+    );
     pack.extend(failed);
+    let add = Op::AddMod { project: EUPHORIA_PROJECT.into(), profile: spec.name.clone() };
+    let settings = Op::ShaderSettings(spec.name.clone());
+    pack.extend([add, settings].iter().filter_map(|op| op_error(op, model, cx)));
+    if let Some((_, unused)) =
+        model.unused_settings.as_ref().filter(|(p, u)| *p == spec.name && !u.is_empty())
+    {
+        let detail = text(format!("This pack does not have them: {}.", unused.join(", ")));
+        pack.push(warning("Some settings of the file were left out", detail, None, cx));
+    }
+    if let Some(controls) = controls {
+        pack.extend(controls.warnings.iter().map(|w| warning("About this pack", text(w.clone()), None, cx)));
+    }
     let mut body = vec![section("Shader pack", None, pack, cx)];
 
     match controls {
+        None if model.is_busy(&reading) => body.push(dim("Reading the options of this pack…", cx)),
+        None if let Some(OpState::Failed(e)) = model.op(&reading) => {
+            let detail = text(e.message.clone());
+            body.push(warning("The options of this pack are not available", detail, None, cx));
+        }
         None => body.push(section(
             "Options",
             None,
@@ -310,6 +408,54 @@ fn shader(spec: &ProfileSpec, model: &AppModel, cx: &App) -> Vec<AnyElement> {
                     Some((_, options)) => options.push(option),
                     None => groups.push((screen, vec![option])),
                 }
+            }
+            let stale: Vec<_> =
+                selection.options.iter().filter(|(k, v)| !is_offered(controls, k, v)).collect();
+            if !stale.is_empty() {
+                let lines = stale.into_iter().map(|(option, value)| {
+                    let key = option.clone();
+                    let remove = editing(name, move |s, ()| {
+                        s.shader.iter_mut().for_each(|x| drop(x.options.remove(&key)));
+                    });
+                    let button = remove_button(
+                        format!("remove-option-{option}"),
+                        format!("Remove {option}"),
+                        move |cx| remove((), cx),
+                    );
+                    row(option.clone(), format!("Set to {value}"), button, cx)
+                });
+                let hint = "Shots cannot start until these are removed or the pack fits again.";
+                body.push(section("Not offered by this pack", Some(hint), vec![rows(lines.collect(), cx)], cx));
+            }
+            if controls.options.len() > MANY_OPTIONS {
+                let set = |o: &&ShaderOption| selection.options.contains_key(&o.name);
+                let changed: Vec<_> = controls.options.iter().filter(set).collect();
+                if !changed.is_empty() {
+                    groups.insert(0, (CHANGED, changed));
+                }
+                let known = shown.as_ref().and_then(|s| groups.iter().position(|(g, _)| g == s));
+                let group = groups.swap_remove(known.unwrap_or(0));
+                let mut names: Vec<_> = groups.iter().map(|(g, options)| (*g, options.len())).collect();
+                names.push((group.0, group.1.len()));
+                names.sort_by_key(|(g, _)| (*g != CHANGED, g.to_lowercase()));
+                let names = names
+                    .into_iter()
+                    .map(|(g, n)| (g.to_owned(), SharedString::from(format!("{g} ({n})"))));
+                let choose = choice(
+                    "option-group",
+                    "Options to show",
+                    &group.0.to_owned(),
+                    names.collect(),
+                    move |group, _, cx| {
+                        this.update(cx, |this, cx| {
+                            this.options = Some(group);
+                            cx.notify();
+                        });
+                    },
+                );
+                let about = format!("{} options in this pack", controls.options.len());
+                body.push(rows(vec![row("Options", about, choose, cx)], cx));
+                groups = vec![group];
             }
             for (screen, options) in groups {
                 let options =
@@ -931,7 +1077,7 @@ impl Render for Profiles {
         let spec = &profile.spec;
         let part = match self.part {
             Part::Mods => mods(spec, model, cx),
-            Part::Shader => shader(spec, model, cx),
+            Part::Shader => shader(spec, &self.options, this, model, cx),
             Part::Packs => packs(spec, model, cx),
             Part::Game => game(spec, cx),
             Part::Export => export(spec, model, cx),

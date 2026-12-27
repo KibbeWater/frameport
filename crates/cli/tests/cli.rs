@@ -3,11 +3,13 @@
 mod support;
 
 use frameport_core::{
-    Cursor, Error, ErrorCode, Stage,
+    Cursor, Digest, Error, ErrorCode, Stage,
     api::{Request, Settings, Submitted, WatchRequest},
     job::JobState,
+    profile::{AssetRef, ContentSource, PackContent, ShaderSelection},
 };
 use frameport_ipc::testing::job;
+use frameport_profiles::{Starter, starter};
 use serde_json::{Value, json};
 use support::*;
 
@@ -388,6 +390,47 @@ async fn a_sync_that_needs_approval_does_not_look_successful() {
     let (sync, diff) = (run("sync").await, run("diff").await);
     assert_eq!((sync.code, sync.json()), (4, report));
     assert_eq!(diff.code, 0);
+}
+
+#[tokio::test]
+async fn shader_settings_replace_the_preset_and_options() {
+    let service = Service::start().await;
+    let mut spec = starter(Starter::Preview);
+    let digest = Digest::of(b"x");
+    let source = ContentSource::Local { label: "x".into() };
+    let asset = AssetRef { digest, size: 1, filename: "Pack.zip".into(), source };
+    spec.shader = Some(ShaderSelection {
+        enabled: true,
+        content: PackContent::Zip { asset },
+        preset: Some("HIGH".into()),
+        options: [("OLD".into(), "1".into())].into(),
+    });
+    let revision = json!({
+        "profile_id": "prof_a", "number": 1, "digest": spec.digest(),
+        "created_at": "2026-01-01T00:00:00.000Z", "spec": spec
+    });
+    let report = json!({
+        "pack": "Pack.zip", "patched_by": null, "options": [], "presets": ["HIGH"], "warnings": [],
+        "settings": {"values": {"BLOOM": "2"}, "unknown": ["GONE"]}
+    });
+    service.fake.respond("profiles.get", Ok(&revision));
+    service.fake.respond("profiles.shader", Ok(&report));
+    service.fake.respond("profiles.save", Ok(&revision));
+    let out =
+        service.run(&["profiles", "shader", "preview", "--settings", "Pack.txt", "--save", "--json"]).await;
+    assert_eq!((out.code, out.json()), (0, report));
+
+    let requests = service.fake.requests();
+    let saved = requests.iter().find_map(|r| match r {
+        Request::ProfilesSave { spec } => spec.shader.clone(),
+        _ => None,
+    });
+    let saved = saved.unwrap();
+    assert_eq!((saved.preset, saved.options), (None, [("BLOOM".to_owned(), "2".to_owned())].into()));
+    let absolute = |r: &Request| matches!(r, Request::ProfilesShader { settings: Some(path), .. } if std::path::Path::new(path).is_absolute());
+    assert!(requests.iter().any(absolute));
+    // Nothing is saved without a file to take the values from.
+    assert_eq!(service.run(&["profiles", "shader", "preview", "--save"]).await.code, 2);
 }
 
 #[tokio::test]

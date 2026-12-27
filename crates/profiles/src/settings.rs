@@ -4,6 +4,7 @@
 //! keeps every unrelated line.
 
 use crate::{
+    euphoria,
     objects::pack_name,
     preflight,
     properties::Properties,
@@ -215,6 +216,7 @@ pub fn shader_settings_path(pack: &str) -> String {
 pub(crate) fn instance_files(
     spec: &ProfileSpec,
     base: &BaseConfig,
+    patched: Option<&euphoria::Names>,
     shader_values: &BTreeMap<String, String>,
 ) -> Result<(BTreeMap<String, String>, Vec<String>)> {
     let mut files = spec.config_files.clone();
@@ -239,13 +241,19 @@ pub(crate) fn instance_files(
 
     let iris = files.get(IRIS_FILE).or(base.iris.as_ref());
     if spec.shader.is_some() || iris.is_some() {
-        let pack = spec.shader.as_ref().filter(|s| s.enabled).map(|s| pack_name(&s.content));
+        let shader = spec.shader.as_ref().filter(|s| s.enabled);
+        let pack = shader.map(|s| patched.map_or(pack_name(&s.content), |n| &n.patched));
         let text = write_iris(iris.map_or("", String::as_str), pack);
         files.insert(IRIS_FILE.into(), text);
         if let Some(path) = pack.map(shader_settings_path).filter(|_| !shader_values.is_empty()) {
-            let text = write_shader_settings(files.get(&path).map_or("", String::as_str), shader_values);
+            let mut values = shader_values.clone();
+            values.extend(patched.into_iter().flat_map(|n| n.marks.clone()));
+            let text = write_shader_settings(files.get(&path).map_or("", String::as_str), &values);
             files.insert(path, text);
         }
+    }
+    if patched.is_some() {
+        files.entry(euphoria::SETTINGS_FILE.into()).or_insert_with(|| euphoria::QUIET_SETTINGS.into());
     }
     Ok((files, warnings))
 }

@@ -3,8 +3,9 @@
 use crate::{
     Limits, PROFILE_SCHEMA_VERSION,
     diff::{config_bytes, left_to_worker},
+    euphoria,
     mods::{self, ModMetadata},
-    objects::{ObjectStore, is_worker_provided, pack_name, source},
+    objects::{Locate, ObjectStore, is_worker_provided, pack_name, source},
     preflight, settings,
     shader::{self, ShaderPackInfo},
     version::{self, Predicate, Version},
@@ -31,6 +32,9 @@ const MAX_CONFIG_TOTAL: u64 = 4 << 20;
 pub struct Facts {
     pub mods: HashMap<Digest, ModMetadata>,
     pub shader: Option<ShaderPackInfo>,
+    /// Why a mod cannot patch the shader pack. Apart from the other problems,
+    /// because a pack and the mod can only be replaced one after the other.
+    pub patch_problem: Option<Error>,
 }
 
 impl Facts {
@@ -45,7 +49,16 @@ impl Facts {
         if let Some(shader) = spec.shader.as_ref().filter(|s| s.enabled)
             && !matches!(source(&shader.content), ContentSource::WorkerProvided { .. })
         {
-            facts.shader = Some(shader::read_pack(&shader.content, &|d| store.path(d))?);
+            let locate: Locate = &|d| store.path(d);
+            match euphoria::patcher(spec) {
+                None => facts.shader = Some(shader::read_pack(&shader.content, locate)?),
+                Some(m) if is_worker_provided(m) => {}
+                Some(m) => match euphoria::view(&shader.content, Some(&store.path(&m.asset.digest)?), locate)
+                {
+                    Ok(view) => facts.shader = Some(view.info),
+                    Err(e) => facts.patch_problem = Some(e),
+                },
+            }
         }
         Ok(facts)
     }
@@ -323,6 +336,7 @@ fn check_packs(spec: &ProfileSpec, facts: &Facts, report: &mut ValidationReport)
             },
         ));
     }
+    report.errors.extend(facts.patch_problem.clone());
     match &facts.shader {
         Some(info) => {
             report.errors.extend(info.resolve(shader.preset.as_deref(), &shader.options).1);

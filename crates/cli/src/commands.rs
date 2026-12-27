@@ -12,8 +12,8 @@ use frameport_core::{
     Error, ErrorCode, ExitCode, Result, Stage,
     api::{
         AttemptLog, CacheInfo, Capabilities, CatalogProject, Discovery, Empty, ImportKind, ImportResult,
-        JobFilter, PairingSession, Request, Settings, Status, SubmitBatch, SubmitShot, Submitted,
-        SupportBundle, WorkerEntry,
+        JobFilter, PairingSession, Request, Settings, ShaderReport, Status, SubmitBatch, SubmitShot,
+        Submitted, SupportBundle, WorkerEntry,
     },
     job::{Artifacts, Job, WorkerTarget},
     manifest::ValidationReport,
@@ -137,6 +137,20 @@ pub async fn profiles(session: &Session, command: args::Profiles) -> Result<Repl
             let request = Request::ProfilesSync { profile, worker };
             let diff: DiffReport = session.client().await?.call(request).await?;
             Ok(Reply::new(&diff, text::diff(&diff))?.exit(sync_exit(&diff)))
+        }
+        P::Shader { profile, settings, save: keep } => {
+            let client = session.client().await?;
+            let ProfileRevision { mut spec, .. } = get(&client, profile).await?;
+            let settings = settings.map(|path| absolute(&path)).transpose()?;
+            let request = Request::ProfilesShader { spec: Box::new(spec.clone()), settings };
+            let report: ShaderReport = client.call(request).await?;
+            if let (true, Some(found), Some(shader)) = (keep, &report.settings, &mut spec.shader) {
+                shader.preset = None;
+                shader.options = found.values.clone();
+                let request = Request::ProfilesSave { spec: Box::new(spec) };
+                let _: ProfileRevision = client.call(request).await?;
+            }
+            Reply::new(&report, text::shader(&report, keep))
         }
         P::Delete { profile } => {
             let client = session.client().await?;

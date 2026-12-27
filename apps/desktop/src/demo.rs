@@ -4,14 +4,15 @@
 use crate::{
     format::now_ms,
     local::LocalState,
-    profile_edit::{Preset, ShaderControls, pack_key, with_import, with_mods},
+    profile_edit::{EUPHORIA_ID, EUPHORIA_PROJECT, Preset, ShaderControls, pack_key, with_import, with_mods},
 };
 use async_trait::async_trait;
 use frameport_core::{
     Digest, Error, ErrorCode, JobId, PeerId, Result, Stage, Timestamp,
     api::{
         AttemptLog, CacheInfo, CatalogProject, Discovery, ImportKind, ImportResult, PairingSession, Request,
-        Settings, ShaderOption, Status, SupportBundle, WatchRequest, WatchSnapshot, WorkerEntry,
+        Settings, ShaderOption, ShaderReport, Status, SupportBundle, WatchRequest, WatchSnapshot,
+        WorkerEntry,
     },
     event::{BatchSummary, EventBody},
     job::{Artifacts, Job, JobState, Progress, RenderReport, WorkerTarget},
@@ -83,7 +84,7 @@ pub fn local_state() -> LocalState {
     let ImportResult::Pack { content, options, presets, .. } = shader_import() else {
         return LocalState::default();
     };
-    let controls = [(pack_key(&content), ShaderControls { options, presets })];
+    let controls = [(pack_key(&content), ShaderControls { options, presets, ..Default::default() })];
     LocalState { onboarded: false, shader_controls: controls.into() }
 }
 
@@ -617,6 +618,33 @@ fn import(path: &str, kind: ImportKind) -> ImportResult {
     }
 }
 
+/// The mod adds an option and a preset.
+fn shader_report(spec: &ProfileSpec) -> Result<ShaderReport> {
+    let ImportResult::Pack { mut options, mut presets, warnings, .. } = shader_import() else {
+        return Err(Error::internal("The demo has no shader pack."));
+    };
+    let patcher = spec.mods.iter().find(|m| m.enabled && m.id == EUPHORIA_ID);
+    if patcher.is_some() {
+        options.push(ShaderOption {
+            name: "AURORA_STYLE".into(),
+            label: Some("Aurora style".into()),
+            default: "0".into(),
+            values: ["0", "1", "2"].map(String::from).to_vec(),
+            screen: Some("Atmosphere".into()),
+        });
+        presets.push("EXTREME".into());
+    }
+    let patched_by = patcher.map(|m| format!("Euphoria Patches {}", m.version));
+    Ok(ShaderReport {
+        pack: "Example Shaders 4".into(),
+        patched_by,
+        options,
+        presets,
+        warnings,
+        settings: None,
+    })
+}
+
 fn catalog(query: &str) -> Vec<CatalogProject> {
     [
         (
@@ -668,7 +696,11 @@ impl Handler for DemoHandler {
             R::ProfilesDiff { .. } => value(diff(false)),
             R::ProfilesSync { .. } => value(diff(true)),
             R::AssetsImport { path, kind } => value(import(&path, kind)),
+            R::ProfilesShader { spec, .. } => value(shader_report(&spec)?),
             R::CatalogSearch { query, .. } => value(catalog(&query)),
+            R::CatalogResolve { project_id, .. } if project_id == EUPHORIA_PROJECT => {
+                value([module(EUPHORIA_ID, "1.0.0", MB)])
+            }
             R::CatalogResolve { project_id, .. } => value([module(&project_id, "1.0.0", MB)]),
             R::JobsCancel { job_id } => value(self.cancel(&job_id).await?),
             R::JobsRetry { job_id } => value(self.retry(&job_id).await?),

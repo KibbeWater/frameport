@@ -6,8 +6,8 @@ use frameport_profiles::{
 };
 use std::cell::Cell;
 
-struct Bench {
-    world: World,
+pub struct Bench {
+    pub world: World,
     home: TempDir,
     base: BaseConfig,
     /// What every Flashback render takes from the worker's installation.
@@ -15,7 +15,7 @@ struct Bench {
 }
 
 impl Bench {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let base = BaseConfig { data_version: Some(4800), ..Default::default() };
         let home = tempfile::tempdir().unwrap();
         let mods = home.path().join("source/mods");
@@ -32,7 +32,7 @@ impl Bench {
     fn instances(&self) -> PathBuf {
         self.home.path().join("instances")
     }
-    fn run(&self, revision: &ProfileRevision) -> Result<ActiveInstance> {
+    pub fn run(&self, revision: &ProfileRevision) -> Result<ActiveInstance> {
         self.run_with(revision, &[], &|_| Ok(()))
     }
     fn run_with(

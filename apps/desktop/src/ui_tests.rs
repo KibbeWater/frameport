@@ -5,7 +5,8 @@ use crate::{
     backend::{Backend, Command, Incoming},
     demo::{self, DemoHandler},
     local::LocalFile,
-    model::Screen,
+    model::{Op, Screen},
+    profile_edit::EUPHORIA_PROJECT,
     quit::QuitFlow,
     theme,
     ui::shell,
@@ -163,6 +164,30 @@ fn cancel_and_approval_reach_the_service(cx: &mut TestAppContext) {
     ui.window(|window, cx| window.click(gpui_kit::ElementId::from(format!("approve-{id}")), cx));
     ui.settle();
     assert!(ui.store(|s| s.model.approvals.is_empty()));
+}
+
+#[gpui_kit::test]
+fn the_shader_page_follows_the_euphoria_mod(cx: &mut TestAppContext) {
+    let mut ui = Ui::new(true, cx);
+    ui.shortcut("4");
+    ui.window(|window, cx| {
+        window.within("profile-parts").click(1usize, cx);
+    });
+    ui.settle();
+    assert!(ui.shows("Import Iris settings…") && !ui.shows("Use Euphoria Patches"));
+    let option = "Aurora style: Preset or default (0)";
+    assert!(!ui.shows(option));
+
+    let profile = ui.store(|s| s.model.profiles[0].spec.name.clone());
+    ui.cx.update(|cx| {
+        let op = Op::AddMod { project: EUPHORIA_PROJECT.into(), profile };
+        let (project_id, minecraft) = (EUPHORIA_PROJECT.into(), "26.3".into());
+        app::call(cx, op, Request::CatalogResolve { project_id, version_id: None, minecraft });
+    });
+    ui.settle();
+    assert!(ui.shows("Use Euphoria Patches") && ui.shows(option));
+    ui.click("euphoria-on");
+    assert!(!ui.shows(option));
 }
 
 #[gpui_kit::test]

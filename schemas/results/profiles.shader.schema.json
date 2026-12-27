@@ -1,0 +1,115 @@
+{
+  "$defs": {
+    "ShaderOption": {
+      "properties": {
+        "default": {
+          "type": "string"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "screen": {
+          "description": "Menu path inside the pack's settings screen.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "values": {
+          "description": "Allowed values. `[\"true\", \"false\"]` for toggles.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "default",
+        "values"
+      ],
+      "type": "object"
+    },
+    "ShaderSettings": {
+      "description": "Content of an Iris settings file, compared with a pack.",
+      "properties": {
+        "unknown": {
+          "description": "Entries the pack does not offer, or not with this value.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "values": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Fits `ShaderSelection::options`.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "values",
+        "unknown"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "options": {
+      "items": {
+        "$ref": "#/$defs/ShaderOption"
+      },
+      "type": "array"
+    },
+    "pack": {
+      "description": "Name of the pack in the game.",
+      "type": "string"
+    },
+    "patched_by": {
+      "description": "The mod that changes the pack when the game starts, with its version.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "presets": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "settings": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ShaderSettings"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Only if a settings file was given."
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "pack",
+    "options",
+    "presets",
+    "warnings"
+  ],
+  "title": "ShaderReport",
+  "type": "object"
+}

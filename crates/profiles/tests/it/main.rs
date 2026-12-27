@@ -2,6 +2,7 @@
 
 mod activate;
 mod diff;
+mod euphoria;
 mod import;
 mod modrinth;
 mod validate;

@@ -5,7 +5,7 @@ use frameport_core::{
     Error,
     api::{
         AttemptLog, CacheInfo, Capabilities, CatalogProject, Discovery, ImportResult, OverallState,
-        PairingSession, Status, Submitted, WorkerEntry,
+        PairingSession, ShaderReport, Status, Submitted, WorkerEntry,
     },
     event::{Event, EventBody},
     job::{Artifacts, Job, Progress, WorkerTarget},
@@ -220,6 +220,24 @@ pub fn imported(result: &ImportResult) -> String {
         what,
         list("Warnings", warnings.iter().cloned()),
         "Use --json to get the entry for a profile.".into(),
+    ])
+}
+
+pub fn shader(r: &ShaderReport, saved: bool) -> String {
+    let patched = r.patched_by.as_ref().map(|by| format!("Changed by {by} when the game starts."));
+    let settings = r.settings.as_ref().map(|s| {
+        let verb = if saved { "Saved" } else { "The profile can use" };
+        format!("{verb} {} values from the settings file.", s.values.len())
+    });
+    let unknown = r.settings.iter().flat_map(|s| s.unknown.iter().cloned());
+    lines([
+        format!("{} with {} options", r.pack, r.options.len()),
+        patched.unwrap_or_default(),
+        list("Presets", r.presets.iter().cloned()),
+        settings.unwrap_or_default(),
+        list("Not offered by this pack", unknown),
+        list("Warnings", r.warnings.iter().cloned()),
+        "Use --json for the options and their values.".into(),
     ])
 }
 

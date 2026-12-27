@@ -75,6 +75,11 @@ pub enum Request {
     /// Transfers and activates, requesting approvals as needed. -> `DiffReport`
     #[serde(rename = "profiles.sync")]
     ProfilesSync { profile: String, worker: String },
+    /// What the shader pack of a profile offers, with what its mods add. The
+    /// profile does not have to be saved. `settings` is the absolute path of an
+    /// Iris settings file to read values from. -> `ShaderReport`
+    #[serde(rename = "profiles.shader")]
+    ProfilesShader { spec: Box<ProfileSpec>, settings: Option<String> },
     /// Copies a local file or folder into the object store. -> `ImportResult`
     #[serde(rename = "assets.import")]
     AssetsImport { path: String, kind: ImportKind },
@@ -370,6 +375,28 @@ pub struct ShaderOption {
     pub screen: Option<String>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ShaderReport {
+    /// Name of the pack in the game.
+    pub pack: String,
+    /// The mod that changes the pack when the game starts, with its version.
+    pub patched_by: Option<String>,
+    pub options: Vec<ShaderOption>,
+    pub presets: Vec<String>,
+    pub warnings: Vec<String>,
+    /// Only if a settings file was given.
+    pub settings: Option<ShaderSettings>,
+}
+
+/// Content of an Iris settings file, compared with a pack.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ShaderSettings {
+    /// Fits `ShaderSelection::options`.
+    pub values: std::collections::BTreeMap<String, String>,
+    /// Entries the pack does not offer, or not with this value.
+    pub unknown: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CatalogProject {
     pub project_id: String,
@@ -467,6 +494,7 @@ pub fn result_schemas() -> Vec<(&'static str, schemars::Schema)> {
         "profiles.list" => Vec<ProfileRevision>, "profiles.get" => ProfileRevision,
         "profiles.save" => ProfileRevision, "profiles.delete" => Empty,
         "profiles.diff" => DiffReport, "profiles.sync" => DiffReport,
+        "profiles.shader" => ShaderReport,
         "assets.import" => ImportResult, "catalog.search" => Vec<CatalogProject>,
         "catalog.resolve" => Vec<ModEntry>, "catalog.resolve_pack" => ImportResult,
         "validate" => ValidationReport,

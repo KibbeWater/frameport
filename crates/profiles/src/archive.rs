@@ -89,7 +89,7 @@ pub(crate) fn corrupt(e: ZipError) -> Error {
     preflight(ErrorCode::InvalidInput, message)
 }
 
-fn damaged(_: io::Error) -> Error {
+pub(crate) fn damaged(_: io::Error) -> Error {
     preflight(ErrorCode::InvalidInput, "The archive is damaged. Download or export it again.")
 }
 

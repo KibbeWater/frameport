@@ -135,6 +135,19 @@ pub enum Profiles {
     Diff(ProfileOnWorker),
     /// Send a profile to a worker and activate it
     Sync(ProfileOnWorker),
+    /// Show the presets and options of a profile's shader pack
+    ///
+    /// Includes what Euphoria Patches adds, if the profile has that mod.
+    Shader {
+        /// Profile name or ID
+        profile: String,
+        /// Read values from an Iris settings file, the .txt next to a pack
+        #[arg(long, value_name = "FILE")]
+        settings: Option<PathBuf>,
+        /// Save these values in the profile instead of its preset and options
+        #[arg(long, requires = "settings")]
+        save: bool,
+    },
     /// Delete a profile that no job uses
     Delete {
         /// Profile name or ID
@@ -577,6 +590,8 @@ mod tests {
             "profiles save profile.json",
             "profiles diff cinematic --worker desktop --json",
             "profiles sync cinematic --worker desktop --json",
+            "profiles shader cinematic --json",
+            "profiles shader cinematic --settings pack.txt --save",
             "profiles delete cinematic",
             "assets import pack.zip --kind resource_pack",
             "catalog search sodium --minecraft 26.3",

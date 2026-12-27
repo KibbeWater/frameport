@@ -1,9 +1,12 @@
 use super::*;
 use crate::NotStarted;
 use frameport_core::{
-    api::{Capabilities, OverallState, Status, SupportBundle, WorkerEntry},
+    api::{
+        Capabilities, ImportKind, ImportResult, OverallState, ShaderReport, Status, SupportBundle,
+        WorkerEntry,
+    },
     manifest::ValidationReport,
-    profile::DiffReport,
+    profile::{DiffReport, ShaderSelection},
 };
 
 #[tokio::test]
@@ -42,6 +45,36 @@ async fn status_and_capabilities_describe_the_service() {
     let diff = Request::ProfilesSync { profile: PROFILE.into(), worker: "local".into() };
     let diff: DiffReport = desk.call(diff).await;
     assert!(diff.problems.is_empty() && diff.approvals.is_empty());
+}
+
+#[tokio::test]
+async fn shader_reports_need_a_pack_and_a_readable_file() {
+    let desk = Device::new().await;
+    let ProfileRevision { mut spec, .. } = desk.call(Request::ProfilesGet { profile: PROFILE.into() }).await;
+    let ask = |spec: &ProfileSpec, settings: Option<PathBuf>| {
+        let settings = settings.map(|p| p.to_str().unwrap().to_owned());
+        desk.try_call::<ShaderReport>(Request::ProfilesShader { spec: Box::new(spec.clone()), settings })
+    };
+    assert_eq!(ask(&spec, None).await.unwrap_err().code, ErrorCode::InvalidInput);
+
+    let pack = desk.files().join("pack");
+    std::fs::create_dir_all(pack.join("shaders")).unwrap();
+    std::fs::write(pack.join("shaders/shaders.properties"), "screen = BLOOM\n").unwrap();
+    std::fs::write(pack.join("shaders/final.fsh"), "#define BLOOM 1 // [0 1 2]\n").unwrap();
+    let path = pack.to_str().unwrap().to_owned();
+    let import: ImportResult = desk.call(Request::AssetsImport { path, kind: ImportKind::Shader }).await;
+    let ImportResult::Pack { content, options, .. } = import else { panic!("not a pack") };
+    spec.shader = Some(ShaderSelection { enabled: true, content, preset: None, options: Default::default() });
+    let settings = desk.files().join("pack.txt");
+    std::fs::write(&settings, "BLOOM=2\nOTHER=1\n").unwrap();
+    let report = ask(&spec, Some(settings)).await.unwrap();
+    assert_eq!((report.pack.as_str(), report.options, report.patched_by), ("pack", options, None));
+    let found = report.settings.unwrap();
+    assert_eq!(found.values, [("BLOOM".to_owned(), "2".to_owned())].into());
+    assert_eq!(found.unknown.len(), 1);
+    for bad in [PathBuf::from("pack.txt"), desk.files().join("nowhere.txt")] {
+        assert!(ask(&spec, Some(bad)).await.is_err());
+    }
 }
 
 #[tokio::test]

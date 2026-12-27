@@ -8,11 +8,16 @@ mod glsl;
 
 use crate::{
     archive::{MAX_TEXT_BYTES, corrupt},
-    objects::Locate,
+    euphoria,
+    objects::{Locate, ObjectStore, is_worker_provided, pack_name},
     preflight,
     properties::Properties,
 };
-use frameport_core::{Error, ErrorCode, Result, api::ShaderOption, profile::PackContent};
+use frameport_core::{
+    Error, ErrorCode, Result,
+    api::{ShaderOption, ShaderReport, ShaderSettings},
+    profile::{PackContent, ProfileSpec},
+};
 use glsl::{Declaration, Line};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -124,7 +129,9 @@ impl ShaderPackInfo {
         let mut unknown = Vec::new();
         for (name, value) in file.entries() {
             let known = self.options.iter().any(|o| o.name == name && o.values.iter().any(|v| v == value));
-            if known {
+            if euphoria::is_mark(name) {
+                // Written anew for the version of the mod that is used.
+            } else if known {
                 values.insert(name.to_owned(), value.to_owned());
             } else {
                 unknown.push(name.to_owned());
@@ -132,6 +139,39 @@ impl ShaderPackInfo {
         }
         (values, unknown)
     }
+}
+
+/// What the shader pack of a profile offers, and what of an existing Iris
+/// settings file it can use.
+pub fn report(spec: &ProfileSpec, store: &dyn ObjectStore, settings: Option<&str>) -> Result<ShaderReport> {
+    let Some(selection) = &spec.shader else {
+        return Err(preflight(ErrorCode::InvalidInput, "The profile has no shader pack."));
+    };
+    let locate: Locate = &|d| store.path(d);
+    // What a worker has installed is not known here.
+    let patcher = euphoria::patcher(spec);
+    let (own, elsewhere) =
+        (patcher.filter(|m| !is_worker_provided(m)), patcher.filter(|m| is_worker_provided(m)));
+    let jar = own.map(|m| store.path(&m.asset.digest)).transpose()?;
+    let euphoria::View { names, mut info } = euphoria::view(&selection.content, jar.as_deref(), locate)?;
+    if elsewhere.is_some() {
+        info.warnings.push(
+            "Euphoria Patches comes from the worker's own installation. Its options are not listed here."
+                .into(),
+        );
+    }
+    let settings = settings.map(|text| {
+        let (values, unknown) = info.read_settings(text);
+        ShaderSettings { values, unknown }
+    });
+    Ok(ShaderReport {
+        options: info.controls(),
+        presets: info.presets.iter().map(|p| p.name.clone()).collect(),
+        warnings: info.warnings,
+        settings,
+        pack: names.as_ref().map_or(pack_name(&selection.content), |n| &n.patched).to_owned(),
+        patched_by: names.map(|n| n.label),
+    })
 }
 
 /// The `shaders/` prefix inside a pack. Some packs wrap it in another folder.
@@ -183,6 +223,11 @@ pub(crate) fn read_pack(content: &PackContent, locate: Locate) -> Result<ShaderP
             })
         }
     }
+}
+
+/// Reads the options of a pack that is already in memory.
+pub(crate) fn read_files(files: &BTreeMap<String, Vec<u8>>) -> Result<ShaderPackInfo> {
+    parse(files.keys().cloned().collect(), &mut |name| Ok(String::from_utf8_lossy(&files[name]).into_owned()))
 }
 
 type ReadText<'a> = &'a mut dyn FnMut(&str) -> Result<String>;

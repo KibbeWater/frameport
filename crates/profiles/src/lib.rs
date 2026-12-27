@@ -5,6 +5,7 @@
 //!
 //! - [`import`] turns a JAR, ZIP or folder into core types and stored objects.
 //! - [`shader`] finds the options and presets a shader pack offers.
+//! - [`euphoria`] knows what a pack offers after that mod has patched it.
 //! - [`validate`] checks a profile before it is saved or sent.
 //! - [`diff()`] compares a revision with what a worker has.
 //! - [`activate()`] builds the isolated game directory for a revision.
@@ -13,6 +14,7 @@
 pub mod activate;
 pub mod archive;
 pub mod diff;
+pub mod euphoria;
 pub mod import;
 pub mod modrinth;
 pub mod mods;

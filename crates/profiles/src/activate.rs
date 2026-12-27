@@ -14,6 +14,7 @@ use crate::{
     Limits,
     archive::{self, Kind},
     diff::{installed_mod, own_mods},
+    euphoria::{self, Effect, Patch},
     mods,
     objects::{InstalledContent, ObjectStore, hash_file, is_worker_provided, locate, pack_name, source},
     settings::{BaseConfig, instance_files},
@@ -98,7 +99,25 @@ fn run(request: &Activation) -> Result<ActiveInstance> {
     check_structure(spec)?;
     (request.authorize)(spec)?;
 
-    let copies = plan(spec, store, installed)?;
+    let find = |digest: &Digest| {
+        locate(store, installed, digest).map_err(|e| Error {
+            message: "The shader pack is not complete on this worker. Sync the profile again.".into(),
+            ..e
+        })
+    };
+    let patch = match (euphoria::patcher(spec), &spec.shader) {
+        (Some(patcher), Some(selection)) => {
+            let jar = euphoria::locate_jar(patcher, installed, &find)?;
+            match euphoria::effect(Some(&jar), &selection.content, &find)? {
+                Effect::Patches(patch) => Some(patch),
+                Effect::None | Effect::Unrelated => None,
+            }
+        }
+        _ => None,
+    };
+    let patch = patch.as_deref();
+
+    let copies = plan(spec, patch, store, installed)?;
     let current = read_pointer(instances);
     if let Some(current) = current.as_ref().filter(|c| c.revision == revision.digest) {
         let dir = instances.join(&current.instance);
@@ -116,10 +135,13 @@ fn run(request: &Activation) -> Result<ActiveInstance> {
     for copy in &copies {
         stage(copy, staging.path())?;
     }
-    let mut warnings = check_content(spec, staging.path(), limits)?;
+    let mut warnings = check_content(spec, patch, staging.path(), limits)?;
     let shader_values = match spec.shader.as_ref().filter(|s| s.enabled) {
         Some(selection) => {
-            let info = shader::read_pack(&selection.content, &|d| locate(store, installed, d))?;
+            let info = match patch {
+                Some(patch) => patch.read(&selection.content, &find)?,
+                None => shader::read_pack(&selection.content, &find)?,
+            };
             let (values, problems) = info.resolve(selection.preset.as_deref(), &selection.options);
             if let Some(problem) = problems.into_iter().next() {
                 return Err(problem);
@@ -128,7 +150,7 @@ fn run(request: &Activation) -> Result<ActiveInstance> {
         }
         None => BTreeMap::new(),
     };
-    let (files, notes) = instance_files(spec, request.base, &shader_values)?;
+    let (files, notes) = instance_files(spec, request.base, patch.map(|p| &p.names), &shader_values)?;
     warnings.extend(notes);
     for (path, text) in &files {
         fs::write(reserve(staging.path(), path)?, text)?;
@@ -155,7 +177,12 @@ fn failed(code: ErrorCode, message: impl Into<String>) -> Error {
     Error::new(code, Stage::Prepare, message)
 }
 
-fn plan(spec: &ProfileSpec, store: &dyn ObjectStore, installed: &[InstalledContent]) -> Result<Vec<Copy>> {
+fn plan(
+    spec: &ProfileSpec,
+    patch: Option<&Patch>,
+    store: &dyn ObjectStore,
+    installed: &[InstalledContent],
+) -> Result<Vec<Copy>> {
     let find = |digest: &Digest, label: &str| {
         locate(store, installed, digest).map_err(|e| Error {
             message: format!("'{label}' is not on this worker. Sync the profile again."),
@@ -177,8 +204,7 @@ fn plan(spec: &ProfileSpec, store: &dyn ObjectStore, installed: &[InstalledConte
         let to = format!("mods/worker-{}.jar", own.id);
         out.push(Copy { to, from: own.path.clone(), digest: own.digest.clone() });
     }
-    for (folder, content) in enabled_packs(spec) {
-        let name = pack_name(content);
+    for (folder, name, content) in enabled_packs(spec, patch) {
         // Content nobody approved, so the store does not count: a device may
         // have sent it there under another permission.
         let find = |digest: &Digest, label: &str| {
@@ -210,9 +236,16 @@ fn plan(spec: &ProfileSpec, store: &dyn ObjectStore, installed: &[InstalledConte
     Ok(out)
 }
 
-fn enabled_packs(spec: &ProfileSpec) -> impl Iterator<Item = (&'static str, &PackContent)> {
-    let shader = spec.shader.iter().filter(|s| s.enabled).map(|s| ("shaderpacks", &s.content));
-    let resources = spec.resource_packs.iter().filter(|p| p.enabled).map(|p| ("resourcepacks", &p.content));
+/// Folder and name in the instance for each pack.
+fn enabled_packs<'a>(
+    spec: &'a ProfileSpec,
+    patch: Option<&'a Patch>,
+) -> impl Iterator<Item = (&'static str, &'a str, &'a PackContent)> {
+    let shader_name = move |c: &'a PackContent| patch.map_or(pack_name(c), |p| &p.names.original);
+    let shader = spec.shader.iter().filter(|s| s.enabled);
+    let shader = shader.map(move |s| ("shaderpacks", shader_name(&s.content), &s.content));
+    let resources = spec.resource_packs.iter().filter(|p| p.enabled);
+    let resources = resources.map(|p| ("resourcepacks", pack_name(&p.content), &p.content));
     shader.chain(resources)
 }
 
@@ -269,7 +302,12 @@ fn make_writable(path: &Path) -> Result<()> {
 
 /// Another device chose this content. Check what it is instead of trusting its
 /// label, which is what the owner of this worker saw when approving it.
-fn check_content(spec: &ProfileSpec, root: &Path, limits: &Limits) -> Result<Vec<String>> {
+fn check_content(
+    spec: &ProfileSpec,
+    patch: Option<&Patch>,
+    root: &Path,
+    limits: &Limits,
+) -> Result<Vec<String>> {
     let mut warnings = Vec::new();
     for m in spec.mods.iter().filter(|m| m.enabled) {
         let found = mods::read_mod(&target(root, &format!("mods/{}", m.asset.filename)), limits)?;
@@ -282,8 +320,8 @@ fn check_content(spec: &ProfileSpec, root: &Path, limits: &Limits) -> Result<Vec
         }
         warnings.extend(found.warnings);
     }
-    for (folder, content) in enabled_packs(spec) {
-        let path = target(root, &format!("{folder}/{}", pack_name(content)));
+    for (folder, name, content) in enabled_packs(spec, patch) {
+        let path = target(root, &format!("{folder}/{name}"));
         match content {
             PackContent::Zip { .. } => {
                 archive::open_zip(&path, Kind::Pack, limits)?;

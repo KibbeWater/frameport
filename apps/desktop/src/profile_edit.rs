@@ -4,8 +4,8 @@ use frameport_core::{
     RENDERER_FLASHBACK,
     api::{ImportKind, ImportResult, ShaderOption},
     profile::{
-        ExportDefaults, GameSettings, ModEntry, PackContent, PackEntry, ProfileSpec, RuntimeSpec,
-        ShaderSelection,
+        ContentSource, ExportDefaults, GameSettings, ModEntry, PackContent, PackEntry, ProfileSpec,
+        RuntimeSpec, ShaderSelection,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -105,7 +105,14 @@ pub fn with_import(mut spec: ProfileSpec, kind: ImportKind, import: &ImportResul
     match import {
         ImportResult::Mod { entry, .. } => return with_mods(spec, vec![entry.clone()]),
         ImportResult::Pack { content, options, presets, .. } if kind == ImportKind::Shader => {
-            spec.shader = Some(replace_shader(spec.shader.take(), content.clone(), options, presets));
+            let old = spec.shader.take();
+            spec.shader = Some(match old {
+                // The import says nothing about the options that the mod adds.
+                Some(old) if has_euphoria(&spec) => {
+                    ShaderSelection { enabled: true, content: content.clone(), ..old }
+                }
+                old => replace_shader(old, content.clone(), options, presets),
+            });
         }
         ImportResult::Pack { content, .. } => {
             spec.resource_packs.retain(|p| p.content != *content);
@@ -152,12 +159,46 @@ pub fn move_pack(packs: &mut [PackEntry], index: usize, up: bool) -> bool {
     }
 }
 
-/// Controls found in a shader pack when it was imported. The service reports
-/// them only then, so the app remembers them by the pack's digest.
+/// The mod that adds presets and options to Complementary.
+pub const EUPHORIA_ID: &str = "euphoria_patcher";
+pub const EUPHORIA_PROJECT: &str = "4H6sumDB";
+
+fn has_euphoria(spec: &ProfileSpec) -> bool {
+    spec.mods.iter().any(|m| m.id == EUPHORIA_ID)
+}
+
+/// Whether the profile sets an option to something its pack does not offer.
+pub fn is_offered(controls: &ShaderControls, name: &str, value: &str) -> bool {
+    controls.options.iter().any(|o| o.name == name && o.values.iter().any(|v| v == value))
+}
+
+/// Identifies the shader pack as the game sees it: the pack and the mod that
+/// patches it.
+pub fn shader_key(spec: &ProfileSpec) -> Option<String> {
+    let shader = spec.shader.as_ref()?;
+    let pack = pack_key(&shader.content);
+    let patcher = spec.mods.iter().find(|m| m.enabled && m.id == EUPHORIA_ID);
+    Some(
+        match patcher
+            .filter(|m| shader.enabled && !matches!(m.asset.source, ContentSource::WorkerProvided { .. }))
+        {
+            Some(patcher) => format!("{pack}+{}", patcher.asset.digest),
+            None => pack,
+        },
+    )
+}
+
+/// Controls found in a shader pack. Reading them takes a moment, so the app
+/// remembers them by `shader_key`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ShaderControls {
     pub options: Vec<ShaderOption>,
     pub presets: Vec<String>,
+    /// The mod that changed the pack.
+    #[serde(default)]
+    pub patched_by: Option<String>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 pub fn pack_key(content: &PackContent) -> String {
@@ -173,10 +214,7 @@ pub fn pack_key(content: &PackContent) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use frameport_core::{
-        Digest,
-        profile::{AssetRef, ContentSource},
-    };
+    use frameport_core::{Digest, profile::AssetRef};
 
     fn asset(name: &str) -> AssetRef {
         AssetRef {

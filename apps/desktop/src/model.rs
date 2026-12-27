@@ -6,7 +6,7 @@ use frameport_core::{
     ApprovalId, BatchId, Cursor, Error, JobId, PeerId, ProfileId, Result, Timestamp,
     api::{
         AttemptLog, CacheInfo, CatalogProject, Discovery, ImportKind, ImportResult, OverallState,
-        PairingSession, Request, Settings, Status, WorkerEntry,
+        PairingSession, Request, Settings, ShaderReport, Status, WorkerEntry,
     },
     event::{Event, EventBody},
     job::{Artifacts, Job, JobState, Progress, RenderReport},
@@ -66,6 +66,10 @@ pub enum Op {
     Sync,
     /// Imports a file and adds it to the named profile.
     Import(Option<String>),
+    /// Reads what a shader pack offers, by `profile_edit::shader_key`.
+    Shader(String),
+    /// Reads an Iris settings file into the named profile.
+    ShaderSettings(String),
     Search,
     /// Resolves a catalog project and adds it to the profile.
     AddMod {
@@ -137,6 +141,7 @@ pub enum Reply {
     Profile(Box<ProfileRevision>),
     Diff(DiffReport),
     Import(Box<ImportResult>),
+    Shader(Box<ShaderReport>),
     Catalog(Vec<CatalogProject>),
     Mods(Vec<ModEntry>),
     Job(Box<Job>),
@@ -174,6 +179,7 @@ impl Reply {
             R::ProfilesGet { .. } | R::ProfilesSave { .. } => Self::Profile(read(value)?),
             R::ProfilesDiff { .. } | R::ProfilesSync { .. } => Self::Diff(read(value)?),
             R::AssetsImport { .. } | R::CatalogResolvePack { .. } => Self::Import(read(value)?),
+            R::ProfilesShader { .. } => Self::Shader(read(value)?),
             R::CatalogSearch { .. } => Self::Catalog(read(value)?),
             R::CatalogResolve { .. } => Self::Mods(read(value)?),
             R::JobsGet { .. } | R::JobsCancel { .. } | R::JobsRetry { .. } => Self::Job(read(value)?),
@@ -324,6 +330,8 @@ pub struct AppModel {
     /// Imports of this session, oldest first.
     pub imported: Vec<(ImportKind, ImportResult)>,
     pub shader_controls: BTreeMap<String, ShaderControls>,
+    /// Entries of the last settings file that its profile could not use.
+    pub unused_settings: Option<(String, Vec<String>)>,
     pub updates: UpdateState,
     pub last_update_check: Option<Timestamp>,
     /// Failures since the history was last opened.
@@ -366,6 +374,7 @@ impl Default for AppModel {
             diffs: BTreeMap::new(),
             imported: Vec::new(),
             shader_controls: BTreeMap::new(),
+            unused_settings: None,
             updates: UpdateState::default(),
             last_update_check: None,
             unseen_failures: HashSet::new(),
@@ -474,6 +483,33 @@ impl AppModel {
     }
 
     pub fn apply(&mut self, msg: Msg) -> Vec<Effect> {
+        let mut effects = self.applied(msg);
+        effects.extend(self.missing_controls());
+        effects
+    }
+
+    /// Asks once for each shader pack that this app knows nothing about. A mod
+    /// that patches a pack makes it another one.
+    fn missing_controls(&self) -> Vec<Effect> {
+        let mut wanted = BTreeMap::new();
+        for spec in self.profiles.iter().map(|p| &p.spec) {
+            let Some(key) = profile_edit::shader_key(spec) else { continue };
+            if self.shader_controls.contains_key(&key) || self.op(&Op::Shader(key.clone())).is_some() {
+                continue;
+            }
+            // The service may not have the files of an edit yet.
+            if self.profile_edits.iter().all(|(name, _)| *name != spec.name) {
+                wanted.insert(key, spec);
+            }
+        }
+        let load = |(key, spec): (String, &ProfileSpec)| {
+            let request = Request::ProfilesShader { spec: Box::new(spec.clone()), settings: None };
+            Effect::Call(Op::Shader(key), request)
+        };
+        wanted.into_iter().map(load).collect()
+    }
+
+    fn applied(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
             Msg::Watch(update) => self.watched(update),
             Msg::WatchFailed(error) => {
@@ -553,6 +589,7 @@ impl AppModel {
         match update {
             Update::Snapshot(snapshot) => {
                 self.connection = Connection::Online;
+                self.ops.retain(|op, _| !matches!(op, Op::Shader(_)));
                 self.jobs = snapshot.jobs;
                 self.sort_jobs();
                 self.unseen_failures.retain(|id| self.jobs.iter().any(|j| j.id == *id));
@@ -821,11 +858,34 @@ impl AppModel {
                 if let ImportResult::Pack { content, options, presets, .. } = &*import
                     && kind == ImportKind::Shader
                 {
-                    let controls = ShaderControls { options: options.clone(), presets: presets.clone() };
+                    let (options, presets) = (options.clone(), presets.clone());
+                    let controls = ShaderControls { options, presets, ..Default::default() };
                     self.shader_controls.insert(profile_edit::pack_key(content), controls);
                     effects.push(Effect::Remember);
                 }
                 self.imported.push((kind, *import));
+                return effects;
+            }
+            (Reply::Shader(report), Request::ProfilesShader { spec, .. }) => {
+                let ShaderReport { patched_by, options, presets, warnings, settings, .. } = *report;
+                let mut effects = Vec::new();
+                if let Some(key) = profile_edit::shader_key(&spec) {
+                    let controls = ShaderControls { options, presets, patched_by, warnings };
+                    self.shader_controls.insert(key, controls);
+                    effects.push(Effect::Remember);
+                }
+                if let (Op::ShaderSettings(profile), Some(found)) = (&op, settings) {
+                    self.unused_settings = Some((profile.clone(), found.unknown));
+                    let content = spec.shader.map(|s| s.content);
+                    let edit = Edit::new(move |spec: &mut ProfileSpec| {
+                        let same = spec.shader.as_mut().filter(|s| Some(&s.content) == content.as_ref());
+                        if let Some(shader) = same {
+                            shader.preset = None;
+                            shader.options = found.values.clone();
+                        }
+                    });
+                    effects.extend(self.edit_profile(profile, edit));
+                }
                 return effects;
             }
             (Reply::Catalog(projects), Request::CatalogSearch { query, kind, minecraft }) => {

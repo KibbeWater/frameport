@@ -77,7 +77,7 @@ To stop a watch, send the method `watch.cancel` with the same `id`, or close the
 | Shots | `validate`, `submit`, `submit_batch`, `watch` |
 | Jobs | `jobs.get`, `jobs.list`, `jobs.cancel`, `jobs.retry`, `jobs.fetch`, `jobs.logs`, `batches.retry_failed` |
 | Queue | `queue.pause`, `queue.resume` |
-| Profiles | `profiles.list`, `profiles.get`, `profiles.save`, `profiles.delete`, `profiles.diff`, `profiles.sync`, `assets.import`, `catalog.search`, `catalog.resolve`, `catalog.resolve_pack` |
+| Profiles | `profiles.list`, `profiles.get`, `profiles.save`, `profiles.delete`, `profiles.diff`, `profiles.sync`, `profiles.shader`, `assets.import`, `catalog.search`, `catalog.resolve`, `catalog.resolve_pack` |
 | Devices | `devices.list`, `devices.discover`, `devices.pair_listen`, `devices.pair_connect`, `devices.pair_cancel`, `devices.revoke`, `devices.set_permissions` |
 | Approvals | `approvals.list`, `approvals.decide` |
 | Other | `settings.get`, `settings.set`, `cache.info`, `cache.evict`, `support.preview`, `service.stop` |

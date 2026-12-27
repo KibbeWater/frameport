@@ -91,6 +91,14 @@ const COMMANDS: &[Meta] = &[
     Meta { input: &["profile"], ..meta("profiles save", &["profiles.save"], &[E::InvalidInput]) },
     meta("profiles diff", &["profiles.diff"], ON_WORKER),
     meta("profiles sync", &["profiles.sync"], ON_WORKER),
+    Meta {
+        constraints: &["--save needs --settings."],
+        ..meta(
+            "profiles shader",
+            &["profiles.shader"],
+            &[E::InvalidInput, E::IncompatibleProfile, E::NotFound],
+        )
+    },
     meta("profiles delete", &["profiles.delete"], &[E::InvalidInput, E::NotFound]),
     meta("assets import", &["assets.import"], &[E::InvalidInput]),
     meta("catalog search", &["catalog.search"], &[E::InvalidInput]),
