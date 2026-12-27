@@ -4,8 +4,8 @@ use crate::{output::describe, service::ServiceState};
 use frameport_core::{
     Error,
     api::{
-        AttemptLog, CacheInfo, Capabilities, CatalogProject, Discovery, ImportResult, PairingSession, Status,
-        Submitted, WorkerEntry,
+        AttemptLog, CacheInfo, Capabilities, CatalogProject, Discovery, ImportResult, OverallState,
+        PairingSession, Status, Submitted, WorkerEntry,
     },
     event::{Event, EventBody},
     job::{Artifacts, Job, Progress, WorkerTarget},
@@ -77,8 +77,15 @@ fn yes(value: bool) -> String {
 pub fn status(s: &Status) -> String {
     let roles = [(s.roles.controller, "controller"), (s.roles.worker, "worker")];
     let roles: Vec<&str> = roles.iter().filter(|(on, _)| *on).map(|(_, name)| *name).collect();
+    let state = match s.state {
+        OverallState::Offline => "has no worker to render on",
+        OverallState::Ready => "is ready",
+        OverallState::Active => "is rendering",
+        OverallState::Paused => "is paused",
+        OverallState::Attention => "needs attention",
+    };
     lines([
-        format!("Frameport {} is {}", s.app_version, word(&s.state)),
+        format!("Frameport {} {state}", s.app_version),
         format!("Roles: {}", if roles.is_empty() { "none".into() } else { roles.join(", ") }),
         format!("Queued: {}{}", s.queued, if s.queue_paused { ", queue paused" } else { "" }),
         list("Active", s.active.iter().map(|id| id.to_string())),
@@ -421,6 +428,29 @@ pub fn event(e: &Event) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_state_reads_as_a_sentence() {
+        let status = |state: &str| {
+            let roles = serde_json::json!({"controller": true, "worker": true});
+            let json = serde_json::json!({
+                "app_version": "1.0.0", "api_version": 1, "state": state, "roles": roles, "queue_paused": false,
+                "queued": 0, "active": [], "pending_approvals": 0, "cursor": "evt_0", "problems": []
+            });
+            let text = super::status(&serde_json::from_value(json).unwrap());
+            text.lines().next().unwrap().to_owned()
+        };
+        assert_eq!(
+            ["offline", "ready", "active", "paused", "attention"].map(status),
+            [
+                "Frameport 1.0.0 has no worker to render on",
+                "Frameport 1.0.0 is ready",
+                "Frameport 1.0.0 is rendering",
+                "Frameport 1.0.0 is paused",
+                "Frameport 1.0.0 needs attention",
+            ]
+        );
+    }
 
     #[test]
     fn columns_line_up() {
