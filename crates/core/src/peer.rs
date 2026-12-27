@@ -168,9 +168,11 @@ pub enum ArtifactKind {
 pub struct Approval {
     pub id: ApprovalId,
     pub peer_id: Option<PeerId>,
+    pub permission: Permission,
     pub digest: Digest,
     pub label: String,
     pub version: String,
+    /// As stated by the other device.
     pub source: ContentSource,
     pub requested_at: Timestamp,
     /// `None` while pending.

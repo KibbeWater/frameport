@@ -7,8 +7,8 @@ use crate::{
 use frameport_core::{
     ApprovalId, Digest, Error, PeerId, Result, Timestamp,
     event::{Event, EventBody},
-    peer::{Approval, Caller, PeerRecord, Permissions},
-    profile::ContentSource,
+    peer::{Approval, Caller, PeerRecord, Permission, Permissions},
+    profile::ApprovalNeed,
 };
 use rusqlite::{Row, Transaction, params};
 
@@ -24,15 +24,6 @@ pub(crate) fn caller_key(caller: &Caller) -> &str {
 
 pub(crate) fn caller_from_key(key: String) -> Caller {
     if key == LOCAL { Caller::Local } else { Caller::Peer(PeerId(key)) }
-}
-
-/// Content that needs a decision by the local user.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ApprovalRequest {
-    pub digest: Digest,
-    pub label: String,
-    pub version: String,
-    pub source: ContentSource,
 }
 
 impl Db {
@@ -100,14 +91,13 @@ impl Db {
         })
     }
 
-    /// Marks the peer revoked, disconnects it, and removes its approvals and
-    /// authorized content. Pairing again starts from nothing.
+    /// Marks the peer revoked, disconnects it, and removes its approvals.
+    /// Pairing again starts from nothing.
     pub fn revoke_peer(&self, id: &PeerId) -> Result<Vec<Event>> {
         self.write(|tx| {
             peer(tx, id)?;
             let mut events = Vec::from_iter(set_connected(tx, id, false)?);
             tx.execute("UPDATE peers SET revoked = 1 WHERE id = ?1", [id.as_str()])?;
-            tx.execute("DELETE FROM authorized_digests WHERE caller = ?1", [id.as_str()])?;
             let pending = tx
                 .prepare("SELECT id FROM approvals WHERE caller = ?1 AND granted IS NULL ORDER BY seq")?
                 .query_map([id.as_str()], |r| r.get(0))?
@@ -137,38 +127,41 @@ impl Db {
         })
     }
 
-    /// Asks the local user to approve content for `caller`. While an earlier
-    /// request for the same content is pending or denied, that one is returned
-    /// without an event, so a peer cannot repeat a question already answered.
-    pub fn request_approval(
-        &self,
-        caller: &Caller,
-        new: &ApprovalRequest,
-    ) -> Result<(Approval, Option<Event>)> {
+    /// Asks the local user to approve content for `caller`. A request that was
+    /// made before is returned without an event. So is a denial of the same
+    /// content under any name, so a peer cannot repeat a question already
+    /// answered.
+    pub fn request_approval(&self, caller: &Caller, new: &ApprovalNeed) -> Result<(Approval, Option<Event>)> {
         self.write(|tx| {
             let caller = caller_key(caller);
-            let open = tx
+            let (permission, source) = (wire(&new.permission)?, to_json(&new.source)?);
+            let known = tx
                 .prepare_cached(
-                    "SELECT * FROM approvals WHERE caller = ?1 AND digest = ?2 AND granted IS NOT 1
-                     ORDER BY seq DESC LIMIT 1",
+                    "SELECT * FROM approvals WHERE caller = ?1 AND digest = ?2 AND permission = ?3
+                         AND (granted IS 0 OR (label = ?4 AND version = ?5 AND source = ?6))
+                     ORDER BY granted IS 1 DESC, seq DESC LIMIT 1",
                 )?
-                .query_and_then([caller, new.digest.as_str()], approval_from_row)?
+                .query_and_then(
+                    [caller, new.digest.as_str(), &permission, &new.label, &new.version, &source],
+                    approval_from_row,
+                )?
                 .next()
                 .transpose()?;
-            if let Some(approval) = open {
+            if let Some(approval) = known {
                 return Ok((approval, None));
             }
             let id = ApprovalId::generate();
             tx.execute(
-                "INSERT INTO approvals (id, caller, digest, label, version, source, requested_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO approvals (id, caller, permission, digest, label, version, source, requested_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     id.as_str(),
                     caller,
+                    permission,
                     new.digest.as_str(),
                     new.label,
                     new.version,
-                    to_json(&new.source)?,
+                    source,
                     Timestamp::now().0
                 ],
             )?;
@@ -189,8 +182,8 @@ impl Db {
         })
     }
 
-    /// Records the local user's decision and updates the caller's authorized
-    /// content. A decision can be reversed later.
+    /// Records the local user's decision. It applies at once and can be
+    /// reversed later.
     pub fn decide_approval(&self, id: &ApprovalId, granted: bool) -> Result<(Approval, Option<Event>)> {
         self.write(|tx| {
             let before = approval(tx, id)?;
@@ -198,35 +191,46 @@ impl Db {
                 return Ok((before, None));
             }
             tx.execute("UPDATE approvals SET granted = ?2 WHERE id = ?1", params![id.as_str(), granted])?;
-            let caller = before.peer_id.as_ref().map_or(LOCAL, PeerId::as_str);
-            set_authorized(tx, caller, &before.digest, granted)?;
             let event = append(tx, EventBody::ApprovalDecided { approval_id: id.clone(), granted })?;
             Ok((approval(tx, id)?, Some(event)))
         })
     }
 
-    /// Authorizes content directly, for example under a standing permission.
-    pub fn authorize(&self, caller: &Caller, digest: &Digest) -> Result<()> {
-        self.write(|tx| set_authorized(tx, caller_key(caller), digest, true))
-    }
-
-    pub fn deauthorize(&self, caller: &Caller, digest: &Digest) -> Result<()> {
-        self.write(|tx| set_authorized(tx, caller_key(caller), digest, false))
-    }
-
-    /// The digests that `caller` may not activate yet, in the given order.
-    pub fn unauthorized(&self, caller: &Caller, digests: &[Digest]) -> Result<Vec<Digest>> {
+    /// The part of `needs` that the local user approved for `caller`, compared
+    /// with everything the user was shown.
+    pub fn approved(&self, caller: &Caller, needs: &[ApprovalNeed]) -> Result<Vec<ApprovalNeed>> {
         self.read(|tx| {
             let mut query = tx.prepare_cached(
-                "SELECT EXISTS (SELECT 1 FROM authorized_digests WHERE caller = ?1 AND digest = ?2)",
+                "SELECT EXISTS (SELECT 1 FROM approvals WHERE caller = ?1 AND digest = ?2 AND permission = ?3
+                     AND label = ?4 AND version = ?5 AND source = ?6 AND granted = 1)",
             )?;
             let mut out = Vec::new();
-            for digest in digests {
-                if !query.query_row([caller_key(caller), digest.as_str()], |r| r.get::<_, bool>(0))? {
-                    out.push(digest.clone());
+            for need in needs {
+                let (permission, source) = (wire(&need.permission)?, to_json(&need.source)?);
+                let shown = [
+                    caller_key(caller),
+                    need.digest.as_str(),
+                    &permission,
+                    &need.label,
+                    &need.version,
+                    &source,
+                ];
+                if query.query_row(shown, |r| r.get::<_, bool>(0))? {
+                    out.push(need.clone());
                 }
             }
             Ok(out)
+        })
+    }
+
+    /// Whether the local user approved this file for `caller` for any purpose.
+    pub fn has_approved(&self, caller: &Caller, digest: &Digest) -> Result<bool> {
+        self.read(|tx| {
+            Ok(tx
+                .prepare_cached(
+                    "SELECT EXISTS (SELECT 1 FROM approvals WHERE caller = ?1 AND digest = ?2 AND granted = 1)",
+                )?
+                .query_row([caller_key(caller), digest.as_str()], |r| r.get(0))?)
         })
     }
 }
@@ -263,14 +267,9 @@ fn set_connected(tx: &Transaction<'_>, id: &PeerId, connected: bool) -> Outcome<
     append(tx, EventBody::WorkerConnection { peer_id: id.clone(), connected }).map(Some)
 }
 
-fn set_authorized(tx: &Transaction<'_>, caller: &str, digest: &Digest, yes: bool) -> Outcome<()> {
-    let sql = if yes {
-        "INSERT OR IGNORE INTO authorized_digests (caller, digest) VALUES (?1, ?2)"
-    } else {
-        "DELETE FROM authorized_digests WHERE caller = ?1 AND digest = ?2"
-    };
-    tx.execute(sql, [caller, digest.as_str()])?;
-    Ok(())
+/// An enum as its bare wire string, as `tag` reads it.
+fn wire(permission: &Permission) -> Outcome<String> {
+    Ok(serde_json::to_value(permission)?.as_str().unwrap_or_default().to_owned())
 }
 
 fn peer(tx: &Transaction<'_>, id: &PeerId) -> Outcome<PeerRecord> {
@@ -308,6 +307,7 @@ fn approval_from_row(r: &Row<'_>) -> Outcome<Approval> {
             Caller::Local => None,
             Caller::Peer(id) => Some(id),
         },
+        permission: tag(r, "permission")?,
         digest: tag(r, "digest")?,
         label: r.get("label")?,
         version: r.get("version")?,

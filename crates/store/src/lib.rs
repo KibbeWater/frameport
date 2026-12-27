@@ -22,7 +22,6 @@ pub use events::{EventFilter, EventPage, Snapshot};
 pub use jobs::{Attempt, Change, Delivery, DeliveryRecord, JobRecord, NewJob, Submission};
 pub use logs::{LogRole, MAX_LOG_BYTES};
 pub use objects::{Hold, Objects, Staged};
-pub use peers::ApprovalRequest;
 pub use worker::{WorkerJob, WorkerUpdate};
 
 use frameport_core::Result;

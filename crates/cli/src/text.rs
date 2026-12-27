@@ -172,9 +172,10 @@ pub fn diff(d: &DiffReport) -> String {
         errors("Problems", &d.problems),
         list(
             "Needs approval on the worker",
-            d.approvals
-                .iter()
-                .map(|a| format!("{} {}, {}, {}", a.label, a.version, source(&a.source), a.digest)),
+            d.approvals.iter().map(|a| {
+                let (what, name) = (word(&a.permission), format!("{} {}", a.label, a.version));
+                format!("{what}: {}, {}, {}", name.trim_end(), source(&a.source), a.digest)
+            }),
         ),
         list("Missing", d.missing.iter().map(|m| format!("{}, {}", m.label, bytes(m.size)))),
         list("Substitutions", d.substitutions.iter().cloned()),
@@ -358,11 +359,12 @@ pub fn pairing(p: &PairingSession) -> String {
 
 pub fn approvals(list: &[Approval]) -> String {
     table(
-        ["APPROVAL", "CONTENT", "VERSION", "SOURCE", "DIGEST", "DECISION"],
+        ["APPROVAL", "FOR", "CONTENT", "VERSION", "STATED SOURCE", "DIGEST", "DECISION"],
         list.iter().map(|a| {
             let decision = a.granted.map_or("waiting", |g| if g { "approved" } else { "denied" });
             [
                 a.id.to_string(),
+                word(&a.permission),
                 a.label.clone(),
                 a.version.clone(),
                 source(&a.source),

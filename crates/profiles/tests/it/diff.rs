@@ -60,7 +60,7 @@ fn from_empty_to_ready() {
     let e = check_authorized(&revision.spec, &state.permissions, &state.authorized).unwrap_err();
     assert_eq!((e.code, e.stage), (ErrorCode::AuthorizationRequired, Stage::Prepare));
 
-    state.authorized = report.approvals.into_iter().map(|a| a.digest).collect();
+    state.authorized = report.approvals;
     assert!(diff(&revision, &state).ready);
     check_authorized(&revision.spec, &state.permissions, &state.authorized).unwrap();
 
@@ -98,7 +98,7 @@ fn permissions_are_separate() {
         let mut asking = state(permission, Grant::Ask);
         let report = diff(&revision, &asking);
         assert_eq!((report.ready, report.approvals.len()), (false, approvals), "{permission:?}");
-        asking.authorized = report.approvals.into_iter().map(|a| a.digest).collect();
+        asking.authorized = report.approvals;
         assert!(diff(&revision, &asking).ready, "{permission:?}");
     }
 }

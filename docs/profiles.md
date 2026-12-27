@@ -104,7 +104,7 @@ With content that needs approval, `sync` ends with exit code 4:
 Not ready
 To transfer: 247 B. Needed on disk: 494 B. Free: 73.6 GiB.
 Needs approval on the worker:
-  examplemod 1.0.0, local file example-mod.jar, b3:ddb7bdc2b2296e4774944a85476da50d2c05d7309d923c7570804ce46623aac6
+  install_mods: examplemod 1.0.0, local file example-mod.jar, b3:ddb7bdc2b2296e4774944a85476da50d2c05d7309d923c7570804ce46623aac6
 ```
 
 [Approvals](pairing.md#approvals) says how to go on.

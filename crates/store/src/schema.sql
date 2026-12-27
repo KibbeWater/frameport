@@ -145,6 +145,7 @@ CREATE TABLE approvals (
     seq          INTEGER PRIMARY KEY AUTOINCREMENT,
     id           TEXT NOT NULL UNIQUE,
     caller       TEXT NOT NULL,
+    permission   TEXT NOT NULL,
     digest       TEXT NOT NULL,
     label        TEXT NOT NULL,
     version      TEXT NOT NULL,
@@ -153,12 +154,6 @@ CREATE TABLE approvals (
     granted      INTEGER
 );
 CREATE INDEX approvals_by_content ON approvals (caller, digest);
-
-CREATE TABLE authorized_digests (
-    caller TEXT NOT NULL,
-    digest TEXT NOT NULL,
-    PRIMARY KEY (caller, digest)
-) WITHOUT ROWID;
 
 -- Worker journal ------------------------------------------------------------
 

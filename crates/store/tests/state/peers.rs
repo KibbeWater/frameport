@@ -3,12 +3,12 @@ use frameport_core::{
     Digest, ErrorCode, PeerId,
     event::EventBody,
     peer::{Caller, Grant, Permission, Permissions},
-    profile::ContentSource,
+    profile::{ApprovalNeed, ContentSource},
 };
-use frameport_store::ApprovalRequest;
 
-fn request(content: &[u8]) -> ApprovalRequest {
-    ApprovalRequest {
+fn request(content: &[u8]) -> ApprovalNeed {
+    ApprovalNeed {
+        permission: Permission::InstallMods,
         digest: Digest::of(content),
         label: "Example mod".into(),
         version: "1.0".into(),
@@ -73,7 +73,6 @@ fn approvals_authorize_one_caller() {
     let (one, two) = (peer("peer_one"), peer("peer_two"));
     h.db.save_peer(&one).unwrap();
     let caller = Caller::Peer(one.id.clone());
-    let digest = Digest::of(b"jar");
     let (approval, event) = h.db.request_approval(&caller, &request(b"jar")).unwrap();
     assert!(event.is_some());
     assert_eq!((approval.peer_id.as_ref(), approval.granted), (Some(&one.id), None));
@@ -84,21 +83,50 @@ fn approvals_authorize_one_caller() {
     // A denial stands until the local user reverses it.
     h.db.decide_approval(&approval.id, false).unwrap();
     assert!(h.db.request_approval(&caller, &request(b"jar")).unwrap().1.is_none());
-    let wanted = [digest.clone(), Digest::of(b"other")];
-    assert_eq!(h.db.unauthorized(&caller, &wanted).unwrap(), wanted);
+    let wanted = [request(b"jar"), request(b"other")];
+    assert_eq!(h.db.approved(&caller, &wanted).unwrap(), []);
     let (granted, event) = h.db.decide_approval(&approval.id, true).unwrap();
     assert_eq!(granted.granted, Some(true));
     assert!(matches!(event.unwrap().body, EventBody::ApprovalDecided { granted: true, .. }));
     assert!(h.db.decide_approval(&approval.id, true).unwrap().1.is_none());
     assert!(h.db.approvals(true).unwrap().is_empty());
 
-    assert_eq!(h.db.unauthorized(&caller, &wanted).unwrap(), [Digest::of(b"other")]);
+    assert_eq!(h.db.approved(&caller, &wanted).unwrap(), wanted[..1]);
+    assert!(h.db.has_approved(&caller, &wanted[0].digest).unwrap());
     for other in [Caller::Peer(two.id), Caller::Local] {
-        assert_eq!(h.db.unauthorized(&other, &wanted).unwrap(), wanted);
+        assert_eq!(h.db.approved(&other, &wanted).unwrap(), []);
+        assert!(!h.db.has_approved(&other, &wanted[0].digest).unwrap());
     }
-    // Withdrawing it means the peer has to ask again.
-    h.db.deauthorize(&caller, &digest).unwrap();
-    assert!(h.db.request_approval(&caller, &request(b"jar")).unwrap().1.is_some());
+    // Withdrawing it applies at once.
+    h.db.decide_approval(&approval.id, false).unwrap();
+    assert_eq!(h.db.approved(&caller, &wanted).unwrap(), []);
+}
+
+#[test]
+fn an_approval_covers_what_was_shown() {
+    let h = Home::new();
+    let caller = Caller::Local;
+    let shown = request(b"jar");
+    let others = [
+        ApprovalNeed { permission: Permission::SyncResourcePacks, ..shown.clone() },
+        ApprovalNeed { label: "Other mod".into(), ..shown.clone() },
+        ApprovalNeed { version: "1.1".into(), ..shown.clone() },
+        ApprovalNeed { source: ContentSource::Local { label: "other.jar".into() }, ..shown.clone() },
+    ];
+    let (first, _) = h.db.request_approval(&caller, &shown).unwrap();
+    h.db.decide_approval(&first.id, true).unwrap();
+    assert_eq!(h.db.approved(&caller, &others).unwrap(), []);
+    let asked = others.each_ref().map(|o| h.db.request_approval(&caller, o).unwrap());
+    assert!(asked.iter().all(|(approval, event)| approval.granted.is_none() && event.is_some()));
+    // Asking for what is approved does not ask again.
+    assert_eq!(h.db.request_approval(&caller, &shown).unwrap().0.granted, Some(true));
+
+    // A new name does not get around a denial, but a denied pack may still be a good mod.
+    h.db.decide_approval(&asked[0].0.id, false).unwrap();
+    let renamed = ApprovalNeed { label: "New name".into(), ..others[0].clone() };
+    let (denied, event) = h.db.request_approval(&caller, &renamed).unwrap();
+    assert_eq!((denied.id, event), (asked[0].0.id.clone(), None));
+    assert_eq!(h.db.approved(&caller, std::slice::from_ref(&shown)).unwrap(), [shown]);
 }
 
 #[test]
@@ -108,7 +136,8 @@ fn revoking_removes_everything_the_peer_was_given() {
     h.db.save_peer(&p).unwrap();
     h.db.set_peer_connected(&p.id, true).unwrap();
     let caller = Caller::Peer(p.id.clone());
-    h.db.authorize(&caller, &Digest::of(b"jar")).unwrap();
+    let (approval, _) = h.db.request_approval(&caller, &request(b"jar")).unwrap();
+    h.db.decide_approval(&approval.id, true).unwrap();
     h.db.request_approval(&caller, &request(b"pending")).unwrap();
     let events = h.db.revoke_peer(&p.id).unwrap();
     assert!(matches!(
@@ -121,7 +150,7 @@ fn revoking_removes_everything_the_peer_was_given() {
     let stored = h.db.peer(&p.id).unwrap();
     assert!(stored.revoked && !stored.connected);
     assert!(h.db.approvals(false).unwrap().is_empty());
-    assert_eq!(h.db.unauthorized(&caller, &[Digest::of(b"jar")]).unwrap().len(), 1);
+    assert!(!h.db.has_approved(&caller, &Digest::of(b"jar")).unwrap());
     // A connection racing with the revocation does not count.
     assert!(h.db.set_peer_connected(&p.id, true).unwrap().is_none());
 }

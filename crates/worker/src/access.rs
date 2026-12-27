@@ -8,9 +8,9 @@ use frameport_core::{
     profile::{ApprovalNeed, ContentSource, ProfileSpec},
 };
 use frameport_profiles::check_authorized;
-use frameport_store::{ApprovalRequest, Db, WorkerJob};
+use frameport_store::{Db, WorkerJob};
 use serde_json::json;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use tokio::sync::broadcast;
 
 const ALL: [Permission; 5] = [
@@ -83,8 +83,7 @@ impl Access {
     /// Whether the caller sent this object itself, or got it approved.
     pub fn may_use(&self, caller: &Caller, digest: &Digest) -> Result<bool> {
         let Some(key) = object_key(caller, digest) else { return Ok(true) };
-        Ok(self.db.value(&key)?.unwrap_or(false)
-            || self.db.unauthorized(caller, std::slice::from_ref(digest))?.is_empty())
+        Ok(self.db.value(&key)?.unwrap_or(false) || self.db.has_approved(caller, digest)?)
     }
 
     pub fn grant_object(&self, caller: &Caller, digest: &Digest) -> Result<()> {
@@ -102,18 +101,13 @@ impl Access {
     }
 
     /// Content of `spec` that needs approval and has it.
-    pub fn authorized(&self, caller: &Caller, spec: &ProfileSpec) -> Result<BTreeSet<Digest>> {
-        let mut digests: BTreeSet<Digest> = match self.needs(&self.permissions(caller)?, spec) {
-            Ok(needs) => needs.into_iter().map(|n| n.digest).collect(),
+    pub fn authorized(&self, caller: &Caller, spec: &ProfileSpec) -> Result<Vec<ApprovalNeed>> {
+        match self.needs(&self.permissions(caller)?, spec) {
+            Ok(needs) => self.db.approved(caller, &needs),
             // The caller reports denied permissions by itself.
-            Err(e) if e.code == ErrorCode::PermissionDenied => BTreeSet::new(),
-            Err(e) => return Err(e),
-        };
-        let all: Vec<Digest> = digests.iter().cloned().collect();
-        for open in self.db.unauthorized(caller, &all)? {
-            digests.remove(&open);
+            Err(e) if e.code == ErrorCode::PermissionDenied => Ok(Vec::new()),
+            Err(e) => Err(e),
         }
-        Ok(digests)
     }
 
     /// Checks everything in a profile against the permissions and approvals of
@@ -137,6 +131,7 @@ impl Access {
                     .map_err(|_| Error::invalid("The offer cannot be serialized."))?;
                 let name = &offer.manifest.external_id;
                 let need = ApprovalNeed {
+                    permission: Permission::SubmitRenders,
                     digest: Digest::of(&bytes),
                     label: format!("Render '{name}'"),
                     version: String::new(),
@@ -149,7 +144,7 @@ impl Access {
 
     /// Everything that has to be approved at some point, approved or not.
     fn needs(&self, granted: &Permissions, spec: &ProfileSpec) -> Result<Vec<ApprovalNeed>> {
-        let Err(e) = check_authorized(spec, granted, &BTreeSet::new()) else { return Ok(Vec::new()) };
+        let Err(e) = check_authorized(spec, granted, &[]) else { return Ok(Vec::new()) };
         if e.code != ErrorCode::AuthorizationRequired {
             return Err(e);
         }
@@ -159,18 +154,18 @@ impl Access {
     }
 
     fn require(&self, caller: &Caller, needs: Vec<ApprovalNeed>) -> Result<()> {
-        let digests: Vec<Digest> = needs.iter().map(|n| n.digest.clone()).collect();
-        let open = self.db.unauthorized(caller, &digests)?;
+        let approved = self.db.approved(caller, &needs)?;
         let mut approvals = Vec::new();
-        for need in needs.into_iter().filter(|n| open.contains(&n.digest)) {
-            let ApprovalNeed { digest, label, version, source } = need;
-            let request = ApprovalRequest { digest, label, version, source };
-            let (approval, event) = self.db.request_approval(caller, &request)?;
+        for need in needs.iter().filter(|n| !approved.contains(n)) {
+            let (approval, event) = self.db.request_approval(caller, need)?;
             if event.is_some() {
                 // Nobody has to listen. The request is in the journal.
                 let _ = self.requests.send(approval.clone());
             }
-            approvals.push(approval);
+            // The decision may have come since the check above.
+            if approval.granted != Some(true) {
+                approvals.push(approval);
+            }
         }
         if approvals.is_empty() {
             return Ok(());

@@ -25,20 +25,20 @@ It appears in one of three places:
 Example from `validate`:
 
 ```json
-{"code":"AUTHORIZATION_REQUIRED","details":{"approvals":[{"digest":"b3:ddb7bdc2b2296e4774944a85476da50d2c05d7309d923c7570804ce46623aac6","label":"examplemod","source":{"kind":"local","label":"example-mod.jar"},"version":"1.0.0"}]},"message":"The worker's user has to approve: examplemod. Sync the profile to ask for it.","retryable":false,"stage":"preflight"}
+{"code":"AUTHORIZATION_REQUIRED","details":{"approvals":[{"digest":"b3:ddb7bdc2b2296e4774944a85476da50d2c05d7309d923c7570804ce46623aac6","label":"examplemod","permission":"install_mods","source":{"kind":"local","label":"example-mod.jar"},"version":"1.0.0"}]},"message":"The worker's user has to approve: examplemod. Sync the profile to ask for it.","retryable":false,"stage":"preflight"}
 ```
 
 Do this:
 
 1. Stop. Do not remove the mod from the profile, switch the worker or change a permission to avoid the question.
 2. If the user wants the content on the worker, run `frameport profiles sync PROFILE --worker NAME --json`. This sends the request to the worker. It does not install anything yet.
-3. Tell the user the worker's name, and the label, version and digest from `approvals`.
+3. Tell the user the worker's name, and the permission, label, version and digest from `approvals`.
 4. The user approves it on the worker, in the Frameport app or with `frameport approvals list` and `frameport approvals approve APPROVAL_ID`. It cannot be approved from another computer.
 5. When the user says that it is done, run `frameport jobs retry JOB_ID` for a job that failed, or validate and submit if nothing was submitted.
 
 If you run on the worker itself, you could approve the request with the same command. Only do that if the user tells you to approve this content.
 
-An approval counts for this exact content, by digest, and for this device. A new version of a mod needs a new one.
+An approval counts for this exact content, by digest, with this permission, name, version and source, and for this device. If one of them changes, a new approval is needed.
 
 ## Other answers
 

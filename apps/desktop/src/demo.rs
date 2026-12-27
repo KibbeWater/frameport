@@ -165,6 +165,7 @@ pub fn approvals() -> Vec<Approval> {
     vec![Approval {
         id: "appr_1".into(),
         peer_id: Some("peer_laptop".into()),
+        permission: Permission::InstallMods,
         digest: module.asset.digest,
         label: module.asset.filename,
         version: module.version,
@@ -578,6 +579,7 @@ fn diff(synced: bool) -> DiffReport {
         }],
         transfer_bytes: missing.size,
         approvals: vec![ApprovalNeed {
+            permission: Permission::InstallMods,
             digest: lithium.asset.digest,
             label: lithium.asset.filename,
             version: lithium.version,

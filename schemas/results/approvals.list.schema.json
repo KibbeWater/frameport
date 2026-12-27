@@ -28,11 +28,15 @@
             }
           ]
         },
+        "permission": {
+          "$ref": "#/$defs/Permission"
+        },
         "requested_at": {
           "$ref": "#/$defs/Timestamp"
         },
         "source": {
-          "$ref": "#/$defs/ContentSource"
+          "$ref": "#/$defs/ContentSource",
+          "description": "As stated by the other device."
         },
         "version": {
           "type": "string"
@@ -40,6 +44,7 @@
       },
       "required": [
         "id",
+        "permission",
         "digest",
         "label",
         "version",
@@ -119,6 +124,25 @@
     "PeerId": {
       "description": "Hex BLAKE3 hash of a peer's public key.",
       "type": "string"
+    },
+    "Permission": {
+      "description": "Things a paired controller may be allowed to do. Executing commands and\nbrowsing files are absent on purpose: the protocol cannot express them.",
+      "oneOf": [
+        {
+          "enum": [
+            "submit_renders",
+            "sync_resource_packs",
+            "sync_shaders",
+            "change_settings"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "install_mods",
+          "description": "Without `Allow`, each JAR needs local approval.",
+          "type": "string"
+        }
+      ]
     },
     "Timestamp": {
       "description": "Wall-clock timestamp in RFC 3339 form, UTC.",

@@ -1,12 +1,16 @@
 {
   "$defs": {
     "ApprovalNeed": {
+      "description": "What the worker's user is asked. An approval covers exactly this, so the\nsame file under another name or for another purpose needs its own.",
       "properties": {
         "digest": {
           "$ref": "#/$defs/Digest"
         },
         "label": {
           "type": "string"
+        },
+        "permission": {
+          "$ref": "#/$defs/Permission"
         },
         "source": {
           "$ref": "#/$defs/ContentSource"
@@ -16,6 +20,7 @@
         }
       },
       "required": [
+        "permission",
         "digest",
         "label",
         "version",
@@ -191,6 +196,25 @@
         "source"
       ],
       "type": "object"
+    },
+    "Permission": {
+      "description": "Things a paired controller may be allowed to do. Executing commands and\nbrowsing files are absent on purpose: the protocol cannot express them.",
+      "oneOf": [
+        {
+          "enum": [
+            "submit_renders",
+            "sync_resource_packs",
+            "sync_shaders",
+            "change_settings"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "install_mods",
+          "description": "Without `Allow`, each JAR needs local approval.",
+          "type": "string"
+        }
+      ]
     },
     "RestartNeed": {
       "enum": [

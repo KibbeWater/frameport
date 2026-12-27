@@ -1,6 +1,6 @@
 //! Profiles, frozen revisions and difference reports.
 
-use crate::{Digest, Error, ProfileId, Timestamp};
+use crate::{Digest, Error, ProfileId, Timestamp, peer::Permission};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -268,8 +268,11 @@ pub struct MissingAsset {
     pub source: ContentSource,
 }
 
+/// What the worker's user is asked. An approval covers exactly this, so the
+/// same file under another name or for another purpose needs its own.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ApprovalNeed {
+    pub permission: Permission,
     pub digest: Digest,
     pub label: String,
     pub version: String,

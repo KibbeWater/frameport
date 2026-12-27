@@ -263,8 +263,9 @@ fn approval(a: &Approval, model: &AppModel, cx: &App) -> AnyElement {
         .child(facts(
             vec![
                 ("Requested by", text(format!("{from}, {}", format::ago(&a.requested_at, format::now_ms())))),
+                ("Permission", text(format::permission(a.permission).0.to_owned())),
                 ("Version", text(a.version.clone())),
-                ("Source", text(format::source(&a.source))),
+                ("Stated source", text(format::source(&a.source))),
                 ("Digest", mono(a.digest.to_string(), cx)),
             ],
             cx,

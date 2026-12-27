@@ -26,8 +26,8 @@ pub struct InstalledRuntime {
 pub struct WorkerState {
     /// Objects already in the worker's store.
     pub present: BTreeSet<Digest>,
-    /// Content approved for this controller, as named by `ApprovalNeed`.
-    pub authorized: BTreeSet<Digest>,
+    /// What the worker's owner approved for this controller.
+    pub authorized: Vec<ApprovalNeed>,
     pub permissions: Permissions,
     /// Mods and packs from the worker's own installation.
     pub installed: Vec<InstalledContent>,
@@ -109,7 +109,7 @@ fn settings_digest(spec: &ProfileSpec) -> Option<Digest> {
 fn permissions(
     spec: &ProfileSpec,
     permissions: &Permissions,
-    authorized: &BTreeSet<Digest>,
+    authorized: &[ApprovalNeed],
 ) -> (Vec<ApprovalNeed>, Vec<Error>) {
     let mut approvals: Vec<ApprovalNeed> = Vec::new();
     let mut problems: Vec<Error> = Vec::new();
@@ -117,11 +117,11 @@ fn permissions(
         |permission: Permission, digest: Digest, label: &str, version: &str, source: &ContentSource| {
             match permissions.get(permission) {
                 Grant::Allow => {}
-                Grant::Ask if authorized.contains(&digest) => {}
                 Grant::Ask => {
-                    if !approvals.iter().any(|a| a.digest == digest) {
-                        let (label, version, source) = (label.to_owned(), version.to_owned(), source.clone());
-                        approvals.push(ApprovalNeed { digest, label, version, source });
+                    let (label, version, source) = (label.to_owned(), version.to_owned(), source.clone());
+                    let need = ApprovalNeed { permission, digest, label, version, source };
+                    if !authorized.contains(&need) && !approvals.contains(&need) {
+                        approvals.push(need);
                     }
                 }
                 Grant::Deny => {
@@ -160,7 +160,7 @@ fn permissions(
 pub fn check_authorized(
     spec: &ProfileSpec,
     granted: &Permissions,
-    authorized: &BTreeSet<Digest>,
+    authorized: &[ApprovalNeed],
 ) -> Result<()> {
     let (approvals, problems) = permissions(spec, granted, authorized);
     if let Some(problem) = problems.into_iter().next() {

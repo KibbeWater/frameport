@@ -83,11 +83,13 @@ frameport approvals deny APPROVAL_ID
 ```
 
 ```text
-APPROVAL           CONTENT     VERSION  SOURCE                      DIGEST                                                               DECISION
-appr_bww7ckq5e3bm  examplemod  1.0.0    local file example-mod.jar  b3:ddb7bdc2b2296e4774944a85476da50d2c05d7309d923c7570804ce46623aac6  waiting
+APPROVAL           FOR           CONTENT     VERSION  STATED SOURCE               DIGEST                                                               DECISION
+appr_bww7ckq5e3bm  install_mods  examplemod  1.0.0    local file example-mod.jar  b3:ddb7bdc2b2296e4774944a85476da50d2c05d7309d923c7570804ce46623aac6  waiting
 ```
 
-The digest identifies the exact file. An approval covers this content from this device. Another version of the mod needs a new one.
+The digest identifies the exact file. Name, version and source are what the other device says about it. Before Frameport uses a mod, it compares the name and version with the JAR. It cannot check the source.
+
+An approval covers exactly what you see, from this device. The same file for another purpose, or under another name, needs a new one. So does another version. A denial covers the file for this purpose under every name.
 
 A job that needs an approval fails with `AUTHORIZATION_REQUIRED`. It does not wait. After you approve, run `frameport jobs retry JOB_ID` on the computer that submitted it. To avoid this, run `frameport profiles sync` before the first job.
 

@@ -376,7 +376,7 @@ async fn read_then_write_commands_send_the_whole_document() {
 async fn a_sync_that_needs_approval_does_not_look_successful() {
     let service = Service::start().await;
     let digest = format!("b3:{}", "0".repeat(64));
-    let need = json!({"digest": digest, "label": "Example", "version": "1", "source": {"kind": "local", "label": "x"}});
+    let need = json!({"permission": "install_mods", "digest": digest, "label": "Example", "version": "1", "source": {"kind": "local", "label": "x"}});
     let report = json!({
         "ready": false, "missing": [], "transfer_bytes": 0, "approvals": [need], "problems": [],
         "substitutions": [], "free_bytes": 1, "required_bytes": 0, "restart": "none"

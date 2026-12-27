@@ -1,6 +1,7 @@
 //! Drives the whole runtime with the simulated renderer. All content is synthetic.
 
 mod access;
+mod approvals;
 mod jobs;
 mod lifecycle;
 mod recovery;
