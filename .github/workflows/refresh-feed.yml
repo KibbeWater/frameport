@@ -1,0 +1,68 @@
+name: Refresh update feed
+
+# The metadata that tells apps what is current expires after two weeks, so that
+# nobody can serve an old copy for long. This signs it again.
+on:
+  schedule:
+    - cron: "23 4 * * 1,4"
+  workflow_dispatch:
+    inputs:
+      renew_releases:
+        description: Also renew the list of releases, which lasts three months
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-update-feed
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    # The variable is set once the update keys exist. See docs/releasing.md.
+    if: github.repository == 'KibbeWater/frameport' && vars.FRAMEPORT_UPDATE_FEED == 'enabled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: ${{ inputs.renew_releases && 'publishing' || 'update-feed' }}
+    permissions:
+      contents: write # pushes the update-feed branch
+    outputs:
+      advanced: ${{ steps.feed.outputs.advanced }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - run: cargo build --locked --manifest-path packaging/tool/Cargo.toml
+      - run: gh auth setup-git
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - id: feed
+        run: packaging/feed.sh refresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TUF_ONLINE_KEY: ${{ secrets.TUF_ONLINE_KEY }}
+          TUF_TARGETS_KEY: ${{ inputs.renew_releases && secrets.TUF_TARGETS_KEY || '' }}
+
+  deploy:
+    needs: refresh
+    if: needs.refresh.outputs.advanced == 'true'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy-feed.yml
+
+  # Fails a month early, which sends a mail while there is time.
+  expiry:
+    needs: refresh
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - run: packaging/feed.sh expiry

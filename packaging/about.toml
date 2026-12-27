@@ -1,0 +1,21 @@
+# Third-party notices for the installers. Keep `accepted` in line with
+# deny.toml, which is stricter about MPL-2.0.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "BSD-2-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "BSL-1.0",
+    "0BSD",
+    "MIT-0",
+    "CC0-1.0",
+    "MPL-2.0",
+]
+targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+private = { ignore = true }

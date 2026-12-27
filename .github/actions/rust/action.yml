@@ -1,0 +1,24 @@
+name: Rust
+description: Installs the pinned toolchain and restores the build cache
+inputs:
+  cache:
+    description: Name of the cache. Empty for release builds, which use none
+    default: ""
+  workspaces:
+    description: Workspace and target directory
+    default: ". -> target"
+runs:
+  using: composite
+  steps:
+    # The version and components are in rust-toolchain.toml.
+    - run: rustup toolchain install --no-self-update
+      shell: bash
+    - if: inputs.cache != ''
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: ${{ inputs.cache }}
+        workspaces: ${{ inputs.workspaces }}
+        # A failed test does not make the built dependencies worse.
+        cache-on-failure: true
+        # Pull requests read the caches of main. Their own would push those out.
+        save-if: ${{ github.ref == 'refs/heads/main' }}

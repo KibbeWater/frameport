@@ -1,0 +1,57 @@
+name: Deploy update feed
+
+# Serves the `update-feed` branch to installed copies of Frameport.
+on:
+  workflow_call:
+    inputs:
+      expect:
+        description: Tag that has to be offered afterwards
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-update-feed
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: github-pages
+    permissions:
+      contents: read
+      pages: write
+      id-token: write # proves to Pages which workflow deploys
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: update-feed
+          path: feed
+          persist-credentials: false
+      - run: mkdir site && cp -R feed/metadata site/
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - uses: ./.github/actions/rust
+      - name: Ask for updates like an installed app
+        env:
+          EXPECT: ${{ inputs.expect }}
+        run: |
+          . packaging/release.env
+          check=(cargo run --quiet --locked --manifest-path packaging/tool/Cargo.toml -- feed check
+            --url "$FRAMEPORT_UPDATE_URL" --root "$FRAMEPORT_UPDATE_ROOT")
+          if [ -n "$EXPECT" ]; then check+=(--version "${EXPECT#v}"); fi
+          # Copies of the previous files may be served for ten minutes.
+          for _ in $(seq 15); do
+            if "${check[@]}"; then exit 0; fi
+            sleep 60
+          done
+          echo "::error::The update server does not offer what was published."
+          exit 1
