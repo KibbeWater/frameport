@@ -358,11 +358,10 @@ pub(crate) fn ignored_extensions(info: &WorkerInfo, manifest: &ShotManifest) -> 
         .collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn the_bridge_is_found_through_a_link_to_the_program() {
         let dir = tempfile::tempdir().unwrap();
