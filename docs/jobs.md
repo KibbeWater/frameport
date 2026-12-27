@@ -17,7 +17,7 @@
 | `failed` | Final, until you retry it |
 | `cancelled` | Final, until you retry it |
 
-A job is `completed` only after the video, report and log are complete, checked and in the output directory. The video appears last.
+A job is `completed` only after the video, report, log and extra files are complete, checked and in the output directory. The video appears last.
 
 ## Files
 
@@ -26,6 +26,8 @@ For `shot-001-v1.mp4` you get:
 - `shot-001-v1.mp4`, the video
 - `shot-001-v1.json`, the report: the manifest, measured media values, replaced settings and timing. `frameport schema report` prints its schema
 - `shot-001-v1.log`, the log of the attempt
+
+If the shot asked for a [camera track](manifest.md#camera-track), or the mod of its [scene](scenes.md#files) wrote files, they are in `shot-001-v1.files/`. The report lists them with size and digest.
 
 Existing files are never replaced. `DESTINATION_EXISTS` tells you what is in the way.
 

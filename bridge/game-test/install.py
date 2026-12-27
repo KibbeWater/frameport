@@ -23,7 +23,11 @@ SYSTEM = {"win32": "windows", "darwin": "osx"}.get(sys.platform, "linux")
 
 
 def settings(path: Path) -> dict[str, str]:
-    lines = (line.split("=", 1) for line in path.read_text().splitlines() if "=" in line and line[:1] != "#")
+    lines = (
+        line.split("=", 1)
+        for line in path.read_text().splitlines()
+        if "=" in line and line[:1] != "#"
+    )
     return {name.strip(): value.strip() for name, value in lines}
 
 
@@ -64,7 +68,9 @@ def maven(name: str) -> str:
 
 
 def modrinth(version: str, folder: Path) -> None:
-    info = json.loads(download(f"https://api.modrinth.com/v2/version/{version}", folder / f"{version}.json"))
+    info = json.loads(
+        download(f"https://api.modrinth.com/v2/version/{version}", folder / f"{version}.json")
+    )
     file = next(file for file in info["files"] if file["primary"])
     download(file["url"], folder / file["filename"], "sha512", file["hashes"]["sha512"])
 
@@ -73,7 +79,11 @@ def main() -> None:
     root = Path(sys.argv[1])
     gradle = settings(ROOT / "bridge/gradle.properties")
     release = settings(ROOT / "packaging/release.env")
-    minecraft, loader, api = gradle["minecraft_version"], gradle["loader_version"], gradle["fabric_api_version"]
+    minecraft, loader, api = (
+        gradle["minecraft_version"],
+        gradle["loader_version"],
+        gradle["fabric_api_version"],
+    )
 
     listed = json.loads(download(VERSIONS, root / "version_manifest.json"))["versions"]
     entry = next(version for version in listed if version["id"] == minecraft)
@@ -90,16 +100,22 @@ def main() -> None:
     fabric = json.loads(download(profile, root / "versions" / name / f"{name}.json"))
     for library in fabric["libraries"]:
         path = maven(library["name"])
-        jobs.append((library["url"] + path, root / "libraries" / path, "sha1", library.get("sha1", "")))
+        jobs.append(
+            (library["url"] + path, root / "libraries" / path, "sha1", library.get("sha1", ""))
+        )
 
     index = game["assetIndex"]
     index_file = root / "assets/indexes" / f"{index['id']}.json"
-    for item in json.loads(download(index["url"], index_file, "sha1", index["sha1"]))["objects"].values():
+    for item in json.loads(download(index["url"], index_file, "sha1", index["sha1"]))[
+        "objects"
+    ].values():
         path = f"{item['hash'][:2]}/{item['hash']}"
         jobs.append((f"{OBJECTS}/{path}", root / "assets/objects" / path, "sha1", item["hash"]))
 
     mods = root / "mods"
-    jobs.append((release["FLASHBACK_URL"], mods / "flashback.jar", "sha512", release["FLASHBACK_SHA512"]))
+    jobs.append(
+        (release["FLASHBACK_URL"], mods / "flashback.jar", "sha512", release["FLASHBACK_SHA512"])
+    )
     path = maven(f"net.fabricmc.fabric-api:fabric-api:{api}")
     url = f"https://maven.fabricmc.net/{urllib.parse.quote(path)}"
     jobs.append((url, mods / f"fabric-api-{api}.jar", "", ""))

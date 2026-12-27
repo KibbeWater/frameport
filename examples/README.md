@@ -16,6 +16,7 @@ frameport profiles save profile.json
 | `profile.json` | A profile for the simulated renderer |
 | `render.sh` | Check a shot, render it and use the files |
 | `agent.sh` | Submit a batch, leave, and come back for each finished shot |
+| `scene.py` | Writes a small [scene](../docs/scenes.md) for real footage |
 | `make_fixtures.py` | Writes the synthetic files in `assets/` |
 
 ## One shot
@@ -50,3 +51,5 @@ Give the worker's name as the last argument, for example `./render.sh shot.json 
 ## Real footage
 
 Real shots use the renderer `minecraft.flashback`, a profile from `frameport profiles create --preset cinematic`, and a replay and editor state saved by Flashback. The files in `assets/` are not real recordings.
+
+`scene.py` adds a walking figure to such a shot. The profile needs the mod `frameport-example-scene-VERSION.jar` from the release.

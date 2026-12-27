@@ -43,8 +43,13 @@ A manifest is a JSON file with one shot or one batch. `frameport schema shot` an
 | `settings.bitrate` | Optional, in bits per second. The profile decides if it is absent |
 | `settings.audio` | Whether the video has sound |
 | `settings.encoder` | Optional exact encoder name. Without it the profile's encoder policy decides |
+| `settings.codec` | Optional: `h264`, `h265`, `av1` or `prores`. The profile decides if it is absent. `prores` needs a `.mov` |
+| `settings.supersampling`, `warmup_frames` | Optional. They replace the profile's values for this shot |
+| `settings.pass` | Optional. `depth` renders the distance as gray instead of the picture |
+| `settings.transparent` | Optional. `true` keeps the alpha channel. Needs `prores` and an editor state without sky |
+| `settings.camera_track` | Optional. `true` also delivers `NAME.files/camera.json` with position, rotation and field of view of every frame |
 | `settings.initial_camera` | Optional `x`, `y`, `z`, `yaw`, `pitch` for the time before the first camera keyframe |
-| `output.filename` | A plain name that ends in `.mp4`. No directories |
+| `output.filename`, `format` | A plain name that ends in `.mp4` or `.mov`, and the same as `format`. No directories |
 
 An unknown field inside `settings`, `inputs` or `output` is an error. An unknown field at the top level gives a warning.
 
@@ -103,7 +108,37 @@ A batch is accepted as a whole or not at all. Its shots then succeed or fail one
 }
 ```
 
-Only use an extension that the worker lists under `renderers[].extensions` in `capabilities`. If the worker does not have it, a required one fails with `UNSUPPORTED_EXTENSION`. An optional one is left out, with a warning. The Flashback renderer has no extensions at the moment.
+Only use an extension that the worker lists under `renderers[].extensions` in `capabilities`. If the worker does not have it, a required one fails with `UNSUPPORTED_EXTENSION`. An optional one is left out, with a warning.
+
+### Scenes
+
+`dev.frameport.scene` lets a mod in the profile add people, props and blocks to a Flashback shot:
+
+```json
+{
+  "extensions": {
+    "dev.frameport.scene": {
+      "version": 1,
+      "required": true,
+      "data": {
+        "provider": "com.example.staging",
+        "provider_api": 1,
+        "options": { "actor_speed": 0.85 }
+      },
+      "assets": {
+        "cast": "shot-003/cast.tsv",
+        "skin_0": "shot-003/skins/0.png"
+      }
+    }
+  }
+}
+```
+
+- Set `required` to `true`. Otherwise a worker without scenes renders the shot without them.
+- The mod decides which options and asset names it understands. Its files must refer to each other by asset name, never by path.
+- Give every shot its own copy of the files before you submit. Submitting stores them, so later changes do not matter.
+- `validate` says whether a mod in the profile offers the provider. Whether it accepts the shot only shows in the game. A scene that fails gives `RENDER_FAILED` with a message of the mod, and never a video without the scene.
+- The report has a `scene` with counts and warnings. Read the warnings.
 
 ## Failure cases
 

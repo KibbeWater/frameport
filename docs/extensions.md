@@ -43,10 +43,8 @@ If the worker lacks the extension, or has another version:
 
 | Renderer | Extension |
 | --- | --- |
-| `minecraft.flashback` | none |
+| `minecraft.flashback` | `dev.frameport.scene`, for people, props and sets that a mod adds. See [scenes](scenes.md) |
 | `frameport.simulated` | `frameport.simulation`, for tests. See [simulated worker](simulated-worker.md#cause-a-failure) |
-
-Extra actors, overlays and other additions to a scene are not possible with the Flashback renderer yet.
 
 ## For renderer authors
 

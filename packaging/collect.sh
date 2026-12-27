@@ -33,6 +33,9 @@ first_start() {
 
 digest() { sha256sum "$1" | cut -d ' ' -f 1; }
 cp "dist/packages/$dmg" "dist/packages/$setup" "$out/"
+for mod in scene-api-$version scene-api-$version-sources example-scene-$version; do
+    cp "dist/packages/frameport-$mod.jar" "$out/"
+done
 for payload in "$zip" "$setup"; do
     cp "dist/packages/$payload" "$out/$(digest "dist/packages/$payload").$payload"
 done
@@ -51,6 +54,7 @@ git archive --format=zip --prefix=frameport/ -o "$out/frameport-skill-$version.z
 | macOS 13 or newer, Apple silicon | \`$dmg\` |
 | Windows 10 (1809) or newer, x64 | \`$setup\` |
 | Agent skill only | \`frameport-skill-$version.zip\` |
+| For mods that stage scenes | \`frameport-scene-api-$version.jar\`, \`frameport-example-scene-$version.jar\` |
 
 $(first_start)
 The files that start with a long number are for automatic updates. \`SHA256SUMS\` has the checksum of each file. To see that this repository built a file:

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Renders staged and plain shots in the real game and looks at the pictures.
 
-    python run.py --frameport PROGRAM --game FOLDER --java PROGRAM --replay FILE --provider JAR --work FOLDER
+    python run.py --frameport PROGRAM --game FOLDER --java PROGRAM --replay FILE \\
+        --provider JAR --work FOLDER
 
-`install.py` makes the game folder, `:game-test:runClientGameTest` the replay and `:example-scene:build` the
-provider. Needs numpy and PyAV. The background service keeps everything in the work folder.
+`install.py` makes the game folder, `:game-test:runClientGameTest` the replay
+and `:example-scene:build` the provider. Needs numpy and PyAV. The background
+service keeps everything in the work folder.
 """
 
 import argparse
@@ -12,16 +14,16 @@ import json
 import math
 import os
 import shutil
-import struct
 import subprocess
 import sys
-import zlib
 from pathlib import Path
 
 import av
 import numpy as np
 
-SCENE = "dev.frameport.scene"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "examples"))
+import scene as example
+
 FLOOR = -60
 START, LENGTH = 20, 40
 WIDTH, HEIGHT = 640, 360
@@ -38,29 +40,11 @@ def check(condition: bool, text: str) -> None:
 # --- input files
 
 
-def skin(path: Path, color: tuple[int, int, int]) -> None:
-    row = b"\0" + bytes([*color, 255]) * 64
-
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-
-    header = struct.pack(">IIBBBBB", 64, 64, 8, 6, 0, 0, 0)
-    data = chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(row * 64)) + chunk(b"IEND", b"")
-    path.write_bytes(b"\x89PNG\r\n\x1a\n" + data)
-
-
-def scene(folder: Path, color: tuple[int, int, int], block: str) -> None:
-    """Every scene uses the same file names."""
-    (folder / "skins").mkdir(parents=True)
-    skin(folder / "skins/0.png", color)
-    (folder / "actors.tsv").write_text(f"skin_0\twide\t0,1,{FLOOR},-2,-90;{LENGTH},6,{FLOOR},-2,-90\n")
-    tower = [f"{x} {FLOOR + y} -7 {block}" for x in (1, 2) for y in range(3)]
-    (folder / "blocks.txt").write_text("\n".join(tower) + "\n")
-
-
 def editor_state(path: Path, **visuals: object) -> None:
     pose = {"position": [0.5, FLOOR + 0.2, 7], "yaw": 180.0, "pitch": 4.0, "roll": 0.0}
-    keys = {str(tick): {**pose, "type": "camera", "interpolation_type": "SMOOTH"} for tick in (0, 150)}
+    keys = {
+        str(tick): {**pose, "type": "camera", "interpolation_type": "SMOOTH"} for tick in (0, 150)
+    }
     track = {"keyframeType": "CAMERA", "enabled": True, "customColour": 0, "keyframesByTick": keys}
     look = {
         "showHotbar": False,
@@ -76,14 +60,34 @@ def editor_state(path: Path, **visuals: object) -> None:
         "sizing": "CHANGE_ASPECT_RATIO",
         "changeAspectRatio": "ASPECT_16_9",
     }
-    timeline = {"name": "Scene", "keyframeTracks": [track], "exportStartTicks": -1, "exportEndTicks": -1}
-    path.write_text(json.dumps({"replayVisuals": look | visuals, "scenes": [timeline], "sceneIndex": 0}))
+    timeline = {
+        "name": "Scene",
+        "keyframeTracks": [track],
+        "exportStartTicks": -1,
+        "exportEndTicks": -1,
+    }
+    path.write_text(
+        json.dumps({"replayVisuals": look | visuals, "scenes": [timeline], "sceneIndex": 0})
+    )
 
 
-def shot(name: str, folder: str | None = None, *, profile: str = "plain", state: str = "editor.json", **options) -> dict:
+def shot(
+    name: str,
+    folder: str | None = None,
+    *,
+    profile: str = "plain",
+    state: str = "editor.json",
+    **options,
+) -> dict:
     fps = options.pop("fps", 60)
     video = options.pop("format", "mp4")
-    settings = {"width": WIDTH, "height": HEIGHT, "fps": fps, "start_tick": START, "end_tick": START + LENGTH}
+    settings = {
+        "width": WIDTH,
+        "height": HEIGHT,
+        "fps": fps,
+        "start_tick": START,
+        "end_tick": START + LENGTH,
+    }
     data = options.pop("scene", {})
     manifest = {
         "schema_version": 1,
@@ -96,15 +100,7 @@ def shot(name: str, folder: str | None = None, *, profile: str = "plain", state:
     }
     if folder:
         assets = {"skin_0": "skins/0.png", "actors": "actors.tsv", "blocks": "blocks.txt"}
-        provider = {"provider": "dev.frameport.example", "provider_api": 1, "options": data}
-        manifest["extensions"] = {
-            SCENE: {
-                "version": 1,
-                "required": True,
-                "data": provider,
-                "assets": {key: f"{folder}/{file}" for key, file in assets.items()},
-            }
-        }
+        manifest["extensions"] = example.extension(folder, assets, **data)
     return manifest
 
 
@@ -113,7 +109,9 @@ def shot(name: str, folder: str | None = None, *, profile: str = "plain", state:
 
 def frames(path: Path, layout: str = "rgb24") -> np.ndarray:
     with av.open(str(path)) as video:
-        return np.stack([frame.to_ndarray(format=layout) for frame in video.decode(video=0)]).astype(np.int16)
+        return np.stack(
+            [frame.to_ndarray(format=layout) for frame in video.decode(video=0)]
+        ).astype(np.int16)
 
 
 def mask(picture: np.ndarray, color: str) -> np.ndarray:
@@ -138,7 +136,10 @@ def difference(a: np.ndarray, b: np.ndarray) -> float:
 def column(x: float, width: float = 1.2) -> slice:
     """The part of the picture that shows a one block wide thing at this X and Z = -2."""
     scale = HEIGHT / 2 / math.tan(math.radians(30)) / 9
-    return slice(int(WIDTH / 2 + (x - 0.5 - width / 2) * scale), int(WIDTH / 2 + (x - 0.5 + width / 2) * scale))
+    return slice(
+        int(WIDTH / 2 + (x - 0.5 - width / 2) * scale),
+        int(WIDTH / 2 + (x - 0.5 + width / 2) * scale),
+    )
 
 
 def main() -> None:
@@ -153,27 +154,36 @@ def main() -> None:
 
     def frameport(*command: object, codes: tuple[int, ...] = (0,)) -> dict:
         line = [str(args.frameport.resolve()), *map(str, command), "--json"]
-        result = subprocess.run(line, env=environment, capture_output=True, text=True, encoding="utf-8", cwd=work)
+        result = subprocess.run(
+            line, env=environment, capture_output=True, text=True, encoding="utf-8", cwd=work
+        )
         if result.returncode not in codes:
-            sys.exit(f"{' '.join(line)}\nended with {result.returncode}\n{result.stdout}\n{result.stderr}")
+            sys.exit(
+                f"{' '.join(line)}\nended with {result.returncode}\n{result.stdout}\n{result.stderr}"
+            )
         return json.loads(result.stdout or "null")
 
     def render(name: str, *shots: dict) -> dict[str, dict]:
         file = work / f"{name}.json"
-        file.write_text(json.dumps({"schema_version": 1, "external_id": name, "shots": list(shots)}, indent=1))
+        file.write_text(
+            json.dumps({"schema_version": 1, "external_id": name, "shots": list(shots)}, indent=1)
+        )
         report = frameport("validate", file, "--output", work / "out", codes=(0, 2, 3, 4, 5, 6, 7))
         print(json.dumps(report, indent=1))
         batch = frameport("submit", file, "--output", work / "out")
         print(f"rendering {name}", flush=True)
         line = [str(args.frameport.resolve()), "watch", "--batch", batch["batch_id"], "--jsonl"]
         subprocess.run(line, env=environment, cwd=work)
-        return {job["external_id"]: frameport("jobs", "get", job["job_id"]) for job in batch["jobs"]}
+        return {
+            job["external_id"]: frameport("jobs", "get", job["job_id"]) for job in batch["jobs"]
+        }
 
     shutil.copy(args.replay, work / "replay.zip")
     editor_state(work / "editor.json")
     editor_state(work / "cutout.json", renderSky=False, renderBlocks=False, renderEntities=True)
-    scene(work / "a", RED, "gold_block")
-    scene(work / "b", MAGENTA, "emerald_block")
+    # Every scene uses the same file names.
+    example.write_scene(work / "a", (1, FLOOR, -2), LENGTH, RED, "gold_block")
+    example.write_scene(work / "b", (1, FLOOR, -2), LENGTH, MAGENTA, "emerald_block")
     shutil.copytree(work / "a", work / "broken")
     (work / "broken/actors.tsv").write_text("skin_7\twide\t0,1,-60,-2,0\n")
 
@@ -195,7 +205,12 @@ def main() -> None:
         "schema_version": 1,
         "name": "plain",
         "renderer": "minecraft.flashback",
-        "runtime": {"minecraft": "26.3", "fabric_loader": "0.19.5", "java_major": 25, "memory_mb": 3072},
+        "runtime": {
+            "minecraft": "26.3",
+            "fabric_loader": "0.19.5",
+            "java_major": 25,
+            "memory_mb": 3072,
+        },
         "mods": [provider],
         "game": {"render_distance": 6, "clouds": "off"},
         "export": {
@@ -224,7 +239,15 @@ def main() -> None:
         shot("broken", "broken"),
         shot("plain"),
         shot("one-15", "a", scene={"actor_speed": 1, "retain_replay_cast": True}, fps=15),
-        shot("cutout", "a", state="cutout.json", format="mov", codec="prores", transparent=True, fps=15),
+        shot(
+            "cutout",
+            "a",
+            state="cutout.json",
+            format="mov",
+            codec="prores",
+            transparent=True,
+            fps=15,
+        ),
         shot("depth", "a", fps=15, **{"pass": "depth"}),
     )
     for name, job in done.items():
@@ -242,11 +265,24 @@ def main() -> None:
     shader = frameport("assets", "import", Path(__file__).parent / "shaders", "--kind", "shader")
     mods = [mod(path) for path in sorted((args.game / "profile-mods").glob("*.jar"))]
     content = shader.get("content", shader)
-    save(profile | {"name": "shaded", "mods": [provider, *mods], "shader": {"enabled": True, "content": content}})
-    done = render("shadows", shot("shaded", "a", profile="shaded", fps=15), shot("shaded-plain", profile="shaded", fps=15))
+    save(
+        profile
+        | {
+            "name": "shaded",
+            "mods": [provider, *mods],
+            "shader": {"enabled": True, "content": content},
+        }
+    )
+    done = render(
+        "shadows",
+        shot("shaded", "a", profile="shaded", fps=15),
+        shot("shaded-plain", profile="shaded", fps=15),
+    )
     for name, job in done.items():
         (work / f"job-{name}.json").write_text(json.dumps(job, indent=1))
-        check(job["state"] == "completed", f"{name} is {job['state']}: {json.dumps(job.get('error'))}")
+        check(
+            job["state"] == "completed", f"{name} is {job['state']}: {json.dumps(job.get('error'))}"
+        )
     if all((out / f"{name}.mp4").is_file() for name in done):
         shadows(frames(out / "shaded.mp4"), frames(out / "shaded-plain.mp4"))
     frameport("service", "stop")
@@ -254,55 +290,98 @@ def main() -> None:
 
 
 def staged(out: Path) -> None:
-    one, two, plain, slow = (frames(out / f"{name}.mp4") for name in ("one", "two", "plain", "one-15"))
-    for name, video, count in (("one", one, 120), ("two", two, 120), ("plain", plain, 120), ("one-15", slow, 30)):
+    one, two, plain, slow = (
+        frames(out / f"{name}.mp4") for name in ("one", "two", "plain", "one-15")
+    )
+    for name, video, count in (
+        ("one", one, 120),
+        ("two", two, 120),
+        ("plain", plain, 120),
+        ("one-15", slow, 30),
+    ):
         check(len(video) == count, f"{name} has {len(video)} of {count} frames")
-    for name, video, actor, block in (("one", one, "red", "gold"), ("two", two, "magenta", "emerald")):
+    for name, video, actor, block in (
+        ("one", one, "red", "gold"),
+        ("two", two, "magenta", "emerald"),
+    ):
         for color in (actor, block):
             first, last = int(mask(video[0], color).sum()), int(mask(video[-1], color).sum())
-            check(first > 150 and abs(first - last) < first / 2, f"{name}: {color} from the first frame, {first} to {last}")
+            check(
+                first > 150 and abs(first - last) < first / 2,
+                f"{name}: {color} from the first frame, {first} to {last}",
+            )
     for color in ("red", "magenta", "gold", "emerald"):
-        check(int(mask(plain, color).sum(axis=(1, 2)).max()) < 20, f"plain has nothing {color} left")
+        check(
+            int(mask(plain, color).sum(axis=(1, 2)).max()) < 20, f"plain has nothing {color} left"
+        )
     check(int(mask(two, "red").sum(axis=(1, 2)).max()) < 20, "two has nothing from one")
 
     first, last = middle(one[0], "red")[0], middle(one[-1], "red")[0]
     half = middle(two[-1], "magenta")[0]
     check(last - first > 120, f"the figure walks, from {first:.0f} to {last:.0f}")
-    check(abs((half - first) / (last - first) - 0.5) < 0.05, f"the other one is half as fast, up to {half:.0f}")
-    gaps = [math.dist(middle(one[i * 4], "red"), middle(slow[i], "red")) for i in range(min(len(slow), 30))]
-    check(max(gaps) < 1.0, f"15 and 60 frames per second show the same poses, {max(gaps):.2f} pixels apart")
+    check(
+        abs((half - first) / (last - first) - 0.5) < 0.05,
+        f"the other one is half as fast, up to {half:.0f}",
+    )
+    gaps = [
+        math.dist(middle(one[i * 4], "red"), middle(slow[i], "red"))
+        for i in range(min(len(slow), 30))
+    ]
+    check(
+        max(gaps) < 1.0,
+        f"15 and 60 frames per second show the same poses, {max(gaps):.2f} pixels apart",
+    )
 
     player, pig = column(-3.5), column(-6.5, 1.6)
-    kept, hidden = difference(one[60][:, player], plain[60][:, player]), difference(two[60][:, player], plain[60][:, player])
-    check(kept < 1.5 and hidden > 4, f"the recorded player stays in one and is gone in two: {kept:.2f}, {hidden:.2f}")
+    kept, hidden = (
+        difference(one[60][:, player], plain[60][:, player]),
+        difference(two[60][:, player], plain[60][:, player]),
+    )
+    check(
+        kept < 1.5 and hidden > 4,
+        f"the recorded player stays in one and is gone in two: {kept:.2f}, {hidden:.2f}",
+    )
     same = difference(two[60][:, pig], plain[60][:, pig])
     check(same < 1.5, f"the recorded pig stays in two: {same:.2f}")
 
     track = json.loads((out / "one.files/camera.json").read_text())
     check(len(track["frames"]) == len(one), f"the camera track has {len(track['frames'])} frames")
-    check(track["start_tick"] == START and abs(track["frames"][0]["tick"] - START) < 1e-6, "it starts at the right tick")
+    check(
+        track["start_tick"] == START and abs(track["frames"][0]["tick"] - START) < 1e-6,
+        "it starts at the right tick",
+    )
     worst = 0.0
     for index, frame in enumerate(track["frames"]):
         x, y, z, w = frame["rotation"]
-        turn = np.array([
-            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
-        ])
+        turn = np.array(
+            [
+                [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+            ]
+        )
         # The figure walks 5 blocks in the shot. Its middle is almost one block above the floor.
         actor = np.array([1 + 5 * (frame["tick"] - START) / LENGTH, FLOOR + 0.95, -2])
         seen = turn.T @ (actor - np.array(frame["position"]))
         scale = HEIGHT / 2 / math.tan(math.radians(frame["fov"] / 2))
         expected = (WIDTH / 2 + seen[0] / -seen[2] * scale, HEIGHT / 2 - seen[1] / -seen[2] * scale)
         worst = max(worst, abs(expected[0] - middle(one[index], "red")[0]))
-    check(worst < 5, f"the camera track puts the figure where the picture shows it, {worst:.1f} pixels off")
+    check(
+        worst < 5,
+        f"the camera track puts the figure where the picture shows it, {worst:.1f} pixels off",
+    )
 
 
 def cutout(video: np.ndarray) -> None:
     alpha = video[10][..., 3]
     figure = mask(video[10], "red") & (alpha > 200)
-    check(int(figure.sum()) > 150, f"the figure is opaque in the cut-out: {int(figure.sum())} pixels")
-    check(float((alpha < 10).mean()) > 0.5, f"{float((alpha < 10).mean()):.0%} of the cut-out is transparent")
+    check(
+        int(figure.sum()) > 150, f"the figure is opaque in the cut-out: {int(figure.sum())} pixels"
+    )
+    check(
+        float((alpha < 10).mean()) > 0.5,
+        f"{float((alpha < 10).mean()):.0%} of the cut-out is transparent",
+    )
 
 
 def depth(video: np.ndarray) -> None:
@@ -314,15 +393,27 @@ def depth(video: np.ndarray) -> None:
 
 def shadows(video: np.ndarray, plain: np.ndarray) -> None:
     half = HEIGHT // 2
-    for name, part, empty in (("picture", video[:, :half], plain[:, :half]), ("shadow pass", video[:, half:], plain[:, half:])):
+    for name, part, empty in (
+        ("picture", video[:, :half], plain[:, :half]),
+        ("shadow pass", video[:, half:], plain[:, half:]),
+    ):
         sizes = mask(part, "red").sum(axis=(1, 2))
-        check(int(sizes.min()) > 15, f"the figure is in the {name} of every frame, {sizes.min()} to {sizes.max()} pixels")
-        check(int(mask(empty, "red").sum(axis=(1, 2)).max()) < 5, f"the {name} of the plain shot has no figure")
+        check(
+            int(sizes.min()) > 15,
+            f"the figure is in the {name} of every frame, {sizes.min()} to {sizes.max()} pixels",
+        )
+        check(
+            int(mask(empty, "red").sum(axis=(1, 2)).max()) < 5,
+            f"the {name} of the plain shot has no figure",
+        )
     main = np.array([middle(frame[:half], "red")[0] for frame in video])
     shadow = np.array([middle(frame[half:], "red")[0] for frame in video])
     fit = np.polyfit(main, shadow, 1)
     off = float(np.abs(np.polyval(fit, main) - shadow).max())
-    check(abs(shadow[-1] - shadow[0]) > 30 and off < 4, f"the shadow follows the figure, {off:.1f} pixels off a line")
+    check(
+        abs(shadow[-1] - shadow[0]) > 30 and off < 4,
+        f"the shadow follows the figure, {off:.1f} pixels off a line",
+    )
 
 
 if __name__ == "__main__":

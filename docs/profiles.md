@@ -53,7 +53,7 @@ A saved file with the same name becomes the next revision. Unchanged content doe
 | `export` | Size, rate, bitrate, codec, encoder, audio, warm-up frames, supersampling |
 | `config_files` | Text files below `config/`, with plain ASCII names, and `.txt` files in `shaderpacks/` |
 
-The shot decides about size, rate and audio. The profile's values are defaults for tools that write shots.
+The shot decides about size, rate and audio. The profile's values are defaults for tools that write shots. Codec, encoder, bitrate, warm-up and supersampling come from the profile unless the [shot](manifest.md#shot) names its own.
 
 ### Local files
 
@@ -101,6 +101,40 @@ Your licence to use a mod or shader is between you and its author. Sending a fil
 Flashback is never copied into the store or sent, because its licence reserves all rights. If you import its JAR, Frameport only notes the version in the profile. Flashback must be installed on the worker. The worker takes it from the installation in its `flashback` setting.
 
 A profile does not have to list Flashback or Fabric API. If one is missing from `mods`, the worker copies its installed version into the render's instance. Flashback has to be 0.43.6 to 0.50.0. No approval is needed, because the owner of the worker installed them. If all workers should use the same Fabric API, add it to `mods`.
+
+### Vertical video at high quality
+
+This makes a new profile from one that already has Sodium, Iris, Euphoria Patches and Complementary. The original stays as it is. `cinematic` and `vertical` stand for your own names:
+
+```sh
+frameport profiles show cinematic --json | jq '.spec
+  | .name = "vertical"
+  | .export += {
+      width: 1080, height: 1920, fps: 60, bitrate: 80000000,
+      codec: "h264", encoder: {policy: "exact", name: "h264_nvenc"},
+      supersampling: true, warmup_frames: 60, audio: false
+    }' > vertical.json
+frameport profiles save vertical.json
+frameport profiles shader vertical --json
+frameport profiles sync vertical --worker desktop
+```
+
+- `exact` fails before the render if the worker has no NVENC. `prefer_hardware` would take another encoder and say so in the report.
+- Choose the preset from the list that `profiles shader` prints, and set it as `shader.preset`. Try the highest one with a short tick range first. Supersampling draws four times the pixels, so a preset that is fine in the game can run out of graphics memory here. The render then fails. Frameport never lowers a setting by itself.
+- `resource_packs` keeps its order, and the first pack wins. Put a pack for props of one shot in front of the others, in a profile of its own.
+- The report says under `applied` which shader pack was drawing. If the profile has one and none is drawing, for example because it did not compile, the shot fails.
+
+### Other mods for Flashback
+
+Mods that change Flashback are ordinary entries of `mods` and need approval like all others. Whether they work together with the bridge has to be tried.
+
+**Flashback Turbo** 0.6.3 was read, not tested. It mostly speeds up exports to PNG files, which Frameport does not make. For MP4 with NVENC it changes a few encoder options. It also sends usage data to a statistics service, replaces its own file with newer versions, and may turn a software encoder into a hardware one. All of that works against a reproducible profile. If you want it anyway, add this to `config_files`:
+
+```json
+{
+  "config/flashbackturbo.json": "{\"enableTelemetry\":false,\"autoUpdate\":false,\"promoteSoftwareToHardwareEncode\":false,\"useFragmentedMp4OnHwEncoders\":false}"
+}
+```
 
 ## Compare and send
 

@@ -45,9 +45,15 @@ Frameport makes no creative choices. The camera, the tick range and the look com
 | `settings.audio` | `true` or `false` |
 | `settings.bitrate` | Optional. Bits per second. Otherwise the profile's value |
 | `settings.encoder` | Optional. An exact encoder name. It is never replaced silently |
+| `settings.codec` | Optional. `h264`, `h265`, `av1` or `prores`. Otherwise the profile's value. `prores` needs `mov`, `av1` needs `mp4` |
+| `settings.supersampling` | Optional. `true` draws at twice the size and scales down. Otherwise the profile's value |
+| `settings.warmup_frames` | Optional, up to 3600. Frames that are drawn and thrown away first. Otherwise the profile's value. Flashback always draws at least 60 |
+| `settings.pass` | Optional. `color` or `depth`. See [passes for compositing](#passes-for-compositing) |
+| `settings.transparent` | Optional. `true` keeps the alpha channel. Needs `prores` |
+| `settings.camera_track` | Optional. `true` also delivers the [camera of every frame](#camera-track) |
 | `settings.initial_camera` | Optional. `x`, `y`, `z`, `yaw`, `pitch` before the first camera keyframe |
-| `output.filename` | A plain file name that ends in `.mp4` and is valid on macOS and Windows |
-| `output.format` | `mp4` |
+| `output.filename` | A plain file name that ends in `.mp4` or `.mov`, like the format, and is valid on macOS and Windows |
+| `output.format` | `mp4` or `mov` |
 | `extensions` | Optional. See [extensions](extensions.md) |
 
 An unknown field inside `settings`, `inputs` or `output` is an error. An unknown field at the top level is ignored with a warning. A manifest can be up to 8 MiB.
@@ -73,6 +79,45 @@ Flashback keyframes for speed, timelapse or freeze change the length. Half the s
 This is Frameport's own rule. The code is in `crates/core/src/manifest.rs`. **Whether it matches Flashback's own export frame for frame has not been verified.** In particular, Flashback may treat the end tick differently by a frame. The tolerance would hide that. If you need an exact cut, check the first and last frame.
 
 The end tick has to exist in the replay. `validate` does not open the replay, so it lists this under `unverified`. The bridge checks it before the export starts.
+
+## Passes for compositing
+
+Everything that you want to add or change later is easier with more than one picture. Submit the same shot several times under different names.
+
+- **Editing master.** `"codec": "prores"` with `"format": "mov"` is nearly lossless and large. Expect tens of megabytes per second at 1080 by 1920 and 60 fps.
+- **Cut-out.** `"transparent": true` keeps the alpha channel of a ProRes video. The picture is transparent only where nothing is drawn, so turn off "Render Sky" in the editor state, and also blocks or entities if you only want the rest. Shader packs usually fill the whole picture. Use a profile without one.
+- **Depth.** `"pass": "depth"` gives the distance as gray, from black at the camera to white at the end of the render distance. It is linear.
+
+## Camera track
+
+With `"camera_track": true` you get `NAME.files/camera.json`. It has one entry for each frame of the video, so that titles, light or 3D objects can follow the camera:
+
+```json
+{
+  "version": 1,
+  "width": 1080, "height": 1920, "fps": 60, "start_tick": 400,
+  "frames": [
+    {
+      "tick": 400.0,
+      "position": [12.5, 71.62, -3.0],
+      "rotation": [0.0, 1.0, 0.0, 0.0],
+      "yaw": 180.0, "pitch": 0.0, "fov": 70.0
+    }
+  ],
+  "near": 0.05, "far": 512.0
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `tick` | Replay tick, with a fraction |
+| `position` | The eye, in blocks. X is east, Y is up, Z is south |
+| `rotation` | Quaternion `x, y, z, w` that turns camera axes into world axes. The camera looks along -Z, its X points right and its Y up. Includes roll |
+| `yaw`, `pitch` | Minecraft's own angles in degrees, without roll |
+| `fov` | Vertical field of view in degrees |
+| `near`, `far` | Distances in blocks. The depth pass is white at `far` |
+
+These are the axes of glTF, Blender's camera and three.js.
 
 ## Input files
 
@@ -104,7 +149,7 @@ Put a version in the ID and in the filename, such as `-v2`. Count it up when you
 }
 ```
 
-`shots` holds at least one complete shot. All shots use the same profile. Every `external_id` and every `filename` occurs once. Upper and lower case count as equal in filenames.
+`shots` holds at least one complete shot. All shots use the same profile. Every `external_id` and every `filename` occurs once, also without its ending. Upper and lower case count as equal in filenames.
 
 A batch is accepted completely or not at all. After that, each shot succeeds or fails by itself. [examples/batch.json](../examples/batch.json) is a complete batch.
 

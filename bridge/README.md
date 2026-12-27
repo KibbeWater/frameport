@@ -26,10 +26,10 @@ FRAMEPORT_FLASHBACK_JAR=/path/to/flashback.jar ./gradlew build
 
 The mod is `mod/build/libs/frameport-bridge-<version>.jar`. You can also pass the path as a Gradle property with `-PFRAMEPORT_FLASHBACK_JAR=…`.
 
-Without the Flashback jar, the full build fails. You can still build and test the protocol core, for example in CI:
+Without the Flashback jar, the full build fails. You can still build everything else:
 
 ```sh
-./gradlew :core:build
+./gradlew :core:build :scene-api:build :example-scene:build
 ```
 
 ## Why the Flashback jar is not here
@@ -42,13 +42,18 @@ Do not add the jar, or anything made from it, to a commit.
 
 - `core` speaks the protocol and runs each job from `start` to its one ending. It knows nothing about Minecraft or Flashback. The game is behind the `ExportBackend` interface.
 - `mod` implements `ExportBackend` with Flashback. It also holds the mixins.
+- `scene-api` has the interfaces for mods that stage [scenes](../docs/scenes.md). They become part of the bridge's jar.
+- `example-scene` is such a mod.
+- `game-test` records a small replay and renders it in the real game.
 
 ## Tests
 
 - `core` runs against a fake host on a real socket and a fake game.
 - `mod` loads the changed Minecraft and Flashback classes through Fabric Loader. This proves that every mixin still finds its target. It does not start the game.
 
-No automated test renders a video. Try a new version in the real game before you rely on it.
+- `game-test` runs in the workflow [Game](../.github/workflows/game.yml) on Windows, without a graphics card. `install.py` downloads the game, the mod records a replay, and `run.py` renders scenes, plain shots, a cut-out, a depth pass and shadows. Then it measures the pictures. A real graphics card and large shader packs still need a look by a person.
+
+`run.py` starts Minecraft many times over. Do not run it next to a worker that is busy.
 
 ## Good to know
 

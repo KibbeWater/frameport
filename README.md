@@ -69,6 +69,7 @@ This installs a skill for Codex and Claude Code into the current project. An age
 | [Command line](docs/cli.md) | How the commands fit together. [Every command and flag](docs/command-reference.md) |
 | [Agents](docs/agents.md) | Skill, MCP, scripts and Python |
 | [Manifest](docs/manifest.md) | Shots, batches, ticks and frames |
+| [Scenes](docs/scenes.md) | Add people, props and sets with a mod of your own |
 | [Extensions](docs/extensions.md) | Extra data for a renderer |
 | [Jobs and errors](docs/jobs.md) | States, retries, error codes |
 | [Profiles](docs/profiles.md) | Mods, shaders, game settings and export settings |

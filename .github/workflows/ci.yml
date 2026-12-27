@@ -162,7 +162,7 @@ jobs:
           PYTHON: ${{ matrix.python }}
 
   bridge:
-    name: bridge core
+    name: bridge
     needs: plan
     if: needs.plan.outputs.bridge == 'true'
     runs-on: ubuntu-24.04
@@ -178,8 +178,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-      # The rest of the mod needs Flashback. Releases build it.
-      - run: ./gradlew --no-daemon :core:build
+      # The rest of the mod needs Flashback. Releases and the workflow Game build it.
+      - run: ./gradlew --no-daemon :core:build :scene-api:build :example-scene:build
         working-directory: bridge
 
   release-tools:

@@ -87,6 +87,12 @@ jobs:
           name: bridge
           path: dist/bridge/frameport-bridge.jar
           if-no-files-found: error
+      # `collect` puts everything named package-* into the release.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-mods
+          path: dist/mods
+          if-no-files-found: error
 
   # No secrets here: this runs the code of every dependency.
   build:
