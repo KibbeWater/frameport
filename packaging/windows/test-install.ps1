@@ -54,11 +54,14 @@ Assert ($setting -eq 'true') 'The sign-in option was not kept.'
 # Over the same version, like a repair.
 Invoke-Installer $Installer ($quiet + '/MERGETASKS=path' + "/LOG=`"$log`"")
 Assert (@(@(Get-UserPath) -eq $app).Count -eq 1) 'The folder is on PATH more than once.'
-foreach ($wait in 1..60) {
-    if (Get-Process frameport-desktop -ErrorAction Ignore) { break }
-    Start-Sleep -Milliseconds 500
+# The update starts the app, which has to find and start its service.
+foreach ($wait in 1..30) {
+    $status = & "$app\frameport.exe" service status --json | ConvertFrom-Json
+    if ($status.running) { break }
+    Start-Sleep -Seconds 1
 }
 Assert (Get-Process frameport-desktop -ErrorAction Ignore) 'The app did not start again after an update.'
+Assert $status.running 'The app did not start its service.'
 
 Invoke-Installer (Join-Path $app 'unins000.exe') $quiet
 # The uninstaller continues in a copy of itself.

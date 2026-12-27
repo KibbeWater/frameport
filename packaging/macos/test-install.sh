@@ -32,5 +32,21 @@ app=$!
 sleep 10
 kill -0 "$app" || { echo "The app ended by itself." >&2 && exit 1; }
 kill "$app"
-rm -rf "$installed"
+wait "$app" || true
+
+# The app has to find and start its service by itself.
+FRAMEPORT_HOME=$(mktemp -d)
+export FRAMEPORT_HOME
+"$installed/Contents/MacOS/Frameport" --background &
+app=$!
+for _ in $(seq 30); do
+    "$installed/Contents/Helpers/frameport" service status --json >status.json 2>/dev/null || true
+    if jq -e .running status.json >/dev/null 2>&1; then break; fi
+    sleep 1
+done
+jq -e .running status.json >/dev/null || { echo "The app did not start its service." >&2 && exit 1; }
+rm status.json
+kill "$app"
+"$installed/Contents/Helpers/frameport" service stop --now >/dev/null
+rm -rf "$installed" "$FRAMEPORT_HOME"
 echo "Installation, use and removal work."
