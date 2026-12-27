@@ -9,6 +9,8 @@
 		"ExportJobMixin",
 		"FinishedExportEntryAccessor",
 		"FrameRecorderMixin",
+		"IrisShadowRendererMixin",
+		"LevelExtractorMixin",
 		"LevelRendererAccessor",
 		"MinecraftMixin",
 		"SectionOcclusionGraphAccessor",

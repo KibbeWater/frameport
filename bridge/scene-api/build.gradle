@@ -1,0 +1,25 @@
+plugins {
+	id 'net.fabricmc.fabric-loom'
+}
+
+base {
+	archivesName = 'frameport-scene-api'
+}
+
+// Scene mods compile against this jar and never bundle it. The bridge brings the classes into the game.
+dependencies {
+	minecraft "com.mojang:minecraft:${minecraft_version}"
+}
+
+java {
+	withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 25
+	options.encoding = 'UTF-8'
+}
+
+jar {
+	from(rootProject.file('../LICENSE'))
+}

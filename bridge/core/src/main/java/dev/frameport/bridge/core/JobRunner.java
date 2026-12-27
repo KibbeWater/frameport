@@ -47,6 +47,10 @@ final class JobRunner implements ExportObserver {
 	private int total;
 	private boolean ownsOutput;
 	private EncoderStart encoder;
+	private Applied applied;
+	private SceneReport scene;
+	private boolean sceneReady;
+	private boolean worldChanged;
 	private long started;
 	private Long warmupStarted;
 	private Long exportStarted;
@@ -193,6 +197,22 @@ final class JobRunner implements ExportObserver {
 	}
 
 	@Override
+	public void onSceneReady() {
+		sceneReady = true;
+	}
+
+	@Override
+	public void onSceneClosed(SceneReport report, boolean changed) {
+		scene = report;
+		worldChanged = changed;
+	}
+
+	@Override
+	public void onApplied(Applied settings) {
+		applied = settings;
+	}
+
+	@Override
 	public void onFrame(int done, int total) {
 		step = Step.EXPORTING;
 		if (exportStarted == null) {
@@ -215,6 +235,10 @@ final class JobRunner implements ExportObserver {
 
 	@Override
 	public void onEnded(int framesWritten) {
+		if (worldChanged) {
+			// The next job may use the same replay, but not what this scene left of its world.
+			slot.digest = null;
+		}
 		if (cancelled) {
 			finishCancelled();
 			return;
@@ -238,6 +262,9 @@ final class JobRunner implements ExportObserver {
 	}
 
 	private void complete(int framesWritten) throws JobFailure {
+		if (request.scene() != null && !sceneReady) {
+			throw new JobFailure(FailureCode.SCENE_FAILED, "The scene was never staged.");
+		}
 		if (total == 0 || framesWritten < total) {
 			throw new JobFailure(FailureCode.EXPORT_FAILED, "The export stopped before the last frame.");
 		}
@@ -268,7 +295,8 @@ final class JobRunner implements ExportObserver {
 		long loaded = warmupStarted != null ? warmupStarted : exportStarted;
 		step = Step.ENDED;
 		out.accept(BridgeMessage.completed(request.key(), encoder.name(), bytes, framesWritten, substitutions,
-				loaded - started, warmupStarted == null ? null : exportStarted - warmupStarted, now - exportStarted));
+				loaded - started, warmupStarted == null ? null : exportStarted - warmupStarted, now - exportStarted,
+				applied, scene));
 	}
 
 	private void fail(JobFailure failure) {

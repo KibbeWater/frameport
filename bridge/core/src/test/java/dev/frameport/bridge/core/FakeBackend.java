@@ -9,7 +9,8 @@ import java.util.List;
 /** A game that exports instantly. Tests switch single steps to fail or to wait. */
 final class FakeBackend implements ExportBackend {
 	static final ClientInfo INFO = new ClientInfo("26.3", "0.19.5", "0.50.0", "0.1.0", "1.11.7", null,
-			List.of(new Encoder("libx264", Codec.H264), new Encoder("h264_nvenc", Codec.H264)), 16384);
+			List.of(new Encoder("libx264", Codec.H264), new Encoder("h264_nvenc", Codec.H264)), 16384,
+			List.of(new SceneProviderInfo("com.example.staging", 1, List.of(1, 2), "staging", "1.2.0")));
 
 	/** What {@link #runExport} does after the frames before {@link #stopAt}. */
 	interface Ending {
@@ -21,6 +22,9 @@ final class FakeBackend implements ExportBackend {
 	boolean replayReady = true;
 	boolean settled = true;
 	boolean startsExport = true;
+	boolean stagesScene = true;
+	boolean worldChanged;
+	JobRequest last;
 	JobFailure validateError;
 	JobFailure prepareError;
 	Runnable duringOpen = () -> {
@@ -44,6 +48,14 @@ final class FakeBackend implements ExportBackend {
 		JobRequest request = pending;
 		pending = null;
 		observer.onSeeking();
+		if (request.scene() != null) {
+			if (stagesScene) {
+				observer.onSceneReady();
+			}
+			observer.onSceneClosed(new SceneReport(INFO.sceneProviders().getFirst(), request.scene().providerApi(),
+					request.scene().assets().size(), 12, 3, 1, List.of("One row was empty.")), worldChanged);
+		}
+		observer.onApplied(new Applied(60, request.supersampling(), request.shaders() ? "Example Shaders" : null));
 		observer.onWarmupFrame();
 		int rendered = 0;
 		while (rendered < frames && !observer.stopRequested()) {
@@ -112,6 +124,7 @@ final class FakeBackend implements ExportBackend {
 	@Override
 	public void startExport(JobRequest request, ExportObserver observer) {
 		calls.add("export");
+		last = request;
 		pending = request;
 		this.observer = observer;
 	}

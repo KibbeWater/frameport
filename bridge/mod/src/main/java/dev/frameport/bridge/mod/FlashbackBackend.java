@@ -9,6 +9,7 @@ import com.moulberry.flashback.configuration.FlashbackConfigV1;
 import com.moulberry.flashback.exporting.EncoderQuirks;
 import com.moulberry.flashback.exporting.ExportJob;
 import com.moulberry.flashback.exporting.ExportSettings;
+import com.moulberry.flashback.exporting.PixelFormatHelper;
 import com.moulberry.flashback.keyframe.handler.MinecraftKeyframeHandler;
 import com.moulberry.flashback.playback.ReplayServer;
 import com.moulberry.flashback.state.EditorState;
@@ -35,10 +36,10 @@ import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.phys.Vec3;
+import org.bytedeco.ffmpeg.global.avutil;
 
 /** Drives Flashback the way its own export window does. Client thread only. */
 final class FlashbackBackend implements ExportBackend {
-	private static final VideoContainer CONTAINER = VideoContainer.MP4;
 	/** Frames in a row with nothing left to load before the world counts as settled. */
 	private static final int CALM_FRAMES = 40;
 	/** Frames an unexpected screen may cover a loaded replay before it is closed. */
@@ -84,7 +85,7 @@ final class FlashbackBackend implements ExportBackend {
 		}
 		return new ClientInfo(version("minecraft"), version("fabricloader"), version("flashback"),
 				version("frameport-bridge"), version("iris"), version("sodium"), encoders,
-				RenderSystem.getDevice().getDeviceInfo().limits().maxTextureSize());
+				RenderSystem.getDevice().getDeviceInfo().limits().maxTextureSize(), SceneProviders.list());
 	}
 
 	private static String version(String mod) {
@@ -98,16 +99,17 @@ final class FlashbackBackend implements ExportBackend {
 			case H264 -> VideoCodec.H264;
 			case H265 -> VideoCodec.H265;
 			case AV1 -> VideoCodec.AV1;
+			case PRORES -> VideoCodec.PRO_RES;
 		};
 	}
 
 	/** Flashback tries each encoder once and lists the working ones, preferred first. */
 	private static List<String> encoderNames(Codec codec) {
-		VideoCodec flashback = flashbackCodec(codec);
-		if (!Arrays.asList(CONTAINER.getSupportedVideoCodecs(false)).contains(flashback)) {
-			return List.of();
-		}
-		return Arrays.asList(flashback.getEncoders());
+		return Arrays.asList(flashbackCodec(codec).getEncoders());
+	}
+
+	private static VideoContainer container(JobRequest request) {
+		return request.quickTime() ? VideoContainer.MOV : VideoContainer.MP4;
 	}
 
 	@Override
@@ -116,6 +118,17 @@ final class FlashbackBackend implements ExportBackend {
 		if (!encoderNames(request.codec()).contains(encoder)) {
 			throw new JobFailure(FailureCode.UNSUPPORTED_ENCODER,
 					"The encoder " + encoder + " is not available for " + request.codec().wireName() + ".");
+		}
+		if (!Arrays.asList(container(request).getSupportedVideoCodecs(false)).contains(flashbackCodec(request.codec()))) {
+			throw new JobFailure(FailureCode.UNSUPPORTED_SETTING, "A " + container(request).text()
+					+ " file cannot hold " + request.codec().wireName() + " video.");
+		}
+		if (request.transparent() && !hasAlpha(request)) {
+			throw new JobFailure(FailureCode.UNSUPPORTED_SETTING,
+					"The encoder " + encoder + " cannot store transparency.");
+		}
+		if (request.scene() != null) {
+			SceneProviders.find(request.scene());
 		}
 		int width = request.width();
 		int height = request.height();
@@ -137,6 +150,11 @@ final class FlashbackBackend implements ExportBackend {
 		if (request.audio() && AudioCodec.AAC.getEncoders().length == 0) {
 			throw new JobFailure(FailureCode.UNSUPPORTED_SETTING, "No AAC encoder is available.");
 		}
+	}
+
+	private static boolean hasAlpha(JobRequest request) {
+		return flashbackCodec(request.codec()).supportsTransparency() && PixelFormatHelper.doesPixelFormatSupportTransparency(
+				PixelFormatHelper.getBestPixelFormat(request.encoder(), avutil.AV_PIX_FMT_RGBA, true));
 	}
 
 	@Override
@@ -303,12 +321,12 @@ final class FlashbackBackend implements ExportBackend {
 				defaults.orthographicZoom[0],
 				request.fps(),
 				defaults.resetRng,
-				false,
-				CONTAINER,
+				request.depth(),
+				container(request),
 				flashbackCodec(request.codec()),
 				request.encoder(),
 				request.bitrate(),
-				false,
+				request.transparent(),
 				request.supersampling(),
 				defaults.noGui,
 				true,
@@ -316,7 +334,7 @@ final class FlashbackBackend implements ExportBackend {
 				request.output(),
 				null);
 		ExportJob job = new ExportJob(settings);
-		ActiveExport.prepare(job, observer, request.warmupFrames());
+		ActiveExport.prepare(job, observer, request);
 		// Flashback picks this up at the start of the next frame, exactly as after a click on Export.
 		Flashback.EXPORT_JOB = job;
 	}

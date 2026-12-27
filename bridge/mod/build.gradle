@@ -6,10 +6,25 @@ base {
 	archivesName = 'frameport-bridge'
 }
 
+repositories {
+	exclusiveContent {
+		forRepository {
+			maven {
+				name = 'Modrinth'
+				url = 'https://api.modrinth.com/maven'
+			}
+		}
+		filter {
+			includeGroup 'maven.modrinth'
+		}
+	}
+}
+
 dependencies {
 	minecraft "com.mojang:minecraft:${minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${loader_version}"
 	implementation project(':core')
+	implementation project(':scene-api')
 
 	// Never `implementation` or `include`: Flashback may not end up in anything built here.
 	def flashback = files(gradle.ext.flashbackJar)
@@ -17,6 +32,8 @@ dependencies {
 
 	testImplementation flashback
 	testRuntimeOnly "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+	testRuntimeOnly "maven.modrinth:iris:${iris_version}"
+	testRuntimeOnly "maven.modrinth:sodium:${sodium_version}"
 	testImplementation "net.fabricmc:fabric-loader-junit:${loader_version}"
 	testImplementation platform("org.junit:junit-bom:${junit_version}")
 	testImplementation 'org.junit.jupiter:junit-jupiter'
@@ -43,6 +60,8 @@ processResources {
 
 jar {
 	from(project(':core').sourceSets.main.output)
+	// Mods that stage scenes only compile against these.
+	from(project(':scene-api').sourceSets.main.output)
 	from(rootProject.file('../LICENSE'))
 }
 
@@ -55,7 +74,7 @@ tasks.register('checkJar') {
 		def own = 0
 		new java.util.zip.ZipFile(archive.get().asFile).withCloseable { zip ->
 			zip.entries().each { entry ->
-				if (entry.name.endsWith('.class') && entry.name.startsWith('dev/frameport/bridge/')) {
+				if (entry.name.endsWith('.class') && entry.name.startsWith('dev/frameport/')) {
 					own++
 				} else if (entry.name.endsWith('.class') || entry.name.endsWith('.jar')) {
 					foreign << entry.name

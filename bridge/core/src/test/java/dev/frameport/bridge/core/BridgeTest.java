@@ -138,6 +138,89 @@ class BridgeTest {
 		assertTrue(Files.exists(output()));
 	}
 
+	private static final String SCENE = """
+			"warmup_frames":60,"shaders":true,"scene":{"provider":"com.example.staging","provider_api":2,
+			"options":{"crowd":true},"assets":{"cast":"%s"}}}""";
+
+	private String staged(String job, int attempt) {
+		return start(job, attempt, "b3:a").replace("\"warmup_frames\":60}",
+				SCENE.replace("\n", "").formatted(json(dir.resolve("cast.tsv"))));
+	}
+
+	@Test
+	void helloListsSceneProviders() throws Exception {
+		bridge.onFrame();
+		JsonObject provider = host.accept().getAsJsonArray("scene_providers").get(0).getAsJsonObject();
+		assertEquals("com.example.staging", provider.get("provider").getAsString());
+		assertEquals(2, provider.getAsJsonArray("api").size());
+		assertEquals("staging", provider.get("mod").getAsString());
+	}
+
+	@Test
+	void sceneReachesTheBackendAndTheReport() throws Exception {
+		connect();
+		host.send(staged("job_1", 1));
+		host.receive("accepted");
+		frames(4);
+		JsonObject completed = host.receive("completed");
+		SceneRequest scene = backend.last.scene();
+		assertEquals(2, scene.providerApi());
+		assertTrue(scene.options().get("crowd").getAsBoolean());
+		assertEquals(dir.resolve("cast.tsv"), scene.assets().get("cast"));
+		JsonObject report = completed.getAsJsonObject("scene");
+		assertEquals("1.2.0", report.get("mod_version").getAsString());
+		assertEquals(1, report.get("assets").getAsInt());
+		assertEquals(3, report.get("blocks").getAsInt());
+		assertEquals("One row was empty.", report.getAsJsonArray("warnings").get(0).getAsString());
+		JsonObject applied = completed.getAsJsonObject("applied");
+		assertEquals("Example Shaders", applied.get("shader_pack").getAsString());
+		assertEquals(60, applied.get("warmup_frames").getAsInt());
+	}
+
+	@Test
+	void sceneThatNeverStartedIsAFailure() throws Exception {
+		connect();
+		backend.stagesScene = false;
+		host.send(staged("job_1", 1));
+		host.receive("accepted");
+		frames(4);
+		expectFailure("SCENE_FAILED");
+		assertFalse(Files.exists(output()));
+	}
+
+	@Test
+	void changedWorldIsOpenedAgain() throws Exception {
+		connect();
+		backend.worldChanged = true;
+		host.send(staged("job_1", 1));
+		host.receive("accepted");
+		frames(4);
+		host.receive("completed");
+		Files.delete(output());
+		accept("job_2", 1, "b3:a");
+		frames(4);
+		assertFalse(host.receive("completed").has("scene"));
+		assertEquals(2, backend.calls.stream().filter("open"::equals).count());
+	}
+
+	@Test
+	void outputFormatsAreRead() throws Exception {
+		connect();
+		String plain = start("job_1", 1, "b3:a");
+		host.send(plain.replace("output.mp4", "output.avi"));
+		expectFailure("INVALID_REQUEST");
+		host.send(plain.replace("\"warmup_frames\"", "\"camera_track\":true,\"warmup_frames\""));
+		assertTrue(expectFailure("INVALID_REQUEST").get("message").getAsString().contains("files_path"));
+		host.send(plain.replace("output.mp4", "output.mov").replace("\"h264\"", "\"prores\"")
+				.replace("\"warmup_frames\"", "\"transparent\":true,\"warmup_frames\""));
+		host.receive("accepted");
+		frames(4);
+		assertTrue(backend.last.quickTime());
+		assertTrue(backend.last.transparent());
+		assertFalse(backend.last.depth());
+		assertEquals(Codec.PRORES, backend.last.codec());
+	}
+
 	@Test
 	void sameReplayStaysOpenForTheNextJob() throws Exception {
 		connect();

@@ -1,0 +1,39 @@
+plugins {
+	id 'net.fabricmc.fabric-loom'
+}
+
+base {
+	archivesName = 'frameport-example-scene'
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${minecraft_version}"
+	// The bridge brings these classes into the game, so they stay out of this jar.
+	compileOnly project(':scene-api')
+
+	testImplementation project(':scene-api')
+	testImplementation platform("org.junit:junit-bom:${junit_version}")
+	testImplementation 'org.junit.jupiter:junit-jupiter'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 25
+	options.encoding = 'UTF-8'
+}
+
+processResources {
+	def values = [version: project.version, minecraft_version: minecraft_version]
+	inputs.properties(values)
+	filesMatching('fabric.mod.json') {
+		expand(values)
+	}
+}
+
+jar {
+	from(rootProject.file('../LICENSE'))
+}
+
+test {
+	useJUnitPlatform()
+}

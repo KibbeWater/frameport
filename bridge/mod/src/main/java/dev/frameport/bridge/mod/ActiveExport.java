@@ -1,7 +1,17 @@
 package dev.frameport.bridge.mod;
 
 import com.moulberry.flashback.exporting.ExportJob;
+import dev.frameport.bridge.core.Applied;
 import dev.frameport.bridge.core.ExportObserver;
+import dev.frameport.bridge.core.FailureCode;
+import dev.frameport.bridge.core.JobFailure;
+import dev.frameport.bridge.core.JobRequest;
+import dev.frameport.scene.api.SceneTime;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.client.Camera;
+import net.minecraft.client.renderer.state.level.LevelRenderState;
 
 /**
  * The export that belongs to the bridge, if there is one. Client thread only.
@@ -9,24 +19,38 @@ import dev.frameport.bridge.core.ExportObserver;
  * <p>The mixins look here first, so an export that a person starts by hand is left alone.
  */
 public final class ActiveExport {
+	/** Frames that Iris gets to start a shader pack. */
+	private static final int SHADER_START = 5;
+
 	private static ActiveExport current;
 
 	private final ExportJob job;
 	private final ExportObserver observer;
-	private final int warmupFrames;
+	private final JobRequest request;
 	private final Terrain terrain = new Terrain();
+	/** Null without a scene. */
+	private final SceneStage stage;
+	private CameraTrack track;
 	private boolean running;
 	private boolean rendering;
+	/** Whether the frame that renders next is kept. */
+	private boolean keep;
+	private int kept;
+	private int discarded;
+	private String shaderPack;
 	private Throwable moveError;
 
-	private ActiveExport(ExportJob job, ExportObserver observer, int warmupFrames) {
+	private ActiveExport(ExportJob job, ExportObserver observer, JobRequest request, SceneStage stage) {
 		this.job = job;
 		this.observer = observer;
-		this.warmupFrames = warmupFrames;
+		this.request = request;
+		this.stage = stage;
 	}
 
-	static void prepare(ExportJob job, ExportObserver observer, int warmupFrames) {
-		current = new ActiveExport(job, observer, warmupFrames);
+	static void prepare(ExportJob job, ExportObserver observer, JobRequest request) throws JobFailure {
+		SceneStage stage = request.scene() == null ? null
+				: new SceneStage(request, SceneProviders.find(request.scene()));
+		current = new ActiveExport(job, observer, request, stage);
 	}
 
 	/** Forgets an export that has not started, and returns its job. */
@@ -58,7 +82,7 @@ public final class ActiveExport {
 	}
 
 	public int warmupFrames() {
-		return warmupFrames;
+		return request.warmupFrames();
 	}
 
 	public Terrain terrain() {
@@ -69,10 +93,82 @@ public final class ActiveExport {
 		running = true;
 	}
 
+	/** The replay is at the first tick and the camera is in place. Nothing has rendered. */
+	public void positioned() throws JobFailure, IOException {
+		if (request.cameraTrack()) {
+			track = new CameraTrack(request);
+		}
+		if (stage != null) {
+			stage.open(observer, this::stopEarlyIfAsked);
+		}
+	}
+
+	/** Flashback took a buffer for the next frame, which makes it a real one. */
+	public void frameTaken() {
+		keep = true;
+	}
+
+	/** Call it before a frame renders. {@code shotTick} is Flashback's own clock, which starts at zero. */
+	public void beforeRender(double shotTick) throws JobFailure {
+		if (stage != null) {
+			stage.frame(new SceneTime(request.startTick(), shotTick, kept, !keep));
+		}
+	}
+
+	/** Call it once the frame is complete. */
+	public void afterRender(double shotTick) throws JobFailure, IOException {
+		if (kept == 0 && (keep || discarded == SHADER_START)) {
+			checkShaders();
+		}
+		if (!keep) {
+			discarded++;
+			return;
+		}
+		if (track != null) {
+			track.add(shotTick);
+		}
+		keep = false;
+		kept++;
+	}
+
+	/** Without its shader pack a video looks nothing like it should, and no error says so. */
+	private void checkShaders() throws JobFailure {
+		shaderPack = Shaders.active();
+		if (request.shaders() && shaderPack == null) {
+			throw new JobFailure(FailureCode.UNSUPPORTED_SETTING,
+					"The profile's shader pack is not drawing. Iris could not load it, or it is turned off.");
+		}
+	}
+
+	/** Lets the scene change what is drawn of entities. */
+	public void entitiesExtracted(Camera camera, LevelRenderState state, boolean shadow) throws JobFailure {
+		if (stage != null) {
+			stage.entities(camera, state, shadow);
+		}
+	}
+
+	/** Flashback adds one frame at the very end of some shots, which would belong to the next one. */
+	public <T> List<T> trim(List<T> ticks) {
+		long expected = Math.round((request.endTick() - request.startTick()) / 20.0 * request.fps());
+		return expected > 0 && ticks.size() == expected + 1 ? new ArrayList<>(ticks.subList(0, (int) expected)) : ticks;
+	}
+
 	/** Reports how the run ended. {@code error} is null when it returned normally. */
 	public void end(int framesWritten, Throwable error) {
-		current = null;
 		Throwable problem = error != null ? error : moveError;
+		if (stage != null) {
+			JobFailure failure = stage.close(observer);
+			problem = problem != null ? problem : failure;
+		}
+		if (track != null) {
+			try {
+				track.close();
+			} catch (IOException | IllegalStateException e) {
+				problem = problem != null ? problem : e;
+			}
+		}
+		current = null;
+		observer.onApplied(new Applied(discarded, request.supersampling(), shaderPack));
 		if (problem == null) {
 			observer.onEnded(framesWritten);
 		} else {
@@ -112,7 +208,7 @@ public final class ActiveExport {
 		}
 	}
 
-	private static final class StoppedException extends RuntimeException {
+	static final class StoppedException extends RuntimeException {
 		private static final long serialVersionUID = 1L;
 
 		private StoppedException() {

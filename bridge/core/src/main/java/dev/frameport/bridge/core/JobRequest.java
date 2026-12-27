@@ -5,12 +5,23 @@ import com.google.gson.JsonObject;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 
-/** One validated {@code start} message. {@code initialCamera} is null when the host left it out. */
+/**
+ * One validated {@code start} message. {@code initialCamera}, {@code scene} and {@code files} are null when the
+ * host left them out.
+ *
+ * @param transparent keeps the alpha channel, which is empty where no sky is drawn
+ * @param depth exports distance from the camera instead of colour
+ * @param shaders whether a shader pack has to draw
+ * @param files directory for files that go to the caller together with the video
+ * @param cameraTrack whether to write the camera of every frame there
+ */
 public record JobRequest(JobKey key, Path replay, String replayDigest, Path editorState, Path output, int startTick,
 		int endTick, int width, int height, double fps, int bitrate, Codec codec, String encoder, boolean audio,
-		boolean supersampling, CameraPose initialCamera, int warmupFrames) {
+		boolean supersampling, CameraPose initialCamera, int warmupFrames, boolean transparent,
+		boolean depth, boolean shaders, Path files, boolean cameraTrack, SceneRequest scene) {
 
 	private static final int MAX_TICK = Integer.MAX_VALUE;
+	private static final String MOV = ".mov";
 
 	static JobRequest parse(JobKey key, JsonObject json) throws JobFailure {
 		try {
@@ -24,8 +35,14 @@ public record JobRequest(JobKey key, Path replay, String replayDigest, Path edit
 				throw new IllegalArgumentException("fps must be positive");
 			}
 			Path output = path(json, "output_path");
-			if (!output.getFileName().toString().endsWith(".mp4")) {
-				throw new IllegalArgumentException("output_path must end in .mp4");
+			String name = output.getFileName().toString();
+			if (!name.endsWith(".mp4") && !name.endsWith(MOV)) {
+				throw new IllegalArgumentException("output_path must end in .mp4 or .mov");
+			}
+			Path files = Json.optional(json, "files_path") == null ? null : path(json, "files_path");
+			boolean cameraTrack = flag(json, "camera_track");
+			if (cameraTrack && files == null) {
+				throw new IllegalArgumentException("camera_track needs files_path");
 			}
 			return new JobRequest(
 					key,
@@ -44,10 +61,25 @@ public record JobRequest(JobKey key, Path replay, String replayDigest, Path edit
 					Json.bool(json, "audio"),
 					Json.bool(json, "supersampling"),
 					camera(Json.optional(json, "initial_camera")),
-					(int) Json.integer(json, "warmup_frames", 0, Integer.MAX_VALUE));
+					(int) Json.integer(json, "warmup_frames", 0, Integer.MAX_VALUE),
+					flag(json, "transparent"),
+					flag(json, "depth"),
+					flag(json, "shaders"),
+					files,
+					cameraTrack,
+					SceneRequest.parse(Json.optional(json, "scene")));
 		} catch (IllegalArgumentException e) {
 			throw new JobFailure(FailureCode.INVALID_REQUEST, "The request is not valid: " + e.getMessage() + ".");
 		}
+	}
+
+	/** Whether the output is a QuickTime file. It is an MP4 otherwise. */
+	public boolean quickTime() {
+		return output.getFileName().toString().endsWith(MOV);
+	}
+
+	private static boolean flag(JsonObject json, String name) {
+		return Json.optional(json, name) != null && Json.bool(json, name);
 	}
 
 	private static int size(JsonObject json, String name) {

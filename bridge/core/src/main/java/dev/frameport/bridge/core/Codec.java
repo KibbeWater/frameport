@@ -6,7 +6,8 @@ import java.util.Locale;
 public enum Codec {
 	H264,
 	H265,
-	AV1;
+	AV1,
+	PRORES;
 
 	public String wireName() {
 		return name().toLowerCase(Locale.ROOT);

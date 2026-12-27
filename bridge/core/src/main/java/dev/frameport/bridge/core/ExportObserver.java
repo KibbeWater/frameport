@@ -10,6 +10,15 @@ public interface ExportObserver {
 
 	void onEncoderStarted(EncoderStart encoder);
 
+	/** The job's scene is staged. No frame has rendered yet. */
+	void onSceneReady();
+
+	/** Called before the closing call if a scene was started, also when it failed. */
+	void onSceneClosed(SceneReport report, boolean worldChanged);
+
+	/** Called before the closing call of an export that rendered. */
+	void onApplied(Applied applied);
+
 	/** {@code done} real frames out of {@code total} have rendered. */
 	void onFrame(int done, int total);
 

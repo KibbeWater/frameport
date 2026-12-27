@@ -11,6 +11,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.ToastManager;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.SectionOcclusionGraph;
+import net.minecraft.client.renderer.extract.LevelExtractor;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -27,11 +29,23 @@ class MixinTest {
 			ExportDoneWindow.FinishedExportEntry.class,
 			FlashbackFFmpegFrameRecorder.class,
 			EditorStateManager.class,
+			LevelExtractor.class,
 			LevelRenderer.class,
 			SectionOcclusionGraph.class,
 			ToastManager.class,
 	})
 	void injectionsApply(Class<?> target) {
+		assertChanged(target);
+	}
+
+	/** Private to Iris, so it can only be named. */
+	@Test
+	void shadowsOfIrisAreHooked() throws ClassNotFoundException {
+		assertChanged(Class.forName("net.irisshaders.iris.shadows.ShadowRenderer", false,
+				MixinTest.class.getClassLoader()));
+	}
+
+	private static void assertChanged(Class<?> target) {
 		assertTrue(Arrays.stream(target.getDeclaredMethods()).anyMatch(m -> m.getName().contains("frameport$")),
 				() -> target + " was loaded without the bridge's changes");
 	}

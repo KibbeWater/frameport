@@ -11,6 +11,7 @@ import com.moulberry.flashback.playback.ReplayServer;
 import dev.frameport.bridge.core.FailureCode;
 import dev.frameport.bridge.core.JobFailure;
 import dev.frameport.bridge.mod.ActiveExport;
+import java.io.IOException;
 import java.util.List;
 import net.minecraft.client.DeltaTracker;
 import org.spongepowered.asm.mixin.Mixin;
@@ -25,6 +26,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class ExportJobMixin {
 	@Shadow
 	private int writtenFrames;
+	@Shadow
+	private double currentTickDouble;
 
 	/** An error would otherwise leave the frame loop and crash the game. */
 	@WrapMethod(method = "run")
@@ -70,6 +73,37 @@ abstract class ExportJobMixin {
 		return export == null ? minimum : Math.max(minimum, export.warmupFrames());
 	}
 
+	@Inject(
+			method = "doExport",
+			at = @At(
+					value = "INVOKE",
+					target = "Lcom/moulberry/flashback/exporting/ExportJob;setup(Lcom/moulberry/flashback/playback/ReplayServer;)V",
+					shift = At.Shift.AFTER))
+	private void frameport$positioned(CallbackInfo ci) throws JobFailure, IOException {
+		ActiveExport export = ActiveExport.of(this);
+		if (export != null) {
+			export.positioned();
+		}
+	}
+
+	@ModifyReturnValue(method = "calculateTicks", at = @At("RETURN"))
+	private static List<?> frameport$trim(List<?> ticks) {
+		ActiveExport export = ActiveExport.running();
+		return export == null ? ticks : export.trim(ticks);
+	}
+
+	@Inject(
+			method = "doExport",
+			at = @At(
+					value = "INVOKE",
+					target = "Lcom/moulberry/flashback/exporting/SaveableFramebufferQueue;take()Lcom/moulberry/flashback/exporting/SaveableFramebuffer;"))
+	private void frameport$frameTaken(CallbackInfo ci) {
+		ActiveExport export = ActiveExport.of(this);
+		if (export != null) {
+			export.frameTaken();
+		}
+	}
+
 	@Shadow
 	private static void finishHiddenFrame() {
 		throw new AssertionError();
@@ -80,15 +114,20 @@ abstract class ExportJobMixin {
 			at = @At(
 					value = "INVOKE",
 					target = "Lcom/moulberry/flashback/exporting/ExportJob;render(Lcom/mojang/blaze3d/pipeline/RenderTarget;Lnet/minecraft/client/DeltaTracker$Timer;)V"))
-	private void frameport$renderComplete(RenderTarget target, DeltaTracker.Timer timer, Operation<Void> original) {
-		original.call(target, timer);
+	private void frameport$renderComplete(RenderTarget target, DeltaTracker.Timer timer, Operation<Void> original)
+			throws JobFailure, IOException {
 		ActiveExport export = ActiveExport.of(this);
-		if (export != null) {
-			export.terrain().complete(() -> {
-				finishHiddenFrame();
-				original.call(target, timer);
-			});
+		if (export == null) {
+			original.call(target, timer);
+			return;
 		}
+		export.beforeRender(currentTickDouble);
+		original.call(target, timer);
+		export.terrain().complete(() -> {
+			finishHiddenFrame();
+			original.call(target, timer);
+		});
+		export.afterRender(currentTickDouble);
 	}
 
 	@Inject(method = "finishFrameNormal", at = @At("HEAD"))

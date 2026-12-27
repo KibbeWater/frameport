@@ -12,6 +12,8 @@ pluginManagement {
 rootProject.name = 'frameport-bridge'
 
 include 'core'
+include 'scene-api'
+include 'example-scene'
 
 // Flashback may not be redistributed, so its jar has to come from the machine that builds the mod.
 def flashbackJar = providers.gradleProperty('FRAMEPORT_FLASHBACK_JAR')
