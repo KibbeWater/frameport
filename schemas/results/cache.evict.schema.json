@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "bytes": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "limit_bytes": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "objects": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "pinned_bytes": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "objects",
+    "bytes",
+    "pinned_bytes",
+    "limit_bytes"
+  ],
+  "title": "CacheInfo",
+  "type": "object"
+}

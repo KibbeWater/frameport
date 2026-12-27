@@ -1,0 +1,285 @@
+{
+  "$defs": {
+    "ApprovalNeed": {
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "label": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/ContentSource"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "digest",
+        "label",
+        "version",
+        "source"
+      ],
+      "type": "object"
+    },
+    "ContentSource": {
+      "description": "Where content comes from. Paths never leave the machine that owns them.",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "modrinth",
+              "type": "string"
+            },
+            "project_id": {
+              "type": "string"
+            },
+            "version_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "project_id",
+            "version_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Imported on the controller. `label` is a display name, not a path.",
+          "properties": {
+            "kind": {
+              "const": "local",
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "label"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Must already be installed on the worker, for example Flashback itself,\nwhose licence does not permit redistribution.",
+          "properties": {
+            "kind": {
+              "const": "worker_provided",
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "label"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Digest": {
+      "description": "Content address: `b3:` followed by 64 lowercase hex digits.",
+      "pattern": "^b3:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "Error": {
+      "properties": {
+        "available": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "details": true,
+        "message": {
+          "description": "Actionable, free of absolute paths and account identifiers.",
+          "type": "string"
+        },
+        "required": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "stage": {
+          "$ref": "#/$defs/Stage"
+        }
+      },
+      "required": [
+        "code",
+        "stage",
+        "message",
+        "retryable"
+      ],
+      "type": "object"
+    },
+    "ErrorCode": {
+      "description": "Stable, machine-readable failure codes. Codes are only ever added.",
+      "enum": [
+        "INVALID_MANIFEST",
+        "INVALID_INPUT",
+        "INPUT_MISSING",
+        "UNSUPPORTED_VERSION",
+        "UNSUPPORTED_SETTING",
+        "UNSUPPORTED_EXTENSION",
+        "UNSAFE_PATH",
+        "LIMIT_EXCEEDED",
+        "NOT_FOUND",
+        "EXTERNAL_ID_CONFLICT",
+        "INVALID_STATE",
+        "AUTHORIZATION_REQUIRED",
+        "PERMISSION_DENIED",
+        "PEER_REVOKED",
+        "PAIRING_FAILED",
+        "WORKER_UNAVAILABLE",
+        "OUTCOME_UNKNOWN",
+        "PROTOCOL_MISMATCH",
+        "PROFILE_MISMATCH",
+        "DEPENDENCY_MISSING",
+        "INSUFFICIENT_DISK",
+        "ACTIVATION_FAILED",
+        "RENDERER_UNAVAILABLE",
+        "RENDER_FAILED",
+        "RENDERER_CRASHED",
+        "OUTPUT_INVALID",
+        "TRANSFER_INTERRUPTED",
+        "DIGEST_MISMATCH",
+        "DESTINATION_EXISTS",
+        "DELIVERY_FAILED",
+        "CANCELLED",
+        "TIMEOUT",
+        "CURSOR_EXPIRED",
+        "STREAM_ERROR",
+        "SERVICE_UNAVAILABLE",
+        "UPDATE_REJECTED",
+        "INTERNAL"
+      ],
+      "type": "string"
+    },
+    "MissingAsset": {
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "label": {
+          "type": "string"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/ContentSource"
+        }
+      },
+      "required": [
+        "digest",
+        "size",
+        "label",
+        "source"
+      ],
+      "type": "object"
+    },
+    "RestartNeed": {
+      "enum": [
+        "none",
+        "reload_resources",
+        "restart_client"
+      ],
+      "type": "string"
+    },
+    "Stage": {
+      "description": "Where in the pipeline a failure happened.",
+      "enum": [
+        "request",
+        "preflight",
+        "queue",
+        "transfer",
+        "prepare",
+        "render",
+        "validate",
+        "return",
+        "publish",
+        "stream"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What a worker needs before it can activate a revision.",
+  "properties": {
+    "approvals": {
+      "description": "Content needing local approval on the worker.",
+      "items": {
+        "$ref": "#/$defs/ApprovalNeed"
+      },
+      "type": "array"
+    },
+    "free_bytes": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "missing": {
+      "items": {
+        "$ref": "#/$defs/MissingAsset"
+      },
+      "type": "array"
+    },
+    "problems": {
+      "items": {
+        "$ref": "#/$defs/Error"
+      },
+      "type": "array"
+    },
+    "ready": {
+      "description": "True when nothing is missing, unapproved or incompatible.",
+      "type": "boolean"
+    },
+    "required_bytes": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "restart": {
+      "$ref": "#/$defs/RestartNeed"
+    },
+    "substitutions": {
+      "description": "Requested values the worker will change, with the reason.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "transfer_bytes": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "ready",
+    "missing",
+    "transfer_bytes",
+    "approvals",
+    "problems",
+    "substitutions",
+    "free_bytes",
+    "required_bytes",
+    "restart"
+  ],
+  "title": "DiffReport",
+  "type": "object"
+}

@@ -1,0 +1,31 @@
+{
+  "$defs": {
+    "AttemptLog": {
+      "properties": {
+        "attempt": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "attempt",
+        "text",
+        "truncated"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "$ref": "#/$defs/AttemptLog"
+  },
+  "title": "Array_of_AttemptLog",
+  "type": "array"
+}

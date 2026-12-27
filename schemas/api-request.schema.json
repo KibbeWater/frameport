@@ -1,0 +1,2054 @@
+{
+  "$defs": {
+    "ApprovalId": {
+      "description": "A pending or decided permission request on a worker.",
+      "type": "string"
+    },
+    "AssetFile": {
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "path": {
+          "description": "`/`-separated path inside the pack.",
+          "type": "string"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "digest",
+        "size"
+      ],
+      "type": "object"
+    },
+    "AssetRef": {
+      "additionalProperties": false,
+      "description": "One content-addressed file.",
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/ContentSource"
+        }
+      },
+      "required": [
+        "digest",
+        "size",
+        "filename",
+        "source"
+      ],
+      "type": "object"
+    },
+    "BatchId": {
+      "description": "An ordered group of jobs submitted together.",
+      "type": "string"
+    },
+    "BatchManifest": {
+      "additionalProperties": false,
+      "description": "Ordered shots sharing one frozen profile.",
+      "properties": {
+        "external_id": {
+          "type": "string"
+        },
+        "schema_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shots": {
+          "items": {
+            "$ref": "#/$defs/ShotManifest"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version",
+        "external_id",
+        "shots"
+      ],
+      "type": "object"
+    },
+    "CameraPose": {
+      "additionalProperties": false,
+      "properties": {
+        "pitch": {
+          "format": "float",
+          "type": "number"
+        },
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        },
+        "yaw": {
+          "format": "float",
+          "type": "number"
+        },
+        "z": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "z",
+        "yaw",
+        "pitch"
+      ],
+      "type": "object"
+    },
+    "ContentSource": {
+      "description": "Where content comes from. Paths never leave the machine that owns them.",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "modrinth",
+              "type": "string"
+            },
+            "project_id": {
+              "type": "string"
+            },
+            "version_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "project_id",
+            "version_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Imported on the controller. `label` is a display name, not a path.",
+          "properties": {
+            "kind": {
+              "const": "local",
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "label"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Must already be installed on the worker, for example Flashback itself,\nwhose licence does not permit redistribution.",
+          "properties": {
+            "kind": {
+              "const": "worker_provided",
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "label"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Cursor": {
+      "description": "Position in the service event journal, written as `evt_<n>`. Strictly increasing.",
+      "pattern": "^evt_[0-9]+$",
+      "type": "string"
+    },
+    "Digest": {
+      "description": "Content address: `b3:` followed by 64 lowercase hex digits.",
+      "pattern": "^b3:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "EncoderPolicy": {
+      "oneOf": [
+        {
+          "description": "libx264 where available, otherwise the worker's first encoder.",
+          "properties": {
+            "policy": {
+              "const": "prefer_software",
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "policy": {
+              "const": "prefer_hardware",
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Fails preflight when the worker lacks it.",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "policy": {
+              "const": "exact",
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy",
+            "name"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ExportDefaults": {
+      "additionalProperties": false,
+      "properties": {
+        "audio": {
+          "type": "boolean"
+        },
+        "bitrate": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "codec": {
+          "$ref": "#/$defs/VideoCodec"
+        },
+        "encoder": {
+          "$ref": "#/$defs/EncoderPolicy"
+        },
+        "fps": {
+          "format": "double",
+          "type": "number"
+        },
+        "height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "supersampling": {
+          "type": "boolean"
+        },
+        "warmup_frames": {
+          "description": "Frames rendered and discarded before the first full take.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "fps",
+        "bitrate",
+        "codec",
+        "encoder",
+        "audio",
+        "warmup_frames",
+        "supersampling"
+      ],
+      "type": "object"
+    },
+    "Extension": {
+      "additionalProperties": false,
+      "description": "Versioned extension payload. `required` extensions the worker lacks are\nrejected before dispatch; optional ones are dropped with a warning.",
+      "properties": {
+        "assets": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Logical name to a path relative to the manifest directory.",
+          "type": "object"
+        },
+        "data": {
+          "default": null
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "type": "object"
+    },
+    "FlashbackSetup": {
+      "additionalProperties": false,
+      "description": "Local administration only.",
+      "properties": {
+        "extra_jvm_args": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "java_executable": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_instance": {
+          "description": "Existing launcher instance to copy from. Treated as read-only.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_instance"
+      ],
+      "type": "object"
+    },
+    "GameSettings": {
+      "additionalProperties": false,
+      "description": "`None` leaves the game default in place.",
+      "properties": {
+        "biome_blend": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "clouds": {
+          "default": null,
+          "description": "`off`, `fast` or `fancy`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "entity_distance": {
+          "default": null,
+          "description": "Multiplier, 0.5 to 5.0.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "graphics": {
+          "default": null,
+          "description": "`fast`, `fancy` or `fabulous`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gui_scale": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "particles": {
+          "default": null,
+          "description": "`all`, `decreased` or `minimal`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pause_on_lost_focus": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "render_distance": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "simulation_distance": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Grant": {
+      "enum": [
+        "allow",
+        "ask",
+        "deny"
+      ],
+      "type": "string"
+    },
+    "ImportKind": {
+      "enum": [
+        "mod",
+        "shader",
+        "resource_pack"
+      ],
+      "type": "string"
+    },
+    "Inputs": {
+      "additionalProperties": false,
+      "properties": {
+        "editor_state": {
+          "description": "Flashback editor state JSON holding the camera track.",
+          "type": "string"
+        },
+        "replay": {
+          "description": "Flashback replay ZIP.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "replay",
+        "editor_state"
+      ],
+      "type": "object"
+    },
+    "JobFilter": {
+      "properties": {
+        "batch_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BatchId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "external_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "limit": {
+          "description": "Newest N, still returned oldest first.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "project": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "states": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/JobState"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "JobId": {
+      "description": "One shot in the queue.",
+      "type": "string"
+    },
+    "JobState": {
+      "enum": [
+        "queued",
+        "waiting_for_worker",
+        "paused",
+        "transferring",
+        "preparing",
+        "rendering",
+        "validating",
+        "returning",
+        "cancelling",
+        "completed",
+        "failed",
+        "cancelled"
+      ],
+      "type": "string"
+    },
+    "ModEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/AssetRef"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Fabric mod ID, for example `sodium`.",
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "enabled",
+        "asset"
+      ],
+      "type": "object"
+    },
+    "OutputFormat": {
+      "enum": [
+        "mp4"
+      ],
+      "type": "string"
+    },
+    "OutputSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "description": "Plain file name, no directories.",
+          "type": "string"
+        },
+        "format": {
+          "$ref": "#/$defs/OutputFormat"
+        }
+      },
+      "required": [
+        "filename",
+        "format"
+      ],
+      "type": "object"
+    },
+    "PackContent": {
+      "description": "A ZIP is one object. A folder is a tree of files, so only changes transfer.",
+      "oneOf": [
+        {
+          "properties": {
+            "asset": {
+              "$ref": "#/$defs/AssetRef"
+            },
+            "kind": {
+              "const": "zip",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "asset"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "files": {
+              "items": {
+                "$ref": "#/$defs/AssetFile"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "folder",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "source": {
+              "$ref": "#/$defs/ContentSource"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "files",
+            "source"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PackEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "$ref": "#/$defs/PackContent"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled",
+        "content"
+      ],
+      "type": "object"
+    },
+    "PeerId": {
+      "description": "Hex BLAKE3 hash of a peer's public key.",
+      "type": "string"
+    },
+    "ProfileId": {
+      "description": "A named, editable profile.",
+      "type": "string"
+    },
+    "ProfileSpec": {
+      "additionalProperties": false,
+      "description": "Editable description of a reproducible Minecraft environment.",
+      "properties": {
+        "config_files": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Text configuration files, keyed by path relative to the game directory.\nOnly paths under `config/` and `shaderpacks/*.txt` are accepted.",
+          "type": "object"
+        },
+        "export": {
+          "$ref": "#/$defs/ExportDefaults",
+          "default": {
+            "audio": true,
+            "bitrate": 32000000,
+            "codec": "h264",
+            "encoder": {
+              "policy": "prefer_software"
+            },
+            "fps": 60.0,
+            "height": 1920,
+            "supersampling": false,
+            "warmup_frames": 60,
+            "width": 1080
+          }
+        },
+        "game": {
+          "$ref": "#/$defs/GameSettings",
+          "default": {
+            "biome_blend": null,
+            "clouds": null,
+            "entity_distance": null,
+            "graphics": null,
+            "gui_scale": null,
+            "particles": null,
+            "pause_on_lost_focus": null,
+            "render_distance": null,
+            "simulation_distance": null
+          }
+        },
+        "mods": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ModEntry"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Unique, for example `cinematic`.",
+          "type": "string"
+        },
+        "renderer": {
+          "type": "string"
+        },
+        "resource_packs": {
+          "default": [],
+          "description": "Highest priority first.",
+          "items": {
+            "$ref": "#/$defs/PackEntry"
+          },
+          "type": "array"
+        },
+        "runtime": {
+          "$ref": "#/$defs/RuntimeSpec"
+        },
+        "schema_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shader": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShaderSelection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "schema_version",
+        "name",
+        "renderer",
+        "runtime"
+      ],
+      "type": "object"
+    },
+    "Roles": {
+      "properties": {
+        "controller": {
+          "type": "boolean"
+        },
+        "worker": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "controller",
+        "worker"
+      ],
+      "type": "object"
+    },
+    "RuntimeSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "fabric_loader": {
+          "type": "string"
+        },
+        "java_major": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_mb": {
+          "description": "Heap limit in MiB.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "minecraft": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "minecraft",
+        "fabric_loader",
+        "java_major",
+        "memory_mb"
+      ],
+      "type": "object"
+    },
+    "Settings": {
+      "additionalProperties": false,
+      "properties": {
+        "automatic_updates": {
+          "default": true,
+          "type": "boolean"
+        },
+        "cache_limit_bytes": {
+          "default": 21474836480,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "device_name": {
+          "default": "Frameport",
+          "type": "string"
+        },
+        "discovery": {
+          "default": true,
+          "type": "boolean"
+        },
+        "flashback": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlashbackSetup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Machine-local renderer setup. Never sent to a peer."
+        },
+        "idle_timeout_seconds": {
+          "default": 600,
+          "description": "Stop a warm renderer after this long without work.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "launch_at_login": {
+          "default": true,
+          "type": "boolean"
+        },
+        "listen_port": {
+          "default": 0,
+          "description": "UDP port for peers. Zero picks one.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_retries": {
+          "default": 2,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notifications": {
+          "default": true,
+          "type": "boolean"
+        },
+        "prevent_sleep_while_rendering": {
+          "default": true,
+          "type": "boolean"
+        },
+        "roles": {
+          "$ref": "#/$defs/Roles",
+          "default": {
+            "controller": true,
+            "worker": false
+          }
+        },
+        "simulated_renderer": {
+          "default": false,
+          "description": "Enables the simulated renderer.",
+          "type": "boolean"
+        },
+        "update_channel": {
+          "$ref": "#/$defs/UpdateChannel",
+          "default": "stable"
+        }
+      },
+      "type": "object"
+    },
+    "ShaderSelection": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "$ref": "#/$defs/PackContent"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "options": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Option overrides, written to the pack's Iris settings file.",
+          "type": "object"
+        },
+        "preset": {
+          "default": null,
+          "description": "Preset named by the pack's own `shaders.properties`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "enabled",
+        "content"
+      ],
+      "type": "object"
+    },
+    "ShotManifest": {
+      "additionalProperties": true,
+      "description": "One shot. Relative input paths resolve against the manifest's directory.",
+      "properties": {
+        "extensions": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Extension"
+          },
+          "description": "Namespaced extra inputs, for example `com.example.actors`.",
+          "type": "object"
+        },
+        "external_id": {
+          "description": "Caller-chosen name. Unique within a project; drives idempotency.",
+          "type": "string"
+        },
+        "inputs": {
+          "$ref": "#/$defs/Inputs"
+        },
+        "output": {
+          "$ref": "#/$defs/OutputSpec"
+        },
+        "profile": {
+          "description": "Profile name or ID. Bound to a frozen revision at submission.",
+          "type": "string"
+        },
+        "renderer": {
+          "description": "For example `minecraft.flashback`.",
+          "type": "string"
+        },
+        "schema_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "settings": {
+          "$ref": "#/$defs/ShotSettings"
+        }
+      },
+      "required": [
+        "schema_version",
+        "external_id",
+        "renderer",
+        "profile",
+        "inputs",
+        "settings",
+        "output"
+      ],
+      "type": "object"
+    },
+    "ShotSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "audio": {
+          "default": false,
+          "type": "boolean"
+        },
+        "bitrate": {
+          "description": "Overrides the profile's bitrate, in bits per second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "encoder": {
+          "description": "Exact encoder name, for example `libx264`. Never silently replaced.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end_tick": {
+          "description": "Last replay tick. See `frame_count` for the boundary rule.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fps": {
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 1.0,
+          "type": "number"
+        },
+        "height": {
+          "format": "uint32",
+          "maximum": 16384,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "initial_camera": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CameraPose"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Used before the first camera keyframe."
+        },
+        "start_tick": {
+          "description": "First replay tick, inclusive. There are 20 ticks per second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "format": "uint32",
+          "maximum": 16384,
+          "minimum": 2,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "fps",
+        "start_tick",
+        "end_tick"
+      ],
+      "type": "object"
+    },
+    "StopMode": {
+      "oneOf": [
+        {
+          "const": "drain",
+          "description": "Finish the active shot and its delivery first.",
+          "type": "string"
+        },
+        {
+          "const": "now",
+          "description": "Stop now. Active work is recovered on the next start.",
+          "type": "string"
+        }
+      ]
+    },
+    "SubmitBatch": {
+      "properties": {
+        "base_dir": {
+          "type": "string"
+        },
+        "manifest": {
+          "$ref": "#/$defs/BatchManifest"
+        },
+        "output_dir": {
+          "type": "string"
+        },
+        "output_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "worker": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "manifest",
+        "base_dir",
+        "output_dir"
+      ],
+      "type": "object"
+    },
+    "SubmitShot": {
+      "description": "The service reads and snapshots inputs from `base_dir`, an absolute path.",
+      "properties": {
+        "base_dir": {
+          "type": "string"
+        },
+        "manifest": {
+          "$ref": "#/$defs/ShotManifest"
+        },
+        "output_dir": {
+          "description": "Absolute destination directory. Optional when validating.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "output_label": {
+          "description": "How to spell `output_dir` in artifact paths, for example `./renders`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project": {
+          "description": "Overrides the default project scope.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "worker": {
+          "description": "Peer ID, unique peer name or `local`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "manifest",
+        "base_dir"
+      ],
+      "type": "object"
+    },
+    "UpdateChannel": {
+      "enum": [
+        "stable",
+        "beta"
+      ],
+      "type": "string"
+    },
+    "VideoCodec": {
+      "enum": [
+        "h264",
+        "h265",
+        "av1"
+      ],
+      "type": "string"
+    },
+    "WatchRequest": {
+      "description": "With no job or batch the stream covers everything and never ends.",
+      "properties": {
+        "after": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Cursor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Resume after this event. Without it the snapshot is authoritative.\n`CURSOR_EXPIRED` if the journal no longer reaches back this far."
+        },
+        "batch_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BatchId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "job_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JobId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "progress": {
+          "default": false,
+          "type": "boolean"
+        },
+        "terminal_only": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "description": "-> `Status`",
+      "properties": {
+        "method": {
+          "const": "status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `Vec<WorkerEntry>`",
+      "properties": {
+        "method": {
+          "const": "workers.list",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `Capabilities`",
+      "properties": {
+        "method": {
+          "const": "capabilities",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `Vec<ProfileRevision>`, the newest revision of each profile",
+      "properties": {
+        "method": {
+          "const": "profiles.list",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `ProfileRevision`",
+      "properties": {
+        "method": {
+          "const": "profiles.get",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "profile": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "profile"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Creates the profile, or a new revision if content changed. -> `ProfileRevision`",
+      "properties": {
+        "method": {
+          "const": "profiles.save",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "spec": {
+              "$ref": "#/$defs/ProfileSpec"
+            }
+          },
+          "required": [
+            "spec"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Refused while a job uses it. -> `Empty`",
+      "properties": {
+        "method": {
+          "const": "profiles.delete",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "profile_id": {
+              "$ref": "#/$defs/ProfileId"
+            }
+          },
+          "required": [
+            "profile_id"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `DiffReport`",
+      "properties": {
+        "method": {
+          "const": "profiles.diff",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "profile": {
+              "type": "string"
+            },
+            "worker": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "profile",
+            "worker"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Transfers and activates, requesting approvals as needed. -> `DiffReport`",
+      "properties": {
+        "method": {
+          "const": "profiles.sync",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "profile": {
+              "type": "string"
+            },
+            "worker": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "profile",
+            "worker"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Copies a local file or folder into the object store. -> `ImportResult`",
+      "properties": {
+        "method": {
+          "const": "assets.import",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "kind": {
+              "$ref": "#/$defs/ImportKind"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "kind"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Optional network call. -> `Vec<CatalogProject>`",
+      "properties": {
+        "method": {
+          "const": "catalog.search",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "kind": {
+              "$ref": "#/$defs/ImportKind"
+            },
+            "minecraft": {
+              "type": "string"
+            },
+            "query": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "query",
+            "kind",
+            "minecraft"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Resolves and downloads a pinned release with dependencies. -> `Vec<ModEntry>`",
+      "properties": {
+        "method": {
+          "const": "catalog.resolve",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "minecraft": {
+              "type": "string"
+            },
+            "project_id": {
+              "type": "string"
+            },
+            "version_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "project_id",
+            "minecraft"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `ValidationReport`",
+      "properties": {
+        "method": {
+          "const": "validate",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/SubmitShot"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Durable once this returns. -> `Submitted`",
+      "properties": {
+        "method": {
+          "const": "submit",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/SubmitShot"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `Submitted`",
+      "properties": {
+        "method": {
+          "const": "submit_batch",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/SubmitBatch"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `Job`",
+      "properties": {
+        "method": {
+          "const": "jobs.get",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "job_id": {
+              "$ref": "#/$defs/JobId"
+            }
+          },
+          "required": [
+            "job_id"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `Vec<Job>`, oldest first",
+      "properties": {
+        "method": {
+          "const": "jobs.list",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/JobFilter"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Returns before the worker confirms. -> `Job`",
+      "properties": {
+        "method": {
+          "const": "jobs.cancel",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "job_id": {
+              "$ref": "#/$defs/JobId"
+            }
+          },
+          "required": [
+            "job_id"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "New attempt on the frozen job. -> `Job`",
+      "properties": {
+        "method": {
+          "const": "jobs.retry",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "job_id": {
+              "$ref": "#/$defs/JobId"
+            }
+          },
+          "required": [
+            "job_id"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Queues new attempts for failed and cancelled members only. -> `Vec<Job>`",
+      "properties": {
+        "method": {
+          "const": "batches.retry_failed",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "batch_id": {
+              "$ref": "#/$defs/BatchId"
+            }
+          },
+          "required": [
+            "batch_id"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Copies a finished result elsewhere. -> `Artifacts`",
+      "properties": {
+        "method": {
+          "const": "jobs.fetch",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "job_id": {
+              "$ref": "#/$defs/JobId"
+            },
+            "output": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "job_id",
+            "output"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `Vec<AttemptLog>`",
+      "properties": {
+        "method": {
+          "const": "jobs.logs",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "attempt": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "job_id": {
+              "$ref": "#/$defs/JobId"
+            }
+          },
+          "required": [
+            "job_id"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Streams. See the module documentation.",
+      "properties": {
+        "method": {
+          "const": "watch",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/WatchRequest"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Lets the active shot finish. -> `Status`",
+      "properties": {
+        "method": {
+          "const": "queue.pause",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `Status`",
+      "properties": {
+        "method": {
+          "const": "queue.resume",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `Vec<PeerRecord>`",
+      "properties": {
+        "method": {
+          "const": "devices.list",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `Discovery`",
+      "properties": {
+        "method": {
+          "const": "devices.discover",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Shows a code here for the other device to enter. -> `PairingSession`",
+      "properties": {
+        "method": {
+          "const": "devices.pair_listen",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Uses the code shown on the other device. -> `PeerRecord`",
+      "properties": {
+        "method": {
+          "const": "devices.pair_connect",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "code": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "address",
+            "code"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `Empty`",
+      "properties": {
+        "method": {
+          "const": "devices.pair_cancel",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Takes effect at once, closing live connections. -> `Empty`",
+      "properties": {
+        "method": {
+          "const": "devices.revoke",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "peer_id": {
+              "$ref": "#/$defs/PeerId"
+            }
+          },
+          "required": [
+            "peer_id"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `PeerRecord`",
+      "properties": {
+        "method": {
+          "const": "devices.set_permissions",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "peer_id": {
+              "$ref": "#/$defs/PeerId"
+            },
+            "permissions": {
+              "additionalProperties": {
+                "$ref": "#/$defs/Grant"
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "peer_id",
+            "permissions"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `Vec<Approval>`",
+      "properties": {
+        "method": {
+          "const": "approvals.list",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "pending_only": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "pending_only"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Local user only. -> `Approval`",
+      "properties": {
+        "method": {
+          "const": "approvals.decide",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "approval_id": {
+              "$ref": "#/$defs/ApprovalId"
+            },
+            "grant": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "approval_id",
+            "grant"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `CacheInfo`",
+      "properties": {
+        "method": {
+          "const": "cache.info",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Evicts unpinned objects by last use. -> `CacheInfo`",
+      "properties": {
+        "method": {
+          "const": "cache.evict",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "target_bytes": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "target_bytes"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `Settings`",
+      "properties": {
+        "method": {
+          "const": "settings.get",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `Settings`",
+      "properties": {
+        "method": {
+          "const": "settings.set",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/Settings"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Redacted text for review before sharing. -> `SupportBundle`",
+      "properties": {
+        "method": {
+          "const": "support.preview",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "-> `Empty`, then the service exits",
+      "properties": {
+        "method": {
+          "const": "service.stop",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "mode": {
+              "$ref": "#/$defs/StopMode"
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    }
+  ],
+  "properties": {
+    "api_version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "id": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "api_version",
+    "id"
+  ],
+  "title": "RequestFrame",
+  "type": "object"
+}

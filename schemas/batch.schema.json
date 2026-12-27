@@ -1,0 +1,256 @@
+{
+  "$defs": {
+    "CameraPose": {
+      "additionalProperties": false,
+      "properties": {
+        "pitch": {
+          "format": "float",
+          "type": "number"
+        },
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        },
+        "yaw": {
+          "format": "float",
+          "type": "number"
+        },
+        "z": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "z",
+        "yaw",
+        "pitch"
+      ],
+      "type": "object"
+    },
+    "Extension": {
+      "additionalProperties": false,
+      "description": "Versioned extension payload. `required` extensions the worker lacks are\nrejected before dispatch; optional ones are dropped with a warning.",
+      "properties": {
+        "assets": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Logical name to a path relative to the manifest directory.",
+          "type": "object"
+        },
+        "data": {
+          "default": null
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "type": "object"
+    },
+    "Inputs": {
+      "additionalProperties": false,
+      "properties": {
+        "editor_state": {
+          "description": "Flashback editor state JSON holding the camera track.",
+          "type": "string"
+        },
+        "replay": {
+          "description": "Flashback replay ZIP.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "replay",
+        "editor_state"
+      ],
+      "type": "object"
+    },
+    "OutputFormat": {
+      "enum": [
+        "mp4"
+      ],
+      "type": "string"
+    },
+    "OutputSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "description": "Plain file name, no directories.",
+          "type": "string"
+        },
+        "format": {
+          "$ref": "#/$defs/OutputFormat"
+        }
+      },
+      "required": [
+        "filename",
+        "format"
+      ],
+      "type": "object"
+    },
+    "ShotManifest": {
+      "additionalProperties": true,
+      "description": "One shot. Relative input paths resolve against the manifest's directory.",
+      "properties": {
+        "extensions": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Extension"
+          },
+          "description": "Namespaced extra inputs, for example `com.example.actors`.",
+          "type": "object"
+        },
+        "external_id": {
+          "description": "Caller-chosen name. Unique within a project; drives idempotency.",
+          "type": "string"
+        },
+        "inputs": {
+          "$ref": "#/$defs/Inputs"
+        },
+        "output": {
+          "$ref": "#/$defs/OutputSpec"
+        },
+        "profile": {
+          "description": "Profile name or ID. Bound to a frozen revision at submission.",
+          "type": "string"
+        },
+        "renderer": {
+          "description": "For example `minecraft.flashback`.",
+          "type": "string"
+        },
+        "schema_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "settings": {
+          "$ref": "#/$defs/ShotSettings"
+        }
+      },
+      "required": [
+        "schema_version",
+        "external_id",
+        "renderer",
+        "profile",
+        "inputs",
+        "settings",
+        "output"
+      ],
+      "type": "object"
+    },
+    "ShotSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "audio": {
+          "default": false,
+          "type": "boolean"
+        },
+        "bitrate": {
+          "description": "Overrides the profile's bitrate, in bits per second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "encoder": {
+          "description": "Exact encoder name, for example `libx264`. Never silently replaced.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end_tick": {
+          "description": "Last replay tick. See `frame_count` for the boundary rule.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fps": {
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 1.0,
+          "type": "number"
+        },
+        "height": {
+          "format": "uint32",
+          "maximum": 16384,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "initial_camera": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CameraPose"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Used before the first camera keyframe."
+        },
+        "start_tick": {
+          "description": "First replay tick, inclusive. There are 20 ticks per second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "format": "uint32",
+          "maximum": 16384,
+          "minimum": 2,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "fps",
+        "start_tick",
+        "end_tick"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Ordered shots sharing one frozen profile.",
+  "properties": {
+    "external_id": {
+      "type": "string"
+    },
+    "schema_version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "shots": {
+      "items": {
+        "$ref": "#/$defs/ShotManifest"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "external_id",
+    "shots"
+  ],
+  "title": "BatchManifest",
+  "type": "object"
+}

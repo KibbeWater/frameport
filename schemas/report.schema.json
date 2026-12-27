@@ -1,0 +1,467 @@
+{
+  "$defs": {
+    "CameraPose": {
+      "additionalProperties": false,
+      "properties": {
+        "pitch": {
+          "format": "float",
+          "type": "number"
+        },
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        },
+        "yaw": {
+          "format": "float",
+          "type": "number"
+        },
+        "z": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "z",
+        "yaw",
+        "pitch"
+      ],
+      "type": "object"
+    },
+    "Digest": {
+      "description": "Content address: `b3:` followed by 64 lowercase hex digits.",
+      "pattern": "^b3:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "Extension": {
+      "additionalProperties": false,
+      "description": "Versioned extension payload. `required` extensions the worker lacks are\nrejected before dispatch; optional ones are dropped with a warning.",
+      "properties": {
+        "assets": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Logical name to a path relative to the manifest directory.",
+          "type": "object"
+        },
+        "data": {
+          "default": null
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "type": "object"
+    },
+    "Inputs": {
+      "additionalProperties": false,
+      "properties": {
+        "editor_state": {
+          "description": "Flashback editor state JSON holding the camera track.",
+          "type": "string"
+        },
+        "replay": {
+          "description": "Flashback replay ZIP.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "replay",
+        "editor_state"
+      ],
+      "type": "object"
+    },
+    "JobId": {
+      "description": "One shot in the queue.",
+      "type": "string"
+    },
+    "MediaCheck": {
+      "properties": {
+        "discrepancies": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "info": {
+          "$ref": "#/$defs/MediaInfo"
+        },
+        "passed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "info",
+        "passed",
+        "discrepancies"
+      ],
+      "type": "object"
+    },
+    "MediaInfo": {
+      "description": "Technical facts measured from a media file.",
+      "properties": {
+        "audio": {
+          "type": "boolean"
+        },
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "decoded": {
+          "description": "Representative frames were decoded, not just indexed.",
+          "type": "boolean"
+        },
+        "digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "duration_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "fps": {
+          "format": "double",
+          "type": "number"
+        },
+        "frames": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "video_codec": {
+          "type": "string"
+        },
+        "width": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bytes",
+        "digest",
+        "width",
+        "height",
+        "fps",
+        "duration_seconds",
+        "video_codec",
+        "audio",
+        "decoded"
+      ],
+      "type": "object"
+    },
+    "OutputFormat": {
+      "enum": [
+        "mp4"
+      ],
+      "type": "string"
+    },
+    "OutputSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "description": "Plain file name, no directories.",
+          "type": "string"
+        },
+        "format": {
+          "$ref": "#/$defs/OutputFormat"
+        }
+      },
+      "required": [
+        "filename",
+        "format"
+      ],
+      "type": "object"
+    },
+    "ShotManifest": {
+      "additionalProperties": true,
+      "description": "One shot. Relative input paths resolve against the manifest's directory.",
+      "properties": {
+        "extensions": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Extension"
+          },
+          "description": "Namespaced extra inputs, for example `com.example.actors`.",
+          "type": "object"
+        },
+        "external_id": {
+          "description": "Caller-chosen name. Unique within a project; drives idempotency.",
+          "type": "string"
+        },
+        "inputs": {
+          "$ref": "#/$defs/Inputs"
+        },
+        "output": {
+          "$ref": "#/$defs/OutputSpec"
+        },
+        "profile": {
+          "description": "Profile name or ID. Bound to a frozen revision at submission.",
+          "type": "string"
+        },
+        "renderer": {
+          "description": "For example `minecraft.flashback`.",
+          "type": "string"
+        },
+        "schema_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "settings": {
+          "$ref": "#/$defs/ShotSettings"
+        }
+      },
+      "required": [
+        "schema_version",
+        "external_id",
+        "renderer",
+        "profile",
+        "inputs",
+        "settings",
+        "output"
+      ],
+      "type": "object"
+    },
+    "ShotSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "audio": {
+          "default": false,
+          "type": "boolean"
+        },
+        "bitrate": {
+          "description": "Overrides the profile's bitrate, in bits per second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "encoder": {
+          "description": "Exact encoder name, for example `libx264`. Never silently replaced.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end_tick": {
+          "description": "Last replay tick. See `frame_count` for the boundary rule.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fps": {
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 1.0,
+          "type": "number"
+        },
+        "height": {
+          "format": "uint32",
+          "maximum": 16384,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "initial_camera": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CameraPose"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Used before the first camera keyframe."
+        },
+        "start_tick": {
+          "description": "First replay tick, inclusive. There are 20 ticks per second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "format": "uint32",
+          "maximum": 16384,
+          "minimum": 2,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "fps",
+        "start_tick",
+        "end_tick"
+      ],
+      "type": "object"
+    },
+    "Timing": {
+      "description": "Milliseconds spent in each stage. Unmeasured stages are `null`.",
+      "properties": {
+        "export_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "queued_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "return_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "startup_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "total_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "transfer_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "validation_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "warmup_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Written next to the MP4 as JSON before the MP4 is published.",
+  "properties": {
+    "attempt": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "encoder": {
+      "description": "The encoder that ran, not the one requested.",
+      "type": "string"
+    },
+    "external_id": {
+      "type": "string"
+    },
+    "input_digest": {
+      "$ref": "#/$defs/Digest"
+    },
+    "job_id": {
+      "$ref": "#/$defs/JobId"
+    },
+    "log": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "manifest": {
+      "$ref": "#/$defs/ShotManifest"
+    },
+    "media": {
+      "$ref": "#/$defs/MediaCheck"
+    },
+    "profile_revision": {
+      "$ref": "#/$defs/Digest"
+    },
+    "renderer": {
+      "type": "string"
+    },
+    "renderer_version": {
+      "type": "string"
+    },
+    "schema_version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "substitutions": {
+      "description": "Settings that differ from the request, with reasons.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "timing": {
+      "$ref": "#/$defs/Timing"
+    }
+  },
+  "required": [
+    "schema_version",
+    "job_id",
+    "external_id",
+    "attempt",
+    "manifest",
+    "profile_revision",
+    "input_digest",
+    "renderer",
+    "renderer_version",
+    "encoder",
+    "media",
+    "substitutions",
+    "timing"
+  ],
+  "title": "RenderReport",
+  "type": "object"
+}

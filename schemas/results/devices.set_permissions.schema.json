@@ -1,0 +1,91 @@
+{
+  "$defs": {
+    "Grant": {
+      "enum": [
+        "allow",
+        "ask",
+        "deny"
+      ],
+      "type": "string"
+    },
+    "PeerId": {
+      "description": "Hex BLAKE3 hash of a peer's public key.",
+      "type": "string"
+    },
+    "Roles": {
+      "properties": {
+        "controller": {
+          "type": "boolean"
+        },
+        "worker": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "controller",
+        "worker"
+      ],
+      "type": "object"
+    },
+    "Timestamp": {
+      "description": "Wall-clock timestamp in RFC 3339 form, UTC.",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "addresses": {
+      "description": "Last working `host:port` hints, most recent first.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "connected": {
+      "type": "boolean"
+    },
+    "id": {
+      "$ref": "#/$defs/PeerId"
+    },
+    "last_seen": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Timestamp"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "paired_at": {
+      "$ref": "#/$defs/Timestamp"
+    },
+    "permissions": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Grant"
+      },
+      "type": "object"
+    },
+    "revoked": {
+      "type": "boolean"
+    },
+    "roles": {
+      "$ref": "#/$defs/Roles"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "paired_at",
+    "addresses",
+    "permissions",
+    "revoked",
+    "connected",
+    "roles"
+  ],
+  "title": "PeerRecord",
+  "type": "object"
+}

@@ -1,0 +1,835 @@
+{
+  "$defs": {
+    "ApprovalId": {
+      "description": "A pending or decided permission request on a worker.",
+      "type": "string"
+    },
+    "Artifacts": {
+      "description": "Paths on the controller, relative to the caller's `--output` as given.",
+      "properties": {
+        "log": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "report": {
+          "type": "string"
+        },
+        "video": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "video",
+        "report"
+      ],
+      "type": "object"
+    },
+    "BatchId": {
+      "description": "An ordered group of jobs submitted together.",
+      "type": "string"
+    },
+    "BatchSummary": {
+      "properties": {
+        "cancelled": {
+          "items": {
+            "$ref": "#/$defs/JobId"
+          },
+          "type": "array"
+        },
+        "completed": {
+          "items": {
+            "$ref": "#/$defs/JobId"
+          },
+          "type": "array"
+        },
+        "failed": {
+          "items": {
+            "$ref": "#/$defs/JobId"
+          },
+          "type": "array"
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total",
+        "completed",
+        "failed",
+        "cancelled"
+      ],
+      "type": "object"
+    },
+    "Cursor": {
+      "description": "Position in the service event journal, written as `evt_<n>`. Strictly increasing.",
+      "pattern": "^evt_[0-9]+$",
+      "type": "string"
+    },
+    "Digest": {
+      "description": "Content address: `b3:` followed by 64 lowercase hex digits.",
+      "pattern": "^b3:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "Error": {
+      "properties": {
+        "available": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "details": true,
+        "message": {
+          "description": "Actionable, free of absolute paths and account identifiers.",
+          "type": "string"
+        },
+        "required": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "stage": {
+          "$ref": "#/$defs/Stage"
+        }
+      },
+      "required": [
+        "code",
+        "stage",
+        "message",
+        "retryable"
+      ],
+      "type": "object"
+    },
+    "ErrorCode": {
+      "description": "Stable, machine-readable failure codes. Codes are only ever added.",
+      "enum": [
+        "INVALID_MANIFEST",
+        "INVALID_INPUT",
+        "INPUT_MISSING",
+        "UNSUPPORTED_VERSION",
+        "UNSUPPORTED_SETTING",
+        "UNSUPPORTED_EXTENSION",
+        "UNSAFE_PATH",
+        "LIMIT_EXCEEDED",
+        "NOT_FOUND",
+        "EXTERNAL_ID_CONFLICT",
+        "INVALID_STATE",
+        "AUTHORIZATION_REQUIRED",
+        "PERMISSION_DENIED",
+        "PEER_REVOKED",
+        "PAIRING_FAILED",
+        "WORKER_UNAVAILABLE",
+        "OUTCOME_UNKNOWN",
+        "PROTOCOL_MISMATCH",
+        "PROFILE_MISMATCH",
+        "DEPENDENCY_MISSING",
+        "INSUFFICIENT_DISK",
+        "ACTIVATION_FAILED",
+        "RENDERER_UNAVAILABLE",
+        "RENDER_FAILED",
+        "RENDERER_CRASHED",
+        "OUTPUT_INVALID",
+        "TRANSFER_INTERRUPTED",
+        "DIGEST_MISMATCH",
+        "DESTINATION_EXISTS",
+        "DELIVERY_FAILED",
+        "CANCELLED",
+        "TIMEOUT",
+        "CURSOR_EXPIRED",
+        "STREAM_ERROR",
+        "SERVICE_UNAVAILABLE",
+        "UPDATE_REJECTED",
+        "INTERNAL"
+      ],
+      "type": "string"
+    },
+    "Event": {
+      "oneOf": [
+        {
+          "properties": {
+            "attempt": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "batch_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "job_id": {
+              "$ref": "#/$defs/JobId"
+            },
+            "state": {
+              "$ref": "#/$defs/JobState"
+            },
+            "type": {
+              "const": "job.state",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "job_id",
+            "attempt",
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Rate limited. Never persisted, so its cursor is the last journaled one.",
+          "properties": {
+            "attempt": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "batch_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "job_id": {
+              "$ref": "#/$defs/JobId"
+            },
+            "progress": {
+              "$ref": "#/$defs/Progress"
+            },
+            "state": {
+              "$ref": "#/$defs/JobState"
+            },
+            "type": {
+              "const": "job.progress",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "job_id",
+            "attempt",
+            "state",
+            "progress"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Sent only after local verification and atomic publication.",
+          "properties": {
+            "artifacts": {
+              "$ref": "#/$defs/Artifacts"
+            },
+            "attempt": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "batch_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "job_id": {
+              "$ref": "#/$defs/JobId"
+            },
+            "type": {
+              "const": "job.completed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "job_id",
+            "attempt",
+            "artifacts"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "attempt": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "batch_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "error": {
+              "$ref": "#/$defs/Error"
+            },
+            "job_id": {
+              "$ref": "#/$defs/JobId"
+            },
+            "type": {
+              "const": "job.failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "job_id",
+            "attempt",
+            "error"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "attempt": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "batch_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "error": {
+              "$ref": "#/$defs/Error"
+            },
+            "job_id": {
+              "$ref": "#/$defs/JobId"
+            },
+            "type": {
+              "const": "job.cancelled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "job_id",
+            "attempt",
+            "error"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Every member is terminal. Repeats if a retried member finishes again.",
+          "properties": {
+            "batch_id": {
+              "$ref": "#/$defs/BatchId"
+            },
+            "summary": {
+              "$ref": "#/$defs/BatchSummary"
+            },
+            "type": {
+              "const": "batch.finished",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "batch_id",
+            "summary"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "paused": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "queue.changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "paused"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "connected": {
+              "type": "boolean"
+            },
+            "peer_id": {
+              "$ref": "#/$defs/PeerId"
+            },
+            "type": {
+              "const": "worker.connection",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "peer_id",
+            "connected"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "approval_id": {
+              "$ref": "#/$defs/ApprovalId"
+            },
+            "label": {
+              "type": "string"
+            },
+            "type": {
+              "const": "approval.requested",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "approval_id",
+            "label"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "approval_id": {
+              "$ref": "#/$defs/ApprovalId"
+            },
+            "granted": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "approval.decided",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "approval_id",
+            "granted"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "cursor": {
+          "$ref": "#/$defs/Cursor",
+          "description": "Unique, ordered event ID. Pass to `--after` to resume."
+        },
+        "schema_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema_version",
+        "cursor",
+        "at"
+      ],
+      "type": "object"
+    },
+    "Job": {
+      "properties": {
+        "artifacts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Artifacts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "attempt": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "batch_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BatchId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "batch_index": {
+          "default": 0,
+          "description": "Position inside the batch, from zero.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "cursor": {
+          "$ref": "#/$defs/Cursor",
+          "description": "Journal position of the newest event for this job."
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Error"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "external_id": {
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/JobId"
+        },
+        "input_digest": {
+          "$ref": "#/$defs/Digest",
+          "description": "Covers the manifest and every snapshotted input."
+        },
+        "profile_revision": {
+          "$ref": "#/$defs/Digest"
+        },
+        "progress": {
+          "$ref": "#/$defs/Progress"
+        },
+        "project": {
+          "description": "Scope for idempotency. Defaults to the canonical manifest directory's digest.",
+          "type": "string"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/JobState"
+        },
+        "updated_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "worker": {
+          "$ref": "#/$defs/WorkerTarget"
+        },
+        "worker_connected": {
+          "description": "Tracked separately from `state`, which is the last confirmed state.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "external_id",
+        "project",
+        "state",
+        "attempt",
+        "input_digest",
+        "profile_revision",
+        "worker",
+        "worker_connected",
+        "created_at",
+        "updated_at",
+        "progress",
+        "cursor"
+      ],
+      "type": "object"
+    },
+    "JobId": {
+      "description": "One shot in the queue.",
+      "type": "string"
+    },
+    "JobState": {
+      "enum": [
+        "queued",
+        "waiting_for_worker",
+        "paused",
+        "transferring",
+        "preparing",
+        "rendering",
+        "validating",
+        "returning",
+        "cancelling",
+        "completed",
+        "failed",
+        "cancelled"
+      ],
+      "type": "string"
+    },
+    "PeerId": {
+      "description": "Hex BLAKE3 hash of a peer's public key.",
+      "type": "string"
+    },
+    "Progress": {
+      "description": "Unknown values stay `null`. Nothing here is estimated.",
+      "properties": {
+        "bytes_received": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes_sent": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes_to_receive": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes_to_send": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "eta_seconds": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "frames_done": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "frames_total": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "render_fps": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Stage": {
+      "description": "Where in the pipeline a failure happened.",
+      "enum": [
+        "request",
+        "preflight",
+        "queue",
+        "transfer",
+        "prepare",
+        "render",
+        "validate",
+        "return",
+        "publish",
+        "stream"
+      ],
+      "type": "string"
+    },
+    "Timestamp": {
+      "description": "Wall-clock timestamp in RFC 3339 form, UTC.",
+      "type": "string"
+    },
+    "WatchSnapshot": {
+      "description": "Consistent with `cursor`. Without `after`, the service follows it with the\nterminal events of targets that had already finished.",
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "jobs": {
+          "items": {
+            "$ref": "#/$defs/Job"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "cursor",
+        "jobs"
+      ],
+      "type": "object"
+    },
+    "WorkerTarget": {
+      "description": "Which side of the pair should do the work.",
+      "oneOf": [
+        {
+          "const": "local",
+          "description": "This machine, through the same queue.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "peer": {
+              "$ref": "#/$defs/PeerId"
+            }
+          },
+          "required": [
+            "peer"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "description": "The method's result type is given on each `Request` variant.",
+      "properties": {
+        "data": true,
+        "kind": {
+          "const": "result",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "data"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/Error"
+        },
+        "kind": {
+          "const": "error",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "data"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/WatchSnapshot"
+        },
+        "kind": {
+          "const": "snapshot",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "data"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/Event"
+        },
+        "kind": {
+          "const": "event",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "data"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "heartbeat",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "end",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    }
+  ],
+  "properties": {
+    "id": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "title": "ResponseFrame",
+  "type": "object"
+}

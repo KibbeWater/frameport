@@ -1,0 +1,134 @@
+{
+  "$defs": {
+    "Approval": {
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "granted": {
+          "description": "`None` while pending.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/ApprovalId"
+        },
+        "label": {
+          "type": "string"
+        },
+        "peer_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PeerId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "requested_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "source": {
+          "$ref": "#/$defs/ContentSource"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "digest",
+        "label",
+        "version",
+        "source",
+        "requested_at"
+      ],
+      "type": "object"
+    },
+    "ApprovalId": {
+      "description": "A pending or decided permission request on a worker.",
+      "type": "string"
+    },
+    "ContentSource": {
+      "description": "Where content comes from. Paths never leave the machine that owns them.",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "modrinth",
+              "type": "string"
+            },
+            "project_id": {
+              "type": "string"
+            },
+            "version_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "project_id",
+            "version_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Imported on the controller. `label` is a display name, not a path.",
+          "properties": {
+            "kind": {
+              "const": "local",
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "label"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Must already be installed on the worker, for example Flashback itself,\nwhose licence does not permit redistribution.",
+          "properties": {
+            "kind": {
+              "const": "worker_provided",
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "label"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Digest": {
+      "description": "Content address: `b3:` followed by 64 lowercase hex digits.",
+      "pattern": "^b3:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "PeerId": {
+      "description": "Hex BLAKE3 hash of a peer's public key.",
+      "type": "string"
+    },
+    "Timestamp": {
+      "description": "Wall-clock timestamp in RFC 3339 form, UTC.",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "$ref": "#/$defs/Approval"
+  },
+  "title": "Array_of_Approval",
+  "type": "array"
+}

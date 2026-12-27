@@ -1,0 +1,330 @@
+{
+  "$defs": {
+    "Error": {
+      "properties": {
+        "available": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "details": true,
+        "message": {
+          "description": "Actionable, free of absolute paths and account identifiers.",
+          "type": "string"
+        },
+        "required": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "stage": {
+          "$ref": "#/$defs/Stage"
+        }
+      },
+      "required": [
+        "code",
+        "stage",
+        "message",
+        "retryable"
+      ],
+      "type": "object"
+    },
+    "ErrorCode": {
+      "description": "Stable, machine-readable failure codes. Codes are only ever added.",
+      "enum": [
+        "INVALID_MANIFEST",
+        "INVALID_INPUT",
+        "INPUT_MISSING",
+        "UNSUPPORTED_VERSION",
+        "UNSUPPORTED_SETTING",
+        "UNSUPPORTED_EXTENSION",
+        "UNSAFE_PATH",
+        "LIMIT_EXCEEDED",
+        "NOT_FOUND",
+        "EXTERNAL_ID_CONFLICT",
+        "INVALID_STATE",
+        "AUTHORIZATION_REQUIRED",
+        "PERMISSION_DENIED",
+        "PEER_REVOKED",
+        "PAIRING_FAILED",
+        "WORKER_UNAVAILABLE",
+        "OUTCOME_UNKNOWN",
+        "PROTOCOL_MISMATCH",
+        "PROFILE_MISMATCH",
+        "DEPENDENCY_MISSING",
+        "INSUFFICIENT_DISK",
+        "ACTIVATION_FAILED",
+        "RENDERER_UNAVAILABLE",
+        "RENDER_FAILED",
+        "RENDERER_CRASHED",
+        "OUTPUT_INVALID",
+        "TRANSFER_INTERRUPTED",
+        "DIGEST_MISMATCH",
+        "DESTINATION_EXISTS",
+        "DELIVERY_FAILED",
+        "CANCELLED",
+        "TIMEOUT",
+        "CURSOR_EXPIRED",
+        "STREAM_ERROR",
+        "SERVICE_UNAVAILABLE",
+        "UPDATE_REJECTED",
+        "INTERNAL"
+      ],
+      "type": "string"
+    },
+    "Grant": {
+      "enum": [
+        "allow",
+        "ask",
+        "deny"
+      ],
+      "type": "string"
+    },
+    "PeerId": {
+      "description": "Hex BLAKE3 hash of a peer's public key.",
+      "type": "string"
+    },
+    "RendererInfo": {
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "encoders": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "extensions": {
+          "additionalProperties": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "Extension name to newest supported version.",
+          "type": "object"
+        },
+        "id": {
+          "type": "string"
+        },
+        "max_height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_width": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "problems": {
+          "items": {
+            "$ref": "#/$defs/Error"
+          },
+          "type": "array"
+        },
+        "reports_frames": {
+          "description": "Whether progress events carry frame counts.",
+          "type": "boolean"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "available",
+        "problems",
+        "encoders",
+        "extensions",
+        "max_width",
+        "max_height",
+        "reports_frames"
+      ],
+      "type": "object"
+    },
+    "Stage": {
+      "description": "Where in the pipeline a failure happened.",
+      "enum": [
+        "request",
+        "preflight",
+        "queue",
+        "transfer",
+        "prepare",
+        "render",
+        "validate",
+        "return",
+        "publish",
+        "stream"
+      ],
+      "type": "string"
+    },
+    "WorkerEntry": {
+      "properties": {
+        "connected": {
+          "type": "boolean"
+        },
+        "info": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkerInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Last known when disconnected."
+        },
+        "name": {
+          "description": "Accepted wherever a request takes a `worker` string. `local` is reserved.",
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/WorkerTarget"
+        }
+      },
+      "required": [
+        "target",
+        "name",
+        "connected"
+      ],
+      "type": "object"
+    },
+    "WorkerInfo": {
+      "properties": {
+        "accepting_jobs": {
+          "type": "boolean"
+        },
+        "app_version": {
+          "type": "string"
+        },
+        "free_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "permissions": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Grant"
+          },
+          "type": "object"
+        },
+        "platform": {
+          "description": "`macos-arm64` or `windows-x64`.",
+          "type": "string"
+        },
+        "protocol_max": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "protocol_min": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "renderers": {
+          "items": {
+            "$ref": "#/$defs/RendererInfo"
+          },
+          "type": "array"
+        },
+        "unavailable_reason": {
+          "description": "Reason when not accepting, for example a locked session.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "app_version",
+        "protocol_min",
+        "protocol_max",
+        "platform",
+        "renderers",
+        "free_bytes",
+        "accepting_jobs",
+        "permissions"
+      ],
+      "type": "object"
+    },
+    "WorkerTarget": {
+      "description": "Which side of the pair should do the work.",
+      "oneOf": [
+        {
+          "const": "local",
+          "description": "This machine, through the same queue.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "peer": {
+              "$ref": "#/$defs/PeerId"
+            }
+          },
+          "required": [
+            "peer"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "api_version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "app_version": {
+      "type": "string"
+    },
+    "event_version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "manifest_versions": {
+      "items": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "profiles": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "workers": {
+      "items": {
+        "$ref": "#/$defs/WorkerEntry"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "app_version",
+    "api_version",
+    "manifest_versions",
+    "event_version",
+    "workers",
+    "profiles"
+  ],
+  "title": "Capabilities",
+  "type": "object"
+}

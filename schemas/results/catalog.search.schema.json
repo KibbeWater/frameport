@@ -1,0 +1,41 @@
+{
+  "$defs": {
+    "CatalogProject": {
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "downloads": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "license": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "title",
+        "description",
+        "downloads"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "$ref": "#/$defs/CatalogProject"
+  },
+  "title": "Array_of_CatalogProject",
+  "type": "array"
+}

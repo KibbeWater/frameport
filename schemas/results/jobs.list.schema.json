@@ -1,0 +1,375 @@
+{
+  "$defs": {
+    "Artifacts": {
+      "description": "Paths on the controller, relative to the caller's `--output` as given.",
+      "properties": {
+        "log": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "report": {
+          "type": "string"
+        },
+        "video": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "video",
+        "report"
+      ],
+      "type": "object"
+    },
+    "BatchId": {
+      "description": "An ordered group of jobs submitted together.",
+      "type": "string"
+    },
+    "Cursor": {
+      "description": "Position in the service event journal, written as `evt_<n>`. Strictly increasing.",
+      "pattern": "^evt_[0-9]+$",
+      "type": "string"
+    },
+    "Digest": {
+      "description": "Content address: `b3:` followed by 64 lowercase hex digits.",
+      "pattern": "^b3:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "Error": {
+      "properties": {
+        "available": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "details": true,
+        "message": {
+          "description": "Actionable, free of absolute paths and account identifiers.",
+          "type": "string"
+        },
+        "required": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "stage": {
+          "$ref": "#/$defs/Stage"
+        }
+      },
+      "required": [
+        "code",
+        "stage",
+        "message",
+        "retryable"
+      ],
+      "type": "object"
+    },
+    "ErrorCode": {
+      "description": "Stable, machine-readable failure codes. Codes are only ever added.",
+      "enum": [
+        "INVALID_MANIFEST",
+        "INVALID_INPUT",
+        "INPUT_MISSING",
+        "UNSUPPORTED_VERSION",
+        "UNSUPPORTED_SETTING",
+        "UNSUPPORTED_EXTENSION",
+        "UNSAFE_PATH",
+        "LIMIT_EXCEEDED",
+        "NOT_FOUND",
+        "EXTERNAL_ID_CONFLICT",
+        "INVALID_STATE",
+        "AUTHORIZATION_REQUIRED",
+        "PERMISSION_DENIED",
+        "PEER_REVOKED",
+        "PAIRING_FAILED",
+        "WORKER_UNAVAILABLE",
+        "OUTCOME_UNKNOWN",
+        "PROTOCOL_MISMATCH",
+        "PROFILE_MISMATCH",
+        "DEPENDENCY_MISSING",
+        "INSUFFICIENT_DISK",
+        "ACTIVATION_FAILED",
+        "RENDERER_UNAVAILABLE",
+        "RENDER_FAILED",
+        "RENDERER_CRASHED",
+        "OUTPUT_INVALID",
+        "TRANSFER_INTERRUPTED",
+        "DIGEST_MISMATCH",
+        "DESTINATION_EXISTS",
+        "DELIVERY_FAILED",
+        "CANCELLED",
+        "TIMEOUT",
+        "CURSOR_EXPIRED",
+        "STREAM_ERROR",
+        "SERVICE_UNAVAILABLE",
+        "UPDATE_REJECTED",
+        "INTERNAL"
+      ],
+      "type": "string"
+    },
+    "Job": {
+      "properties": {
+        "artifacts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Artifacts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "attempt": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "batch_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BatchId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "batch_index": {
+          "default": 0,
+          "description": "Position inside the batch, from zero.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "cursor": {
+          "$ref": "#/$defs/Cursor",
+          "description": "Journal position of the newest event for this job."
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Error"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "external_id": {
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/JobId"
+        },
+        "input_digest": {
+          "$ref": "#/$defs/Digest",
+          "description": "Covers the manifest and every snapshotted input."
+        },
+        "profile_revision": {
+          "$ref": "#/$defs/Digest"
+        },
+        "progress": {
+          "$ref": "#/$defs/Progress"
+        },
+        "project": {
+          "description": "Scope for idempotency. Defaults to the canonical manifest directory's digest.",
+          "type": "string"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/JobState"
+        },
+        "updated_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "worker": {
+          "$ref": "#/$defs/WorkerTarget"
+        },
+        "worker_connected": {
+          "description": "Tracked separately from `state`, which is the last confirmed state.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "external_id",
+        "project",
+        "state",
+        "attempt",
+        "input_digest",
+        "profile_revision",
+        "worker",
+        "worker_connected",
+        "created_at",
+        "updated_at",
+        "progress",
+        "cursor"
+      ],
+      "type": "object"
+    },
+    "JobId": {
+      "description": "One shot in the queue.",
+      "type": "string"
+    },
+    "JobState": {
+      "enum": [
+        "queued",
+        "waiting_for_worker",
+        "paused",
+        "transferring",
+        "preparing",
+        "rendering",
+        "validating",
+        "returning",
+        "cancelling",
+        "completed",
+        "failed",
+        "cancelled"
+      ],
+      "type": "string"
+    },
+    "PeerId": {
+      "description": "Hex BLAKE3 hash of a peer's public key.",
+      "type": "string"
+    },
+    "Progress": {
+      "description": "Unknown values stay `null`. Nothing here is estimated.",
+      "properties": {
+        "bytes_received": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes_sent": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes_to_receive": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes_to_send": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "eta_seconds": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "frames_done": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "frames_total": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "render_fps": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Stage": {
+      "description": "Where in the pipeline a failure happened.",
+      "enum": [
+        "request",
+        "preflight",
+        "queue",
+        "transfer",
+        "prepare",
+        "render",
+        "validate",
+        "return",
+        "publish",
+        "stream"
+      ],
+      "type": "string"
+    },
+    "Timestamp": {
+      "description": "Wall-clock timestamp in RFC 3339 form, UTC.",
+      "type": "string"
+    },
+    "WorkerTarget": {
+      "description": "Which side of the pair should do the work.",
+      "oneOf": [
+        {
+          "const": "local",
+          "description": "This machine, through the same queue.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "peer": {
+              "$ref": "#/$defs/PeerId"
+            }
+          },
+          "required": [
+            "peer"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "$ref": "#/$defs/Job"
+  },
+  "title": "Array_of_Job",
+  "type": "array"
+}

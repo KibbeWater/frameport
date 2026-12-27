@@ -1,0 +1,292 @@
+{
+  "$defs": {
+    "AssetFile": {
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "path": {
+          "description": "`/`-separated path inside the pack.",
+          "type": "string"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "digest",
+        "size"
+      ],
+      "type": "object"
+    },
+    "AssetRef": {
+      "additionalProperties": false,
+      "description": "One content-addressed file.",
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/ContentSource"
+        }
+      },
+      "required": [
+        "digest",
+        "size",
+        "filename",
+        "source"
+      ],
+      "type": "object"
+    },
+    "ContentSource": {
+      "description": "Where content comes from. Paths never leave the machine that owns them.",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "modrinth",
+              "type": "string"
+            },
+            "project_id": {
+              "type": "string"
+            },
+            "version_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "project_id",
+            "version_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Imported on the controller. `label` is a display name, not a path.",
+          "properties": {
+            "kind": {
+              "const": "local",
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "label"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Must already be installed on the worker, for example Flashback itself,\nwhose licence does not permit redistribution.",
+          "properties": {
+            "kind": {
+              "const": "worker_provided",
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "label"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Digest": {
+      "description": "Content address: `b3:` followed by 64 lowercase hex digits.",
+      "pattern": "^b3:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "ModEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/AssetRef"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Fabric mod ID, for example `sodium`.",
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "enabled",
+        "asset"
+      ],
+      "type": "object"
+    },
+    "PackContent": {
+      "description": "A ZIP is one object. A folder is a tree of files, so only changes transfer.",
+      "oneOf": [
+        {
+          "properties": {
+            "asset": {
+              "$ref": "#/$defs/AssetRef"
+            },
+            "kind": {
+              "const": "zip",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "asset"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "files": {
+              "items": {
+                "$ref": "#/$defs/AssetFile"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "folder",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "source": {
+              "$ref": "#/$defs/ContentSource"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "files",
+            "source"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ShaderOption": {
+      "properties": {
+        "default": {
+          "type": "string"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "screen": {
+          "description": "Menu path inside the pack's settings screen.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "values": {
+          "description": "Allowed values. `[\"true\", \"false\"]` for toggles.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "default",
+        "values"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "properties": {
+        "entry": {
+          "$ref": "#/$defs/ModEntry"
+        },
+        "kind": {
+          "const": "mod",
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "entry",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "content": {
+          "$ref": "#/$defs/PackContent"
+        },
+        "kind": {
+          "const": "pack",
+          "type": "string"
+        },
+        "options": {
+          "description": "Discovered shader controls; empty for resource packs.",
+          "items": {
+            "$ref": "#/$defs/ShaderOption"
+          },
+          "type": "array"
+        },
+        "presets": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "content",
+        "options",
+        "presets",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "ImportResult"
+}

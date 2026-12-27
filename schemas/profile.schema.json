@@ -1,0 +1,551 @@
+{
+  "$defs": {
+    "AssetFile": {
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "path": {
+          "description": "`/`-separated path inside the pack.",
+          "type": "string"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "digest",
+        "size"
+      ],
+      "type": "object"
+    },
+    "AssetRef": {
+      "additionalProperties": false,
+      "description": "One content-addressed file.",
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/ContentSource"
+        }
+      },
+      "required": [
+        "digest",
+        "size",
+        "filename",
+        "source"
+      ],
+      "type": "object"
+    },
+    "ContentSource": {
+      "description": "Where content comes from. Paths never leave the machine that owns them.",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "modrinth",
+              "type": "string"
+            },
+            "project_id": {
+              "type": "string"
+            },
+            "version_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "project_id",
+            "version_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Imported on the controller. `label` is a display name, not a path.",
+          "properties": {
+            "kind": {
+              "const": "local",
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "label"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Must already be installed on the worker, for example Flashback itself,\nwhose licence does not permit redistribution.",
+          "properties": {
+            "kind": {
+              "const": "worker_provided",
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "label"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Digest": {
+      "description": "Content address: `b3:` followed by 64 lowercase hex digits.",
+      "pattern": "^b3:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "EncoderPolicy": {
+      "oneOf": [
+        {
+          "description": "libx264 where available, otherwise the worker's first encoder.",
+          "properties": {
+            "policy": {
+              "const": "prefer_software",
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "policy": {
+              "const": "prefer_hardware",
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Fails preflight when the worker lacks it.",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "policy": {
+              "const": "exact",
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy",
+            "name"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ExportDefaults": {
+      "additionalProperties": false,
+      "properties": {
+        "audio": {
+          "type": "boolean"
+        },
+        "bitrate": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "codec": {
+          "$ref": "#/$defs/VideoCodec"
+        },
+        "encoder": {
+          "$ref": "#/$defs/EncoderPolicy"
+        },
+        "fps": {
+          "format": "double",
+          "type": "number"
+        },
+        "height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "supersampling": {
+          "type": "boolean"
+        },
+        "warmup_frames": {
+          "description": "Frames rendered and discarded before the first full take.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "fps",
+        "bitrate",
+        "codec",
+        "encoder",
+        "audio",
+        "warmup_frames",
+        "supersampling"
+      ],
+      "type": "object"
+    },
+    "GameSettings": {
+      "additionalProperties": false,
+      "description": "`None` leaves the game default in place.",
+      "properties": {
+        "biome_blend": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "clouds": {
+          "default": null,
+          "description": "`off`, `fast` or `fancy`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "entity_distance": {
+          "default": null,
+          "description": "Multiplier, 0.5 to 5.0.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "graphics": {
+          "default": null,
+          "description": "`fast`, `fancy` or `fabulous`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gui_scale": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "particles": {
+          "default": null,
+          "description": "`all`, `decreased` or `minimal`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pause_on_lost_focus": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "render_distance": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "simulation_distance": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ModEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/AssetRef"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Fabric mod ID, for example `sodium`.",
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "enabled",
+        "asset"
+      ],
+      "type": "object"
+    },
+    "PackContent": {
+      "description": "A ZIP is one object. A folder is a tree of files, so only changes transfer.",
+      "oneOf": [
+        {
+          "properties": {
+            "asset": {
+              "$ref": "#/$defs/AssetRef"
+            },
+            "kind": {
+              "const": "zip",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "asset"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "files": {
+              "items": {
+                "$ref": "#/$defs/AssetFile"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "folder",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "source": {
+              "$ref": "#/$defs/ContentSource"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "files",
+            "source"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PackEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "$ref": "#/$defs/PackContent"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled",
+        "content"
+      ],
+      "type": "object"
+    },
+    "RuntimeSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "fabric_loader": {
+          "type": "string"
+        },
+        "java_major": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_mb": {
+          "description": "Heap limit in MiB.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "minecraft": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "minecraft",
+        "fabric_loader",
+        "java_major",
+        "memory_mb"
+      ],
+      "type": "object"
+    },
+    "ShaderSelection": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "$ref": "#/$defs/PackContent"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "options": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Option overrides, written to the pack's Iris settings file.",
+          "type": "object"
+        },
+        "preset": {
+          "default": null,
+          "description": "Preset named by the pack's own `shaders.properties`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "enabled",
+        "content"
+      ],
+      "type": "object"
+    },
+    "VideoCodec": {
+      "enum": [
+        "h264",
+        "h265",
+        "av1"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Editable description of a reproducible Minecraft environment.",
+  "properties": {
+    "config_files": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {},
+      "description": "Text configuration files, keyed by path relative to the game directory.\nOnly paths under `config/` and `shaderpacks/*.txt` are accepted.",
+      "type": "object"
+    },
+    "export": {
+      "$ref": "#/$defs/ExportDefaults",
+      "default": {
+        "audio": true,
+        "bitrate": 32000000,
+        "codec": "h264",
+        "encoder": {
+          "policy": "prefer_software"
+        },
+        "fps": 60.0,
+        "height": 1920,
+        "supersampling": false,
+        "warmup_frames": 60,
+        "width": 1080
+      }
+    },
+    "game": {
+      "$ref": "#/$defs/GameSettings",
+      "default": {
+        "biome_blend": null,
+        "clouds": null,
+        "entity_distance": null,
+        "graphics": null,
+        "gui_scale": null,
+        "particles": null,
+        "pause_on_lost_focus": null,
+        "render_distance": null,
+        "simulation_distance": null
+      }
+    },
+    "mods": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ModEntry"
+      },
+      "type": "array"
+    },
+    "name": {
+      "description": "Unique, for example `cinematic`.",
+      "type": "string"
+    },
+    "renderer": {
+      "type": "string"
+    },
+    "resource_packs": {
+      "default": [],
+      "description": "Highest priority first.",
+      "items": {
+        "$ref": "#/$defs/PackEntry"
+      },
+      "type": "array"
+    },
+    "runtime": {
+      "$ref": "#/$defs/RuntimeSpec"
+    },
+    "schema_version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "shader": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ShaderSelection"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "schema_version",
+    "name",
+    "renderer",
+    "runtime"
+  ],
+  "title": "ProfileSpec",
+  "type": "object"
+}

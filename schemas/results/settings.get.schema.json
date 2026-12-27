@@ -1,0 +1,138 @@
+{
+  "$defs": {
+    "FlashbackSetup": {
+      "additionalProperties": false,
+      "description": "Local administration only.",
+      "properties": {
+        "extra_jvm_args": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "java_executable": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_instance": {
+          "description": "Existing launcher instance to copy from. Treated as read-only.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_instance"
+      ],
+      "type": "object"
+    },
+    "Roles": {
+      "properties": {
+        "controller": {
+          "type": "boolean"
+        },
+        "worker": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "controller",
+        "worker"
+      ],
+      "type": "object"
+    },
+    "UpdateChannel": {
+      "enum": [
+        "stable",
+        "beta"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "automatic_updates": {
+      "default": true,
+      "type": "boolean"
+    },
+    "cache_limit_bytes": {
+      "default": 21474836480,
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "device_name": {
+      "default": "Frameport",
+      "type": "string"
+    },
+    "discovery": {
+      "default": true,
+      "type": "boolean"
+    },
+    "flashback": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FlashbackSetup"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Machine-local renderer setup. Never sent to a peer."
+    },
+    "idle_timeout_seconds": {
+      "default": 600,
+      "description": "Stop a warm renderer after this long without work.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "launch_at_login": {
+      "default": true,
+      "type": "boolean"
+    },
+    "listen_port": {
+      "default": 0,
+      "description": "UDP port for peers. Zero picks one.",
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_retries": {
+      "default": 2,
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "notifications": {
+      "default": true,
+      "type": "boolean"
+    },
+    "prevent_sleep_while_rendering": {
+      "default": true,
+      "type": "boolean"
+    },
+    "roles": {
+      "$ref": "#/$defs/Roles",
+      "default": {
+        "controller": true,
+        "worker": false
+      }
+    },
+    "simulated_renderer": {
+      "default": false,
+      "description": "Enables the simulated renderer.",
+      "type": "boolean"
+    },
+    "update_channel": {
+      "$ref": "#/$defs/UpdateChannel",
+      "default": "stable"
+    }
+  },
+  "title": "Settings",
+  "type": "object"
+}
