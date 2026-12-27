@@ -40,15 +40,8 @@ impl Pair {
         pair
     }
 
-    /// The API has no event for this that ends.
     async fn connects(&self) {
-        for _ in 0..500 {
-            if self.worker().await["connected"] == true {
-                return;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-        panic!("the devices do not connect");
+        self.laptop.json(&["workers", "wait", "desktop", "--timeout", "30"]).await;
     }
 
     async fn worker(&self) -> Value {
@@ -144,4 +137,43 @@ async fn a_revoked_controller_cannot_render_any_more() {
     let job = text(&pair.laptop.json(&submit).await["jobs"][0]["id"]);
     let out = pair.laptop.run(&["jobs", "wait", &job, "--timeout", "30", "--json"]).await;
     assert_eq!((out.code, &out.json()["error"]["code"]), (9, &json!("PEER_REVOKED")));
+}
+
+#[tokio::test]
+async fn a_shot_waits_for_the_approval_of_the_desktops_user() {
+    let pair = Pair::new().await;
+    pair.desktop.json(&["devices", "permissions", "laptop", "--ask", "submit_renders"]).await;
+    let submit = async |name: &str| {
+        let file = format!("{name}.json");
+        pair.laptop.write(&file, &shot(name));
+        let submit = ["submit", &file, "--worker", "desktop", "--output", "./renders"];
+        text(&pair.laptop.json(&submit).await["jobs"][0]["id"])
+    };
+    let refused = async |job: &str| {
+        let out = pair.laptop.run(&["jobs", "wait", job, "--timeout", "30", "--json"]).await;
+        assert_eq!((out.code, &out.json()["error"]["code"]), (9, &json!("AUTHORIZATION_REQUIRED")));
+    };
+    let decide = async |decision: &str| {
+        let waiting = pair.desktop.json(&["approvals", "list"]).await;
+        assert_eq!(waiting.as_array().unwrap().len(), 1, "{waiting}");
+        pair.desktop.json(&["approvals", decision, &text(&waiting[0]["id"])]).await;
+        assert_eq!(pair.desktop.json(&["approvals", "list"]).await, json!([]));
+    };
+
+    let job = submit("wanted").await;
+    refused(&job).await;
+    assert!(pair.laptop.delivered().is_empty());
+    decide("approve").await;
+    pair.laptop.json(&["jobs", "retry", &job]).await;
+    let done = pair.laptop.json(&["jobs", "wait", &job, "--timeout", "30"]).await;
+    assert_eq!(done["type"], "job.completed");
+    assert_eq!(pair.laptop.delivered(), three("wanted"));
+
+    let job = submit("unwanted").await;
+    refused(&job).await;
+    decide("deny").await;
+    pair.laptop.json(&["jobs", "retry", &job]).await;
+    let out = pair.laptop.run(&["jobs", "wait", &job, "--timeout", "30", "--json"]).await;
+    assert_eq!(out.code, 9, "{}", out.stdout);
+    assert_eq!(pair.laptop.delivered(), three("wanted"));
 }
