@@ -41,6 +41,8 @@ case $signing in
     *) echo "Signing has to be on or off in packaging/release.env." >&2 && exit 1 ;;
 esac
 
+# On Windows a path also has an old short form, such as C:\Users\SOMEON~1.
+short() { if command -v cygpath >/dev/null; then cygpath -d "$1"; else printf '%s\n' "$1"; fi; }
 native() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else printf '%s\n' "$1"; fi; }
 
 target=${CARGO_TARGET_DIR:-$root/target}
@@ -63,6 +65,13 @@ case $(uname -s) in
         exe=.exe
         # A clean Windows has no Visual C++ runtime.
         flags+=("-Ctarget-feature=+crt-static")
+        # C code has its own paths in error messages. The build of aws-lc removes
+        # them, but not with this compiler, and it uses both forms of a path.
+        CFLAGS=$(printf -- '-d1trimfile:%s\\ ' "$cargo_home" "$(short "$cargo_home")")
+        CXXFLAGS=$CFLAGS
+        export CFLAGS CXXFLAGS
+        # Git Bash would take parts of these for Unix paths and change them.
+        export MSYS2_ENV_CONV_EXCL="CARGO_ENCODED_RUSTFLAGS;CFLAGS;CXXFLAGS"
         ;;
     *) echo "Releases are built on macOS and Windows only." >&2 && exit 1 ;;
 esac
@@ -75,16 +84,19 @@ cargo build --release --locked -p frameport-cli
 cargo build --release --locked -p frameport-desktop
 
 mkdir -p "$out"
+leaks=0
 for name in frameport frameport-desktop; do
     cp "$target/release/$name$exe" "$out/"
-    for private in "$home" "$cargo_home" "$sysroot" "$(native "$target")" "$(native "$root")"; do
+    for private in "$home" "$(short "$home")" "$cargo_home" "$sysroot" "$(native "$target")" "$(native "$root")"; do
         # Windows paths occur with both kinds of slashes.
         for form in "$private" "${private//\\//}"; do
             if LC_ALL=C grep -aqiF -- "$form" "$out/$name$exe"; then
-                echo "$name$exe contains a path of this computer." >&2
-                exit 1
+                echo "$name$exe contains a path of this computer:" >&2
+                LC_ALL=C tr -c '[:print:]' '\n' <"$out/$name$exe" | grep -iF -- "$form" | sort -u | head -n 20 >&2 || true
+                leaks=1
             fi
         done
     done
 done
+[ "$leaks" = 0 ] || exit 1
 cargo xtask privacy-check "$out/frameport$exe" "$out/frameport-desktop$exe"
