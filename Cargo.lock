@@ -2497,6 +2497,7 @@ dependencies = [
  "frameport-store",
  "frameport-worker",
  "futures",
+ "rusqlite",
  "rustix",
  "serde",
  "serde_json",

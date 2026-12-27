@@ -14,7 +14,7 @@ use crate::{
 use frameport_core::{
     Error, ErrorCode, JobId, Result, Stage, Timestamp,
     api::JobFilter,
-    job::{Artifacts, Job, JobState, MediaCheck, RenderReport, Timing},
+    job::{Artifacts, JobState, MediaCheck, MediaInfo, RenderReport, Timing},
     peer::{ArtifactKind, WorkerResult},
     traits::{MediaExpectation, WorkerEndpoint},
 };
@@ -71,8 +71,13 @@ pub(crate) struct Ready {
     delivery: Delivery,
 }
 
-fn report_key(job: &Job) -> String {
-    format!("service.report.{}.{}", job.id, job.attempt)
+fn report_key(job: &JobId, attempt: u32) -> String {
+    format!("service.report.{job}.{attempt}")
+}
+
+/// Marks a failed database write. The export is fine, so trying again helps.
+fn unrecorded(stage: Stage) -> impl FnOnce(Error) -> Error {
+    move |e| e.at(stage).retryable(true)
 }
 
 fn temp_name(job: &JobId, source: u32) -> String {
@@ -90,6 +95,17 @@ fn artifacts(names: &Names, label: &str) -> Artifacts {
 fn job_artifacts(record: &JobRecord) -> Artifacts {
     let label = record.output_label.as_deref().unwrap_or(&record.output_dir);
     artifacts(&Names::of(&record.manifest), label)
+}
+
+fn delivery_to(dir: &Path, names: &Names, video: &MediaInfo) -> Delivery {
+    Delivery {
+        directory: dir.to_str().unwrap_or_default().to_owned(),
+        video: names.video.clone(),
+        report: names.report.clone(),
+        log: Some(names.log.clone()),
+        digest: video.digest.clone(),
+        bytes: video.bytes,
+    }
 }
 
 fn is_video(path: &Path, delivery: &Delivery) -> bool {
@@ -115,14 +131,7 @@ impl Shipment {
         let started = Instant::now();
         let (job, info) = (&self.record.job, &self.result.media.info);
         let names = Names::of(&self.record.manifest);
-        let delivery = Delivery {
-            directory: dir.to_str().unwrap_or_default().to_owned(),
-            video: names.video.clone(),
-            report: names.report.clone(),
-            log: Some(names.log.clone()),
-            digest: info.digest.clone(),
-            bytes: info.bytes,
-        };
+        let delivery = delivery_to(dir, &names, info);
         let temp = dir.join(temp_name(&job.id, self.source));
         let (target, space, wanted) = (dir.join(&names.video), dir.to_owned(), delivery.clone());
         let have = tokio::fs::metadata(&temp).await.map_or(0, |m| m.len());
@@ -139,11 +148,17 @@ impl Shipment {
         if !in_place {
             self.download(inner, &temp).await?;
         }
-        let check = self.check(inner, &file).await;
-        if !in_place && check.as_ref().is_err_and(|e| e.code == ErrorCode::OutputInvalid) {
-            let _ = tokio::fs::remove_file(&temp).await;
-        }
-        let media = check?;
+        let media = match self.check(inner, &file).await {
+            Err(e) if condemns_export(&e) => {
+                let (path, wanted) = (file.clone(), delivery.clone());
+                let is_export = blocking(move || Ok(is_video(&path, &wanted))).await?;
+                if !in_place {
+                    let _ = tokio::fs::remove_file(&temp).await;
+                }
+                return Err(if is_export { e } else { disturbed() });
+            }
+            check => check?,
+        };
 
         let log = fetch_log(&*self.worker, &job.id, self.source).await?;
         let return_ms = started.elapsed().as_millis() as u64;
@@ -154,7 +169,7 @@ impl Shipment {
                 let job = &record.job;
                 // Read back, so that a repeated delivery writes the same bytes.
                 store.db.replace_log(LogRole::Controller, &job.id, job.attempt, &log)?;
-                let key = report_key(job);
+                let key = report_key(&job.id, job.attempt);
                 let report = match store.db.value::<String>(&key)? {
                     Some(report) => report,
                     None => {
@@ -163,9 +178,10 @@ impl Shipment {
                         report
                     }
                 };
-                Ok((stored_log(store, job)?, report))
+                Ok((stored_log(store, &job.id, job.attempt)?, report))
             })
-            .await?;
+            .await
+            .map_err(unrecorded(Stage::Return))?;
         Ok(Ready { dir: dir.to_owned(), names, temp: (!in_place).then_some(temp), log, report, delivery })
     }
 
@@ -249,12 +265,15 @@ impl Shipment {
         let (id, attempt) = (self.record.job.id.clone(), self.record.job.attempt);
         let delivery = ready.delivery.clone();
         let (job, plan) = (id.clone(), delivery.clone());
-        inner.with_store(move |s| s.db.plan_delivery(&job, attempt, &plan)).await?;
+        let planned = inner.with_store(move |s| s.db.plan_delivery(&job, attempt, &plan)).await;
+        planned.map_err(unrecorded(Stage::Publish))?;
         inner.reach(Step::Planned).await;
         ready.publish(inner).await?;
         inner.reach(Step::VideoPublished).await;
         let change = Change::Completed { artifacts: job_artifacts(&self.record), delivery };
-        inner.with_store(move |s| s.db.change_job(&id, attempt, change)).await?;
+        // If this fails, `finish_published` does it later.
+        let recorded = inner.with_store(move |s| s.db.change_job(&id, attempt, change)).await;
+        recorded.map_err(unrecorded(Stage::Publish))?;
         inner.reach(Step::Completed).await;
         Ok(())
     }
@@ -302,8 +321,8 @@ impl Ready {
     }
 }
 
-fn stored_log(store: &Store, job: &Job) -> Result<String> {
-    let logs = store.db.logs(LogRole::Controller, &job.id, Some(job.attempt))?;
+fn stored_log(store: &Store, job: &JobId, attempt: u32) -> Result<String> {
+    let logs = store.db.logs(LogRole::Controller, job, Some(attempt))?;
     Ok(logs.into_iter().map(|l| l.text).collect())
 }
 
@@ -392,8 +411,8 @@ fn copy_delivered(store: &Store, record: &JobRecord, dir: &Path) -> Result<Ready
     };
     let delivery = store.db.delivery(&job.id, job.attempt)?.ok_or_else(moved)?.delivery;
     let names = Names::of(&record.manifest);
-    let report = store.db.value::<String>(&report_key(job))?.ok_or_else(moved)?;
-    let log = stored_log(store, job)?;
+    let report = store.db.value::<String>(&report_key(&job.id, job.attempt))?.ok_or_else(moved)?;
+    let log = stored_log(store, &job.id, job.attempt)?;
     std::fs::create_dir_all(dir).map_err(|e| failed(&e))?;
     let target = dir.join(&names.video);
     let mut temp = None;
@@ -416,32 +435,70 @@ fn copy_delivered(store: &Store, record: &JobRecord, dir: &Path) -> Result<Ready
     Ok(Ready { dir: dir.to_owned(), names, temp, log, report, delivery })
 }
 
-/// Completes jobs whose video was published right before the last stop. This
-/// needs no worker.
+/// The delivery whose files are in the output directory already, and the
+/// attempt that its report names.
+fn published(store: &Store, record: &JobRecord) -> Result<Option<(u32, Delivery)>> {
+    let (dir, names) = (Path::new(&record.output_dir), Names::of(&record.manifest));
+    for attempt in (1..=record.job.attempt).rev() {
+        let Some(text) = store.db.value::<String>(&report_key(&record.job.id, attempt))? else { continue };
+        if !publish::holds(&dir.join(&names.report), text.as_bytes()) {
+            continue;
+        }
+        // The report names this job, so the video next to it is not a foreign one.
+        let Ok(report) = serde_json::from_str::<RenderReport>(&text) else { continue };
+        let delivery = delivery_to(dir, &names, &report.media.info);
+        if is_video(&dir.join(&names.video), &delivery) {
+            return Ok(Some((attempt, delivery)));
+        }
+    }
+    Ok(None)
+}
+
+/// Completes a job whose files were published without a record of it, by this
+/// attempt or an earlier one. This needs no worker. Returns whether it did.
+pub(crate) fn finish_published(store: &Store, id: &JobId, attempt: u32) -> Result<bool> {
+    let record = store.db.job_record(id)?;
+    let job = &record.job;
+    if job.attempt != attempt || job.state.is_terminal() {
+        return Ok(false);
+    }
+    let Some((source, delivery)) = published(store, &record)? else { return Ok(false) };
+    if source != attempt {
+        let report = store.db.value::<String>(&report_key(id, source))?;
+        store.db.set_value(&report_key(id, attempt), &report)?;
+        store.db.replace_log(LogRole::Controller, id, attempt, &stored_log(store, id, source)?)?;
+    }
+    if job.state != JobState::Cancelling {
+        store.db.change_job(id, attempt, Change::State(JobState::Returning))?;
+    }
+    let change = Change::Completed { artifacts: job_artifacts(&record), delivery };
+    store.db.change_job(id, attempt, change).map_err(unrecorded(Stage::Publish))?;
+    tracing::info!(job = %id, attempt, "completed a delivery that was not recorded before");
+    Ok(true)
+}
+
+/// Completes jobs whose video was published right before the last stop.
 pub(crate) async fn recover(inner: &Inner) -> Result<()> {
     inner
         .with_store(|store| {
             let active = JobState::ALL.into_iter().filter(|s| s.is_active()).collect();
             for job in store.db.jobs(&JobFilter { states: active, ..Default::default() })? {
-                let Some(planned) = store.db.delivery(&job.id, job.attempt)? else { continue };
-                let delivery = planned.delivery;
-                if !is_video(&Path::new(&delivery.directory).join(&delivery.video), &delivery) {
-                    continue;
-                }
-                let artifacts = job_artifacts(&store.db.job_record(&job.id)?);
-                if job.state != JobState::Cancelling {
-                    store.db.change_job(&job.id, job.attempt, Change::State(JobState::Returning))?;
-                }
-                let change = Change::Completed { artifacts, delivery };
-                store.db.change_job(&job.id, job.attempt, change)?;
-                tracing::info!(job = %job.id, "completed a delivery from before the last stop");
+                finish_published(store, &job.id, job.attempt)?;
             }
             Ok(())
         })
         .await
 }
 
-/// Whether the failure left a good export on the worker.
-pub(crate) fn keeps_export(error: &Error) -> bool {
-    matches!(error.stage, Stage::Return | Stage::Publish)
+fn disturbed() -> Error {
+    let message = "The returned video was changed or removed while it was checked. Close other programs that \
+                   use the output directory, then retry the shot.";
+    Error::new(ErrorCode::DeliveryFailed, Stage::Return, message)
+}
+
+/// Whether this device checked the export itself and found it unusable. After
+/// any other failure the worker has to keep it, because it may be the only
+/// good copy.
+pub(crate) fn condemns_export(error: &Error) -> bool {
+    error.code == ErrorCode::OutputInvalid
 }

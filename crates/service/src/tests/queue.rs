@@ -309,3 +309,11 @@ async fn an_unknown_outcome_is_never_repeated_automatically() {
     let _: frameport_core::api::Status = desk.call(Request::QueueResume).await;
     assert_eq!(desk.completes(&job.id).await.attempt, 2);
 }
+
+#[tokio::test]
+async fn a_failed_database_write_does_not_end_a_render() {
+    let desk = Device::new().await;
+    desk.break_writes("UPDATE ON jobs", "NEW.state = 'rendering'");
+    let job = desk.submit(simulated("a", json!({"delay_ms_per_frame": 20}))).await;
+    assert_eq!(desk.completes(&job.id).await.attempt, 1);
+}

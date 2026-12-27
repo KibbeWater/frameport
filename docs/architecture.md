@@ -32,6 +32,7 @@ Python, MCP ───┘                 (controller) └─ QUIC (net) ─ work
 - **Journal first.** A state change and its event commit in one SQLite transaction before anyone is told. A worker journals acceptance before it replies.
 - **Terminal means usable.** The service emits `job.completed` only after the report, log and MP4 are verified and published in the destination directory, in that order.
 - **Unknown is not failed.** After a transport error the controller asks the assigned worker about the attempt. It never starts a second export on its own.
+- **An export has one owner.** The controller acknowledges an export only after it was delivered, found unusable by its own check, or given up by the user. Until then the worker keeps it, for up to 7 days after a failed delivery.
 - **No overwrites.** Publication uses a create-new operation. An existing destination is an error unless the recorded digest matches.
 - **Paths stay local.** Peers exchange digests and logical names. Received names pass `core::paths` before use.
 - **Errors are data.** Every failure is a `core::Error` with a stable code, stage and retry flag. Messages contain no absolute paths.

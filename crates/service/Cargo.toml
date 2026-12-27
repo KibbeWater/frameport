@@ -37,4 +37,6 @@ rustix = { version = "1.1.7", features = ["fs"] }
 windows-sys = { version = "0.101.0", features = ["Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
+# Lets tests make single writes to the state database fail.
+rusqlite = "0.44.0"
 tempfile.workspace = true

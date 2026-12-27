@@ -1,4 +1,8 @@
 use super::*;
+use frameport_core::{
+    job::MediaCheck,
+    traits::{MediaExpectation, MediaVerifier},
+};
 use std::fs;
 
 #[tokio::test]
@@ -108,4 +112,78 @@ async fn a_damaged_partial_download_is_replaced() {
         assert_eq!(digest, frameport_core::Digest::of(&video));
     }
     assert_eq!(desk.delivered().len(), 6);
+}
+
+const PLANNED: &str = "NEW.published_at IS NULL";
+const PUBLISHED: &str = "NEW.published_at IS NOT NULL";
+
+#[tokio::test]
+async fn a_failed_database_write_does_not_cost_the_export() {
+    let desk = Device::with(Settings { max_retries: 0, ..settings("Desk") }).await;
+    for (name, when) in [("a", PLANNED), ("b", PUBLISHED)] {
+        desk.break_writes("INSERT ON deliveries", when);
+        let job = desk.submit(shot(name)).await;
+        assert_eq!(desk.fails(&job.id).await.code, ErrorCode::Internal, "{when}");
+        // The lane settles earlier attempts before it starts the next shot.
+        let next = desk.submit(simulated(&format!("{name}2"), json!({"fail_at_stage": "render"}))).await;
+        desk.fails(&next.id).await;
+        assert_eq!(desk.on_worker(&job.id, 1), Some(JobState::Returning), "{when}: the export is kept");
+
+        desk.repair_writes();
+        let _: Job = desk.call(Request::JobsRetry { job_id: job.id.clone() }).await;
+        desk.completes(&job.id).await;
+        assert_eq!(desk.renders_started(&job.id), 1, "{when}");
+        for file in three(name) {
+            assert!(desk.renders().join(&file).exists(), "{file}");
+        }
+        // The stored copy works for the new attempt too.
+        let other = desk.dir.path().join("other").join(name);
+        let fetch = Request::JobsFetch { job_id: job.id.clone(), output: other.to_str().unwrap().into() };
+        let _: Artifacts = desk.call(fetch).await;
+        assert_eq!(names(&other), three(name));
+        desk.settles().await;
+        assert_eq!(
+            desk.on_worker(&job.id, 1),
+            Some(JobState::Completed),
+            "{when}: it is not needed any more"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_unrecorded_delivery_is_repeated_without_the_user() {
+    for when in [PLANNED, PUBLISHED] {
+        let desk = Device::new().await;
+        desk.break_writes("INSERT ON deliveries", &format!("NEW.attempt = 1 AND {when}"));
+        let job = desk.submit(shot("a")).await;
+        assert_eq!(desk.completes(&job.id).await.attempt, 2, "{when}");
+        assert_eq!((desk.renders_started(&job.id), desk.delivered()), (1, three("a")), "{when}");
+        desk.settles().await;
+    }
+}
+
+/// Removes the received file during its first check, as another program might.
+struct Vanishing(std::sync::atomic::AtomicBool);
+
+#[async_trait::async_trait]
+impl MediaVerifier for Vanishing {
+    async fn verify(&self, file: &Path, expect: &MediaExpectation) -> Result<MediaCheck> {
+        let received = file.file_name().unwrap().to_str().unwrap().starts_with(".frameport-");
+        if received && !self.0.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            fs::remove_file(file).unwrap();
+        }
+        Mp4Verifier::built_in_only().verify(file, expect).await
+    }
+}
+
+#[tokio::test]
+async fn a_received_file_that_vanished_does_not_condemn_the_export() {
+    let Device { dir, mut options, service, .. } = Device::new().await;
+    service.crash().await;
+    options.verifier = Arc::new(Vanishing(Default::default()));
+    let desk = Device::open(dir, options).await;
+    let job = desk.submit(shot("a")).await;
+    desk.completes(&job.id).await;
+    assert_eq!(desk.renders_started(&job.id), 1);
+    assert_eq!(desk.delivered(), three("a"));
 }

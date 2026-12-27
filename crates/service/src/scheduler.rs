@@ -248,6 +248,16 @@ impl Inner {
         Ok(offered && self.state_of(job).await? != JobState::Returning)
     }
 
+    /// Whether `error` leaves a render on the worker as it was. A full disk or
+    /// a failed database write, here or there, says nothing about the render.
+    async fn is_undecided(&self, error: &Error, job: &Job, worker: &Worker) -> Result<bool> {
+        if !matches!(error.code, ErrorCode::Internal | ErrorCode::InsufficientDisk) {
+            return Ok(is_interruption(error));
+        }
+        Ok(self.may_be_running(job).await?
+            && !matches!(worker.job_status(SELF, &job.id, job.attempt).await, Ok(None)))
+    }
+
     fn bytes_moved(&self, job: &Job) -> (u64, u64) {
         self.progress.get(&job.id, job.attempt).map_or((0, 0), |p| (p.bytes_sent, p.bytes_received))
     }
@@ -379,6 +389,18 @@ impl Inner {
     /// error and leaves the job as it is.
     async fn work(self: &Arc<Self>, record: &JobRecord, worker: &Worker) -> Result<()> {
         let job = &record.job;
+        let (id, attempt) = (job.id.clone(), job.attempt);
+        match self.with_store(move |s| delivery::finish_published(s, &id, attempt)).await {
+            Ok(false) => {}
+            Ok(true) => {
+                // The next turn acknowledges the export.
+                self.progress.forget(&job.id);
+                return Ok(());
+            }
+            // Paused or cancelled meanwhile.
+            Err(e) if e.code == ErrorCode::InvalidState => return Ok(()),
+            Err(e) => return Err(e),
+        }
         let status = worker.job_status(SELF, &job.id, job.attempt).await?;
         self.reach(Step::Chosen).await;
         let (status, transfer_ms) = match (status, job.state) {
@@ -483,8 +505,8 @@ impl Inner {
             let ours = match status.state {
                 JobState::Returning => {
                     let result = status.result.ok_or_else(|| {
-                        Error::internal("The worker finished without describing its result.")
-                            .at(Stage::Render)
+                        let message = "The worker finished without describing its result.";
+                        Error::new(ErrorCode::RenderFailed, Stage::Render, message)
                     })?;
                     let (record, worker) = (record.clone(), worker.clone());
                     let source = job.attempt;
@@ -591,7 +613,7 @@ impl Inner {
         if let Err(e) = completed {
             if !is_interruption(&e) {
                 delivery::discard(&shipment.record, source).await;
-                if !delivery::keeps_export(&e) {
+                if delivery::condemns_export(&e) {
                     self.close_quietly(&shipment.worker, &job.id, source).await;
                 }
             }
@@ -654,7 +676,7 @@ fn may_need_export(job: &Job) -> bool {
     let age = job.finished_at.as_ref().and_then(Timestamp::unix_millis);
     let age = age.zip(Timestamp::now().unix_millis()).map_or(0, |(then, now)| now - then);
     job.state == JobState::Failed
-        && job.error.as_ref().is_some_and(delivery::keeps_export)
+        && !job.error.as_ref().is_some_and(delivery::condemns_export)
         && age < KEEP_EXPORT_MS
 }
 
@@ -726,7 +748,7 @@ async fn turn(inner: &Arc<Inner>, target: &WorkerTarget, strikes: &mut u32) -> R
         *strikes = 0;
         return Ok(Turn::Again);
     };
-    if is_interruption(&error) {
+    if inner.is_undecided(&error, &record.job, &worker).await? {
         if inner.endpoint(target).is_none() {
             *strikes = 0;
             return Ok(Turn::Wait(None));

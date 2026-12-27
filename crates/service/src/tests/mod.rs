@@ -259,6 +259,23 @@ impl Device {
         .await;
     }
 
+    /// Makes a write to the state database fail while `when` holds.
+    fn break_writes(&self, what: &str, when: &str) {
+        self.sql(&format!(
+            "CREATE TRIGGER broken BEFORE {what} WHEN {when} BEGIN SELECT RAISE(FAIL, 'broken'); END"
+        ));
+    }
+
+    fn repair_writes(&self) {
+        self.sql("DROP TRIGGER broken");
+    }
+
+    fn sql(&self, text: &str) {
+        let db = rusqlite::Connection::open(self.dir.path().join("home/state.sqlite")).unwrap();
+        db.busy_timeout(PATIENCE).unwrap();
+        db.execute_batch(text).unwrap();
+    }
+
     fn stop_at(&self, step: Step) {
         *lock(&self.service.inner().crash.at) = Some(step);
     }

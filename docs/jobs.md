@@ -43,7 +43,7 @@ If a worker cannot say how an attempt ended, the job fails with `OUTCOME_UNKNOWN
 
 `frameport jobs retry JOB_ID` starts a new attempt with the same inputs and the same profile revision. To change something, submit a new shot.
 
-If a finished video could not be written to your disk, the worker keeps it for 7 days. `retry` or `jobs fetch` then delivers it without rendering again.
+If a finished video could not be delivered, for example because your disk is full, the worker keeps it for 7 days. `retry` or `jobs fetch` then delivers it without rendering again. The worker deletes it earlier only if the check on your side finds that the video itself is bad, or if you cancel the job.
 
 ## Events
 
