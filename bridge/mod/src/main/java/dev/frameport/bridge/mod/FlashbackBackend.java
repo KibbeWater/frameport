@@ -66,6 +66,8 @@ final class FlashbackBackend implements ExportBackend {
 		// Frameport's window rarely has focus. Neither setting may slow the game down or stop it.
 		minecraft.options.pauseOnLostFocus = false;
 		minecraft.options.inactivityFpsLimit().set(InactivityFpsLimit.MINIMIZED);
+		// New terrain would fade in during the video.
+		minecraft.options.chunkSectionFadeInTime().set(0.0);
 		return true;
 	}
 

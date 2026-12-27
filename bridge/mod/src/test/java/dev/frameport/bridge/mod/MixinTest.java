@@ -8,6 +8,9 @@ import com.moulberry.flashback.exporting.FlashbackFFmpegFrameRecorder;
 import com.moulberry.flashback.state.EditorStateManager;
 import java.util.Arrays;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.toasts.ToastManager;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.SectionOcclusionGraph;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -24,6 +27,9 @@ class MixinTest {
 			ExportDoneWindow.FinishedExportEntry.class,
 			FlashbackFFmpegFrameRecorder.class,
 			EditorStateManager.class,
+			LevelRenderer.class,
+			SectionOcclusionGraph.class,
+			ToastManager.class,
 	})
 	void injectionsApply(Class<?> target) {
 		assertTrue(Arrays.stream(target.getDeclaredMethods()).anyMatch(m -> m.getName().contains("frameport$")),

@@ -14,6 +14,7 @@ public final class ActiveExport {
 	private final ExportJob job;
 	private final ExportObserver observer;
 	private final int warmupFrames;
+	private final Terrain terrain = new Terrain();
 	private boolean running;
 	private boolean rendering;
 	private Throwable moveError;
@@ -58,6 +59,10 @@ public final class ActiveExport {
 
 	public int warmupFrames() {
 		return warmupFrames;
+	}
+
+	public Terrain terrain() {
+		return terrain;
 	}
 
 	public void begin() {

@@ -9,7 +9,10 @@
 		"ExportJobMixin",
 		"FinishedExportEntryAccessor",
 		"FrameRecorderMixin",
-		"MinecraftMixin"
+		"LevelRendererAccessor",
+		"MinecraftMixin",
+		"SectionOcclusionGraphAccessor",
+		"ToastManagerMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

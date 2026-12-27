@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.moulberry.flashback.exporting.ExportJob;
 import com.moulberry.flashback.playback.ReplayServer;
@@ -11,6 +12,7 @@ import dev.frameport.bridge.core.FailureCode;
 import dev.frameport.bridge.core.JobFailure;
 import dev.frameport.bridge.mod.ActiveExport;
 import java.util.List;
+import net.minecraft.client.DeltaTracker;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -66,6 +68,27 @@ abstract class ExportJobMixin {
 	private int frameport$warmupFrames(int minimum) {
 		ActiveExport export = ActiveExport.of(this);
 		return export == null ? minimum : Math.max(minimum, export.warmupFrames());
+	}
+
+	@Shadow
+	private static void finishHiddenFrame() {
+		throw new AssertionError();
+	}
+
+	@WrapOperation(
+			method = "doExport",
+			at = @At(
+					value = "INVOKE",
+					target = "Lcom/moulberry/flashback/exporting/ExportJob;render(Lcom/mojang/blaze3d/pipeline/RenderTarget;Lnet/minecraft/client/DeltaTracker$Timer;)V"))
+	private void frameport$renderComplete(RenderTarget target, DeltaTracker.Timer timer, Operation<Void> original) {
+		original.call(target, timer);
+		ActiveExport export = ActiveExport.of(this);
+		if (export != null) {
+			export.terrain().complete(() -> {
+				finishHiddenFrame();
+				original.call(target, timer);
+			});
+		}
 	}
 
 	@Inject(method = "finishFrameNormal", at = @At("HEAD"))
