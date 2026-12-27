@@ -1,5 +1,6 @@
 //! One running game and the bridge connection into it.
 
+use super::REPLACE_BRIDGE;
 use crate::{
     job::{cancelled, cancelled_error, emit},
     process::{LaunchSpec, ProcessTree},
@@ -231,7 +232,7 @@ async fn check_version(
     };
     let reject = HostMessage::Reject { code, message: message.into() };
     let _ = write(&mut connection.writer, &reject).await;
-    Err(Error::new(ErrorCode::ProtocolMismatch, Stage::Prepare, format!("{message} Reinstall Frameport."))
+    Err(Error::new(ErrorCode::ProtocolMismatch, Stage::Prepare, format!("{message} {REPLACE_BRIDGE}"))
         .versions(BRIDGE_VERSION.to_string(), version.map_or("unknown".into(), |v| v.to_string())))
 }
 

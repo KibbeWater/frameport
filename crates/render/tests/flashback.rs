@@ -303,6 +303,9 @@ async fn startup_problems_are_specific() {
         assert_eq!(error.code, code, "{mode}: {error:?}");
         let found = error.required.as_deref().zip(error.available.as_deref());
         assert_eq!(found, versions, "{mode}");
+        // Whoever built from source has nothing to reinstall.
+        let advice = error.message.contains("If you built it from source");
+        assert_eq!(advice, mode == "old_bridge", "{error:?}");
     }
 }
 

@@ -37,6 +37,7 @@ const MINECRAFT: &str = "26.3";
 const FLASHBACK: &str = frameport_core::FLASHBACK_VERSION;
 const MIN_LOADER: &str = "0.19.5";
 const FLASHBACK_ID: &str = "flashback";
+const REPLACE_BRIDGE: &str = "Reinstall Frameport. If you built it from source, build the bridge mod too and put frameport-bridge.jar next to the program.";
 /// Keyframe types that change how many frames an export has.
 const TIME_KEYFRAMES: [&str; 3] = ["SPEED", "TIMELAPSE", "FREEZE"];
 /// Largest texture any supported GPU offers. Lowered once the game reports.
@@ -320,7 +321,7 @@ fn inspect(config: &FlashbackConfig, platform: Platform) -> (Option<String>, Vec
 }
 
 fn missing_bridge() -> Error {
-    dependency("The Frameport bridge mod is missing. Reinstall Frameport.")
+    dependency(format!("The Frameport bridge mod is missing. {REPLACE_BRIDGE}"))
 }
 
 fn find_java(config: &FlashbackConfig, installation: &Installation) -> Result<Java> {

@@ -34,7 +34,8 @@ The column `RENDERERS` is empty until you set one up. Use the [simulated rendere
 
 | Message | What helps |
 | --- | --- |
-| "The Frameport bridge mod is missing." | [Build it](../bridge/README.md) and put it next to the `frameport` program as `frameport-bridge.jar`. The advice to reinstall does not apply to a build from source |
+| "The Frameport bridge mod is missing." | [Build it](../bridge/README.md) and put it next to the `frameport` program as `frameport-bridge.jar`. An installed Frameport brings it along, so reinstall that |
+| "The bridge mod does not match this Frameport version." | The same. Build the program and the bridge from the same commit |
 | "The source instance does not exist." | Correct `source_instance` in the `flashback` setting |
 | "The source instance is not recognized." | Choose the instance folder of Prism Launcher, or the game folder of the official launcher |
 | "… game libraries are missing." | Start the installation once in its launcher |
