@@ -110,7 +110,7 @@ jobs:
         with:
           cache: rust-${{ matrix.os }}
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
+      - run: cargo test --locked --no-fail-fast
       - run: cargo xtask schemas --check
       - run: cargo xtask docs --check
       - name: Install the skill and render the documented example
