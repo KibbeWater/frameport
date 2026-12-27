@@ -288,3 +288,29 @@ async fn a_shot_can_be_sent_as_soon_as_pairing_is_done() {
     let job = pair.submit(shot("intro")).await;
     pair.desk.completes(&job.id).await;
 }
+
+#[tokio::test]
+async fn a_worker_that_was_revoked_here_is_no_problem_any_more() {
+    let pair = Pair::new().await;
+    let known: Vec<PeerRecord> = pair.studio.call(Request::DevicesList).await;
+    let _: Empty = pair.studio.call(Request::DevicesRevoke { peer_id: known[0].id.clone() }).await;
+    let network = &pair.desk.service.inner().network;
+    let error = soon(async {
+        loop {
+            if let Some(error) = network.problems().pop() {
+                return error;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    assert_eq!(error.code, ErrorCode::PeerRevoked);
+
+    let known: Vec<PeerRecord> = pair.desk.call(Request::DevicesList).await;
+    let studio = known[0].id.clone();
+    let _: Empty = pair.desk.call(Request::DevicesRevoke { peer_id: studio.clone() }).await;
+    assert_eq!(network.problems(), []);
+    // A shot that still ran there makes its connection report the end late.
+    network.worker_changed(&studio, false, Some(error));
+    assert_eq!(network.problems(), []);
+}

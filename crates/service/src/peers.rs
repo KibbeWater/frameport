@@ -96,6 +96,17 @@ impl Network {
         self.error(peer).filter(|e| e.code == ErrorCode::PeerRevoked)
     }
 
+    /// Remembers why a worker is not connected. A worker that is not used any
+    /// more can still report that, because a running shot holds it.
+    pub fn worker_changed(&self, peer: &PeerId, connected: bool, error: Option<Error>) {
+        let mut errors = lock(&self.errors);
+        match error {
+            Some(error) if self.remote(peer).is_some() => drop(errors.insert(peer.clone(), error)),
+            None if connected => drop(errors.remove(peer)),
+            _ => {}
+        }
+    }
+
     /// Problems that do not go away by waiting for the other device.
     pub fn problems(&self) -> Vec<Error> {
         let errors = lock(&self.errors);
@@ -320,7 +331,9 @@ impl Inner {
         let id = peer.clone();
         self.with_store(move |s| s.db.revoke_peer(&id)).await?;
         self.network.directory.set(peer.clone(), PeerStatus::Revoked);
+        // In this order, `worker_changed` cannot bring the error back.
         lock(&self.network.remotes).remove(&peer);
+        lock(&self.network.errors).remove(&peer);
         if let Some(node) = &*lock(&self.network.node) {
             node.revoke(&peer);
         }
@@ -334,12 +347,7 @@ impl Inner {
     async fn connection_changed(self: &Arc<Self>, node: &Node, event: ConnectionEvent) {
         let ConnectionEvent { peer_id, link, connected, address, error } = event;
         if link == Link::Worker {
-            let mut errors = lock(&self.network.errors);
-            match error {
-                Some(error) => drop(errors.insert(peer_id.clone(), error)),
-                None if connected => drop(errors.remove(&peer_id)),
-                None => {}
-            }
+            self.network.worker_changed(&peer_id, connected, error);
         }
         // Another connection with the same device may still be open.
         self.record_connection(&peer_id, node.is_connected(&peer_id), address.filter(|_| connected)).await;
