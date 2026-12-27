@@ -16,6 +16,8 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import av
@@ -36,6 +38,49 @@ def check(condition: bool, text: str) -> None:
     print(("ok      " if condition else "FAILED  ") + text, flush=True)
     if not condition:
         FAILED.append(text)
+
+
+class Windows:
+    """Looks for visible windows of the game while a batch renders."""
+
+    def __init__(self) -> None:
+        self.seen: set[str] = set()
+        self.hidden = self.looks = 0
+        self._done = threading.Event()
+        self._thread = threading.Thread(target=self._watch, daemon=True)
+
+    def __enter__(self) -> "Windows":
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._done.set()
+        self._thread.join()
+
+    def _watch(self) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        user = ctypes.WinDLL("user32")
+        callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        user.EnumWindows.argtypes = [callback, wintypes.LPARAM]
+        user.IsWindowVisible.argtypes = [wintypes.HWND]
+        user.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+
+        def look(window: int, _: int) -> bool:
+            title = ctypes.create_unicode_buffer(256)
+            user.GetWindowTextW(window, title, 256)
+            if title.value.startswith("Minecraft"):
+                if user.IsWindowVisible(window):
+                    self.seen.add(title.value)
+                else:
+                    self.hidden += 1
+            return True
+
+        each = callback(look)
+        while not self._done.wait(0.05):
+            user.EnumWindows(each, 0)
+            self.looks += 1
 
 
 # --- input files
@@ -173,8 +218,19 @@ def main() -> None:
         print(json.dumps(report, indent=1))
         batch = frameport("submit", file, "--output", work / "out")
         print(f"rendering {name}", flush=True)
+        started = time.monotonic()
         line = [str(args.frameport.resolve()), "watch", "--batch", batch["batch_id"], "--jsonl"]
-        subprocess.run(line, env=environment, cwd=work)
+        with Windows() as windows:
+            subprocess.run(line, env=environment, cwd=work)
+        print(f"{name} took {time.monotonic() - started:.0f} seconds", flush=True)
+        if name == "shown":
+            check(bool(windows.seen), f"the game shows its window if asked to: {windows.seen}")
+        else:
+            check(
+                not windows.seen and windows.hidden > 0,
+                f"{name}: no visible window of the game in {windows.looks} looks: {windows.seen}, "
+                f"the hidden one was there {windows.hidden} times",
+            )
         return {job["external_id"]: frameport("jobs", "get", job["id"]) for job in batch["jobs"]}
 
     shutil.copy(args.replay, work / "replay.zip")
@@ -268,6 +324,16 @@ def main() -> None:
         cutout(frames(out / "cutout.mov", "rgba"))
     if (out / "depth.mov").is_file():
         depth(frames(out / "depth.mov"))
+
+    frameport("settings", "set", "hide_game_window", "false")
+    done = render("shown", shot("plain-shown"))
+    state = done["plain-shown"]["state"]
+    check(state == "completed", f"plain-shown is {state}")
+    if all((out / f"{name}.mp4").is_file() for name in ("plain", "plain-shown")):
+        shown, hidden = frames(out / "plain-shown.mp4"), frames(out / "plain.mp4")
+        off = difference(shown, hidden) if shown.shape == hidden.shape else math.inf
+        check(off < 1.5, f"the video is the same with a visible window, {off:.2f} off")
+    frameport("settings", "set", "hide_game_window", "true")
 
     shader = frameport(
         "assets", "import", Path(__file__).resolve().parent / "shaders", "--kind", "shader"

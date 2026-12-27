@@ -75,6 +75,7 @@ A value is JSON. Plain text needs no JSON quotes.
 | `launch_at_login` | true | Used by the desktop app |
 | `notifications` | true | Used by the desktop app |
 | `prevent_sleep_while_rendering` | true | Keeps the computer and display awake during a render |
+| `hide_game_window` | true | Renders without a visible game window. Only on Windows. `false` shows it |
 | `discovery` | true | Find other devices on the network and be found. See [privacy](privacy.md#discovery) |
 | `listen_port` | 0 | UDP port for paired devices. 0 picks a free one at each start |
 | `update_channel` | `stable` | `stable` or `beta` |

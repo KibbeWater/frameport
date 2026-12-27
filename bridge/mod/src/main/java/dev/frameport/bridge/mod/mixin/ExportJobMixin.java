@@ -11,6 +11,7 @@ import com.moulberry.flashback.playback.ReplayServer;
 import dev.frameport.bridge.core.FailureCode;
 import dev.frameport.bridge.core.JobFailure;
 import dev.frameport.bridge.mod.ActiveExport;
+import dev.frameport.bridge.mod.HiddenWindow;
 import java.io.IOException;
 import java.util.List;
 import net.minecraft.client.DeltaTracker;
@@ -151,6 +152,14 @@ abstract class ExportJobMixin {
 		if (export != null) {
 			export.observer().onFinishing();
 		}
+	}
+
+	/** Flashback shows its progress in the window and waits for the display each time. Nobody sees a hidden one. */
+	@ModifyExpressionValue(
+			method = "finishFrame",
+			at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/Window;isIconified()Z"))
+	private boolean frameport$skipPreview(boolean iconified) {
+		return iconified || HiddenWindow.ON;
 	}
 
 	@Inject(method = "finishFrame", at = @At("HEAD"))

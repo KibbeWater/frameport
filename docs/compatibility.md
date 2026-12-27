@@ -57,6 +57,7 @@ The workflow [Game](../.github/workflows/game.yml) starts Minecraft 26.3 with Fl
 | A scene that cannot be staged fails the shot | yes |
 | Shadows of staged figures with Iris | yes, with a small shader pack made for the test |
 | Transparent background, depth pass, camera track | yes |
+| No visible game window, and the same video as with one | yes |
 
 By hand, with macOS on Apple silicon as controller and a Windows 11 computer with an NVIDIA card as worker, in one local network, with versions from shortly before 1.0.0:
 
@@ -76,7 +77,7 @@ By hand, with macOS on Apple silicon as controller and a Windows 11 computer wit
 - **Minecraft on macOS as a worker.** The program and the bridge have tests there, but no automated render.
 - **Flashback Turbo.** [Profiles](profiles.md#other-mods-for-flashback) says what it would change.
 - **VPN, networks with IPv6 only, or with several interfaces.**
-- **Updates of real installations.** Automated tests cover installing, updating and going back, with test programs and test keys. Version 1.0.0 is the first release, so there was nothing to update from.
+- **Updates of real installations.** Automated tests cover installing, updating and going back, with test programs and test keys. The update from 1.0.0 to 1.0.1 is the first real one.
 
 ## Between Frameport versions
 

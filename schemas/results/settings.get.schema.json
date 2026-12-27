@@ -83,6 +83,11 @@
       "default": null,
       "description": "Machine-local renderer setup. Never sent to a peer."
     },
+    "hide_game_window": {
+      "default": true,
+      "description": "Render without a visible game window. Only has an effect on Windows.",
+      "type": "boolean"
+    },
     "idle_timeout_seconds": {
       "default": 600,
       "description": "Stop a warm renderer after this long without work.",

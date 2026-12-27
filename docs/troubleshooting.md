@@ -56,6 +56,7 @@ The column `RENDERERS` is empty until you set one up. Use the [simulated rendere
 - `RENDER_FAILED` or `RENDERER_CRASHED`: read `frameport jobs logs JOB_ID`.
 - `OUTPUT_INVALID`: the video differs from the request. `details` in the error says how.
 - `AUTHORIZATION_REQUIRED`: [approve the content](pairing.md#approvals) on the worker, then retry the job.
+- **You want to watch the game.** On Windows it renders without a visible window. `frameport settings set hide_game_window false` on the worker shows it.
 - `INSUFFICIENT_DISK`: check both computers. `frameport cache evict` frees space.
 
 ## Pairing fails

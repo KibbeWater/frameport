@@ -32,6 +32,7 @@ struct Setup {
     simulated: bool,
     idle_timeout: u64,
     prevent_sleep: bool,
+    hide_window: bool,
 }
 
 impl Setup {
@@ -41,6 +42,7 @@ impl Setup {
             simulated: settings.simulated_renderer,
             idle_timeout: settings.idle_timeout_seconds,
             prevent_sleep: settings.prevent_sleep_while_rendering,
+            hide_window: settings.hide_game_window,
         }
     }
 }
@@ -141,6 +143,7 @@ impl Inner {
             let runtime_dir = self.layout.run().join("flashback");
             let mut config = FlashbackConfig::new(flashback.clone(), bridge, runtime_dir);
             config.prevent_sleep = setup.prevent_sleep;
+            config.hide_window = setup.hide_window;
             renderers.push(Arc::new(FlashbackRenderer::new(config)));
         }
         if setup.simulated {

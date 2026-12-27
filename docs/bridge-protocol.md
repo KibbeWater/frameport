@@ -12,6 +12,8 @@ Protocol version: **1**. The Rust types live in `crates/render/src/protocol.rs`.
 4. The bridge opens one TCP connection when the client is ready to take a job. That means the title screen is up and OpenGL is usable.
 5. The bridge sends `hello`. The host answers with `welcome` or `reject`.
 
+On Windows, the host also passes `-Dframeport.window=hidden` unless the setting `hide_game_window` is off. The bridge then creates the window hidden, keeps it out of full screen and leaves out Flashback's preview.
+
 Frameport adds the bridge JAR with `-Dfabric.addMods`, so nothing is copied into the user's own instance.
 
 If the property is not set, the bridge does nothing. The game then behaves as if the mod were absent.
@@ -53,7 +55,7 @@ First message on the connection. The host waits for it for 10 seconds after the 
 
 ```json
 {"type":"hello","bridge_version":2,"token":"…",
- "versions":{"minecraft":"26.3","loader":"0.19.5","flashback":"0.50.0","iris":"1.11.7","sodium":"0.9.1","bridge":"1.0.0"},
+ "versions":{"minecraft":"26.3","loader":"0.19.5","flashback":"0.50.0","iris":"1.11.7","sodium":"0.9.1","bridge":"1.0.1"},
  "encoders":[{"name":"libx264","codec":"h264","hardware":false},
              {"name":"h264_nvenc","codec":"h264","hardware":true}],
  "max_texture_size":16384,

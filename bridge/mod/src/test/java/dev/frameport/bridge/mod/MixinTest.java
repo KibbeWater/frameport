@@ -2,6 +2,7 @@ package dev.frameport.bridge.mod;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.mojang.blaze3d.platform.Window;
 import com.moulberry.flashback.editor.ui.windows.ExportDoneWindow;
 import com.moulberry.flashback.exporting.ExportJob;
 import com.moulberry.flashback.exporting.FlashbackFFmpegFrameRecorder;
@@ -37,6 +38,7 @@ class MixinTest {
 			ToastManager.class,
 			TransformDepthUniform.class,
 			SaveableFramebuffer.class,
+			Window.class,
 	})
 	void injectionsApply(Class<?> target) {
 		assertChanged(target);

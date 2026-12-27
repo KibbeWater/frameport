@@ -54,12 +54,21 @@ pub struct FlashbackConfig {
     /// connection file. Survives between launches.
     pub runtime_dir: PathBuf,
     pub prevent_sleep: bool,
+    /// Starts the game without a visible window, where that is known to work.
+    pub hide_window: bool,
     pub timeouts: Timeouts,
 }
 
 impl FlashbackConfig {
     pub fn new(setup: FlashbackSetup, bridge_jar: PathBuf, runtime_dir: PathBuf) -> Self {
-        Self { setup, bridge_jar, runtime_dir, prevent_sleep: true, timeouts: Timeouts::default() }
+        Self {
+            setup,
+            bridge_jar,
+            runtime_dir,
+            prevent_sleep: true,
+            hide_window: true,
+            timeouts: Timeouts::default(),
+        }
     }
 }
 
@@ -377,6 +386,7 @@ fn prepare_launch(
             connection_file: &std::path::absolute(connection_file)?,
             bridge_jar: &std::path::absolute(&config.bridge_jar)?,
             memory_mb: runtime.memory_mb,
+            hide_window: config.hide_window,
             extra_jvm_args: &config.setup.extra_jvm_args,
         },
         platform,

@@ -13,6 +13,8 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 /// JVM system property holding the path of the connection file.
 pub const CONNECTION_PROPERTY: &str = "frameport.bridge";
+/// Tells the bridge to keep the game's window hidden.
+pub const HIDE_WINDOW: &str = "-Dframeport.window=hidden";
 /// Longest accepted line, including the newline.
 pub const MAX_LINE: usize = 1024 * 1024;
 

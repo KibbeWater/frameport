@@ -16,7 +16,8 @@
 		"SaveableFramebufferMixin",
 		"SectionOcclusionGraphAccessor",
 		"ToastManagerMixin",
-		"TransformDepthUniformMixin"
+		"TransformDepthUniformMixin",
+		"WindowMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

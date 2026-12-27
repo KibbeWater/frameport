@@ -155,7 +155,11 @@ mod tree {
             JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
             TerminateJobObject,
         },
-        Threading::CREATE_NO_WINDOW,
+        Threading::{
+            CREATE_NO_WINDOW, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+            PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling, SetProcessInformation,
+        },
     };
 
     /// The system kills the job's processes when its last handle closes, so
@@ -165,6 +169,30 @@ mod tree {
 
     pub fn configure(command: &mut Command) {
         command.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    /// Windows may save power on a program without a visible window. Older
+    /// versions do not know the request, and a render works without it.
+    fn full_speed(process: std::os::windows::io::RawHandle) {
+        let state = PROCESS_POWER_THROTTLING_STATE {
+            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+                | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+            StateMask: 0,
+        };
+        // SAFETY: the pointer and size describe `state`, the structure this
+        // information class expects. The handle is open.
+        let ok = unsafe {
+            SetProcessInformation(
+                process,
+                ProcessPowerThrottling,
+                (&raw const state).cast(),
+                size_of_val(&state) as u32,
+            ) != 0
+        };
+        if !ok {
+            tracing::debug!("the game may run slower: {}", io::Error::last_os_error());
+        }
     }
 
     impl Tree {
@@ -191,7 +219,11 @@ mod tree {
                 ) != 0
                     && AssignProcessToJobObject(job.as_raw_handle(), process) != 0
             };
-            if ok { Ok(Self(Arc::new(job))) } else { Err(io::Error::last_os_error()) }
+            if !ok {
+                return Err(io::Error::last_os_error());
+            }
+            full_speed(process);
+            Ok(Self(Arc::new(job)))
         }
 
         pub fn kill(&self) {

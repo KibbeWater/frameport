@@ -62,6 +62,7 @@ pub struct LaunchOptions<'a> {
     pub connection_file: &'a Path,
     pub bridge_jar: &'a Path,
     pub memory_mb: u32,
+    pub hide_window: bool,
     pub extra_jvm_args: &'a [String],
 }
 
@@ -204,6 +205,10 @@ impl Installation {
         jvm.retain(|a| a != FIRST_THREAD);
         args.extend(jvm);
         args.push(format!("-D{}={}", crate::protocol::CONNECTION_PROPERTY, text(options.connection_file)?));
+        // macOS may slow down a program without a window.
+        if options.hide_window && platform.os == Os::Windows {
+            args.push(crate::protocol::HIDE_WINDOW.into());
+        }
         args.push(format!("-Dfabric.addMods={}", text(options.bridge_jar)?));
         args.extend(options.extra_jvm_args.iter().filter(|a| *a != FIRST_THREAD).cloned());
         args.push(self.main_class.clone());

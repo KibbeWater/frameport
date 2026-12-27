@@ -134,6 +134,7 @@ fn launch(dir: &Path, installation: &Installation, platform: Platform) -> Launch
         connection_file: &dir.join("runtime/bridge.json"),
         bridge_jar: &dir.join("bridge.jar"),
         memory_mb: 6144,
+        hide_window: true,
         extra_jvm_args: &["-XX:+UseZGC".into(), "-XstartOnFirstThread".into()],
     };
     installation.launch_spec(&options, platform).unwrap()
@@ -199,6 +200,7 @@ fn command_lines_fit_the_platform_and_carry_no_account() {
         assert!(after(&spec, "-cp").contains(&format!("asm-9.10.1.jar{separator}")));
         assert!(!spec.args.iter().any(|a| a.contains("${")));
         assert!(spec.args.contains(&"-Xmx6144m".into()) && !spec.args.contains(&"-Xmx4G".into()));
+        assert_eq!(count("-Dframeport.window=hidden"), usize::from(platform == WINDOWS));
         assert_eq!(after(&spec, "--accessToken"), "0");
         assert_eq!(after(&spec, "--username"), "Frameport");
         assert_eq!(after(&spec, "--gameDir"), dir.path().join("isolated instance").to_str().unwrap());

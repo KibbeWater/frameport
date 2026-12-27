@@ -360,36 +360,39 @@ impl Render for SettingsScreen {
             cx,
         ));
         body.push(section("App", None, start, cx));
-        body.push(section(
-            "Rendering",
-            None,
-            vec![rows(
-                vec![
-                    row(
-                        "Keep Minecraft open for",
-                        "Minutes without work before it is closed. The next shot starts faster while it is open",
-                        minutes.width(100.),
-                        cx,
-                    ),
-                    switch(
-                        "sleep",
-                        "Stay awake while rendering",
-                        "The computer sleeps again when the queue is done",
-                        s.prevent_sleep_while_rendering,
-                        |s, on| s.prevent_sleep_while_rendering = on,
-                        cx,
-                    ),
-                    row(
-                        "Automatic retries",
-                        "For crashes and lost connections, not for wrong input",
-                        retries.width(100.),
-                        cx,
-                    ),
-                ],
+        let mut rendering = vec![
+            row(
+                "Keep Minecraft open for",
+                "Minutes without work before it is closed. The next shot starts faster while it is open",
+                minutes.width(100.),
                 cx,
-            )],
-            cx,
-        ));
+            ),
+            switch(
+                "sleep",
+                "Stay awake while rendering",
+                "The computer sleeps again when the queue is done",
+                s.prevent_sleep_while_rendering,
+                |s, on| s.prevent_sleep_while_rendering = on,
+                cx,
+            ),
+            row(
+                "Automatic retries",
+                "For crashes and lost connections, not for wrong input",
+                retries.width(100.),
+                cx,
+            ),
+        ];
+        if cfg!(windows) {
+            rendering.push(switch(
+                "hide-window",
+                "Hide the game window while rendering",
+                "Turn this off to watch Minecraft work. It restarts when the current shot is done",
+                s.hide_game_window,
+                |s, on| s.hide_game_window = on,
+                cx,
+            ));
+        }
+        body.push(section("Rendering", None, vec![rows(rendering, cx)], cx));
         if s.roles.worker {
             body.push(section("Flashback", None, vec![flashback(s, cx)], cx));
         }

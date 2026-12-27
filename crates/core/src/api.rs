@@ -426,6 +426,8 @@ pub struct Settings {
     pub launch_at_login: bool,
     pub notifications: bool,
     pub prevent_sleep_while_rendering: bool,
+    /// Render without a visible game window. Only has an effect on Windows.
+    pub hide_game_window: bool,
     pub discovery: bool,
     /// UDP port for peers. Zero picks one.
     pub listen_port: u16,
@@ -448,6 +450,7 @@ impl Default for Settings {
             launch_at_login: true,
             notifications: true,
             prevent_sleep_while_rendering: true,
+            hide_game_window: true,
             discovery: true,
             listen_port: 0,
             update_channel: UpdateChannel::Stable,
