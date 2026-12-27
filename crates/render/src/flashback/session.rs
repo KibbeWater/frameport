@@ -108,6 +108,7 @@ pub struct Session {
 pub struct Completion {
     pub encoder: String,
     pub output_bytes: u64,
+    pub frames: u64,
     pub substitutions: Vec<String>,
     pub timings: BridgeTimings,
 }
@@ -424,10 +425,11 @@ impl Session {
 /// The last word on a job, or `None` for messages that end nothing.
 fn ending(message: BridgeMessage, cancelling: bool) -> Option<Ending> {
     let (result, client_usable) = match message {
-        BridgeMessage::Completed { encoder, output_bytes, substitutions, timings, .. } => (
+        BridgeMessage::Completed { encoder, output_bytes, frames, substitutions, timings, .. } => (
             Ok(Completion {
                 encoder,
                 output_bytes,
+                frames,
                 substitutions: substitutions
                     .into_iter()
                     .map(|s| without_paths(s, "The renderer changed a setting. See the job log."))

@@ -58,6 +58,11 @@ async fn a_finished_video_survives_a_crash() {
     assert_eq!(w.read(&a, "job_kept", ArtifactKind::Video, 0).await.unwrap(), kept);
     assert!(w.renderer.started.lock().unwrap().is_empty());
 
+    // The new frame total survives too.
+    let w = unchecked(w, "job_slow", json!({"speed": 0.5})).await;
+    let result = w.wait(&a, "job_slow", |s| s == JobState::Returning).await.result.unwrap();
+    assert_eq!((result.frames, result.media.info.frames), (Some(40), Some(40)));
+
     let w = unchecked(w, "job_bad", json!({"wrong_dimensions": true})).await;
     let status = w.wait(&a, "job_bad", JobState::is_terminal).await;
     assert_eq!(error(&status).code, ErrorCode::OutputInvalid);

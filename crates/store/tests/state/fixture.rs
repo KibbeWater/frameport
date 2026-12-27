@@ -187,6 +187,7 @@ pub fn worker_result(video: Digest) -> WorkerResult {
         encoder: "simulated".into(),
         substitutions: Vec::new(),
         timing: Timing::default(),
+        frames: None,
         log_bytes: 0,
     }
 }

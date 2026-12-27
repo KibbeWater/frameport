@@ -37,6 +37,8 @@ const MINECRAFT: &str = "26.3";
 const FLASHBACK: &str = frameport_core::FLASHBACK_VERSION;
 const MIN_LOADER: &str = "0.19.5";
 const FLASHBACK_ID: &str = "flashback";
+/// Keyframe types that change how many frames an export has.
+const TIME_KEYFRAMES: [&str; 3] = ["SPEED", "TIMELAPSE", "FREEZE"];
 /// Largest texture any supported GPU offers. Lowered once the game reports.
 const MAX_TEXTURE: u32 = 16_384;
 
@@ -177,6 +179,7 @@ impl Renderer for FlashbackRenderer {
         for name in request.offer.manifest.extensions.keys() {
             emit(&events, RenderEvent::Log(format!("The optional extension '{name}' was ignored."))).await;
         }
+        let length_may_change = has_time_keyframes(&request)?;
         let guard = OutputGuard::new(&request.output)?;
         let _awake = if self.config.prevent_sleep { keep_awake(&events).await } else { None };
         if *cancel.borrow() {
@@ -212,12 +215,22 @@ impl Renderer for FlashbackRenderer {
             substitutions.push(format!("{} was used instead of {encoder}.", done.encoder));
         }
         substitutions.extend(done.substitutions);
+        // Without a reason in the shot, another total is a defect that the
+        // check of the file has to find.
+        let planned = request.offer.manifest.settings.frame_count();
+        let frames = (length_may_change && done.frames != planned).then_some(done.frames);
+        if let Some(frames) = frames {
+            substitutions.push(format!(
+                "Keyframes for speed, timelapse or freeze change the length from {planned} to {frames} frames."
+            ));
+        }
         guard.keep();
         let version = slot.as_ref().map_or(FLASHBACK, |w| &w.session.hello.versions.flashback);
         Ok(RenderOutcome {
             renderer_version: version.to_owned(),
             encoder: done.encoder,
             substitutions,
+            frames,
             timing: Timing {
                 startup_ms,
                 warmup_ms: done.timings.warmup_ms,
@@ -241,6 +254,14 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
     tokio::task::spawn_blocking(work)
         .await
         .map_err(|_| Error::internal("A renderer check stopped unexpectedly.").at(Stage::Prepare))
+}
+
+/// Looks for the names only. Flashback reads JSON less strictly than others.
+fn has_time_keyframes(request: &RenderRequest) -> Result<bool> {
+    let Some(path) = request.inputs.get("editor_state") else { return Ok(false) };
+    let state = std::fs::read(path).map_err(|e| Error::from(e).at(Stage::Prepare))?;
+    let state = String::from_utf8_lossy(&state);
+    Ok(TIME_KEYFRAMES.iter().any(|name| state.contains(&format!("\"{name}\""))))
 }
 
 /// The display must stay on too: Minecraft stops drawing without one.

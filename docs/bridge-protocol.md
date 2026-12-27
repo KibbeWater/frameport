@@ -97,7 +97,7 @@ Send this only after the output file is complete, closed and at `output_path`.
  "frames":240,"substitutions":[],"timings":{"load_ms":4200,"warmup_ms":900,"export_ms":21000}}
 ```
 
-`encoder` is the encoder that really ran. `frames` is the number of frames written. `substitutions` holds short sentences. Timings that were not measured are `null`.
+`encoder` is the encoder that really ran. `frames` is the number of frames written, which is also Flashback's own total. The host checks the file against it if the editor state has keyframes for speed, timelapse or freeze. Otherwise the rule in `start` applies. `substitutions` holds short sentences. Timings that were not measured are `null`.
 
 ### `failed`
 
@@ -181,7 +181,7 @@ Stages and starts one job.
 | `output_path` | Absolute path ending in `.mp4`. The folder exists and the file does not. Write the video exactly here |
 | `start_tick`, `end_tick` | Replay ticks, 20 per second. The export starts at `start_tick` and lasts `(end_tick - start_tick) / 20` seconds |
 | `width`, `height` | Final video size in pixels, always even |
-| `fps` | Frames per second. May be fractional. Expected frames are `round(seconds * fps)`, with a tolerance of 2 |
+| `fps` | Frames per second. May be fractional. Expected frames are `round(seconds * fps)`, with a tolerance of 2. Keyframes for speed, timelapse or freeze change the number |
 | `bitrate` | Video bits per second |
 | `codec` | `h264`, `h265` or `av1` |
 | `encoder` | Exact encoder name from `hello`. Use this one or fail with `UNSUPPORTED_ENCODER` |

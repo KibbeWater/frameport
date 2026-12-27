@@ -35,6 +35,8 @@ pub struct Rendered {
     pub renderer_version: String,
     pub encoder: String,
     pub substitutions: Vec<String>,
+    #[serde(default)]
+    pub frames: Option<u64>,
     pub timing: Timing,
 }
 

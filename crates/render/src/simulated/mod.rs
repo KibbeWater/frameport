@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use frameport_core::{
     Error, ErrorCode, RENDERER_SIMULATED, Result, Stage,
     job::{Progress, Timing},
+    manifest::ShotSettings,
     peer::RendererInfo,
     profile::{EncoderPolicy, VideoCodec},
     traits::{RenderEvent, RenderOutcome, RenderRequest, Renderer},
@@ -46,6 +47,9 @@ pub struct Simulation {
     pub corrupt_output: bool,
     /// Reports success but renders at half the size.
     pub wrong_dimensions: bool,
+    /// Playback speed, as a speed keyframe over the whole shot would set it.
+    /// Half the speed doubles the frames.
+    pub speed: Option<f64>,
     /// Applies the failures above to this many attempts only. With no failure
     /// chosen, those attempts fail while rendering.
     pub fail_first_attempts: Option<u32>,
@@ -73,9 +77,13 @@ impl Simulation {
         if !matches!(simulation.fail_at_stage, None | Some(Stage::Prepare | Stage::Render)) {
             return Err(Error::invalid("fail_at_stage must be 'prepare' or 'render'.").at(Stage::Prepare));
         }
+        if simulation.speed.is_some_and(|speed| !(0.01..=100.0).contains(&speed)) {
+            return Err(Error::invalid("speed must be between 0.01 and 100.").at(Stage::Prepare));
+        }
         if let Some(limit) = simulation.fail_first_attempts {
             if request.offer.attempt > limit {
-                simulation = Self { delay_ms_per_frame: simulation.delay_ms_per_frame, ..Self::default() };
+                let Self { delay_ms_per_frame, speed, .. } = simulation;
+                simulation = Self { delay_ms_per_frame, speed, ..Self::default() };
             } else if simulation.fail_at_stage.is_none()
                 && !(simulation.crash || simulation.corrupt_output || simulation.wrong_dimensions)
             {
@@ -83,6 +91,11 @@ impl Simulation {
             }
         }
         Ok(simulation)
+    }
+
+    fn frames(&self, settings: &ShotSettings) -> u64 {
+        let frames = settings.frame_count();
+        self.speed.map_or(frames, |speed| (frames as f64 / speed).round() as u64)
     }
 
     fn failure(&self, stage: Stage) -> Result<()> {
@@ -108,7 +121,7 @@ fn unsupported(message: impl Into<String>) -> Error {
 }
 
 /// Returns the substitutions to report.
-fn check_settings(request: &RenderRequest) -> Result<Vec<String>> {
+fn check_settings(request: &RenderRequest, frames: u64) -> Result<Vec<String>> {
     let settings = &request.offer.manifest.settings;
     let export = &request.revision.spec.export;
     if export.codec != VideoCodec::H264 {
@@ -125,7 +138,7 @@ fn check_settings(request: &RenderRequest) -> Result<Vec<String>> {
     if !(1.0..=1000.0).contains(&settings.fps) {
         return Err(unsupported("The frame rate must be between 1 and 1000."));
     }
-    match settings.frame_count() {
+    match frames {
         0 => return Err(unsupported("The tick range is too short to produce a frame.")),
         n if n > MAX_FRAMES => {
             return Err(Error::new(
@@ -182,7 +195,9 @@ impl Renderer for SimulatedRenderer {
         emit(&events, RenderEvent::Preparing).await;
         check_request(&request, &[(EXTENSION, EXTENSION_VERSION)])?;
         let simulation = Simulation::from_request(&request)?;
-        let substitutions = check_settings(&request)?;
+        let settings = &request.offer.manifest.settings;
+        let frames = simulation.frames(settings);
+        let substitutions = check_settings(&request, frames)?;
         simulation.failure(Stage::Prepare)?;
 
         let guard = OutputGuard::new(&request.output)?;
@@ -193,6 +208,7 @@ impl Renderer for SimulatedRenderer {
             renderer_version: env!("CARGO_PKG_VERSION").into(),
             encoder: ENCODER.into(),
             substitutions,
+            frames: (frames != settings.frame_count()).then_some(frames),
             timing: Timing { export_ms: Some(elapsed), total_ms: Some(elapsed), ..Timing::default() },
         })
     }
@@ -213,7 +229,7 @@ async fn encode(
     if simulation.wrong_dimensions {
         (width, height) = ((width / 4 * 2).max(2), (height / 4 * 2).max(2));
     }
-    let total = s.frame_count();
+    let total = simulation.frames(s);
     // One key frame per second of footage.
     let gop = s.fps.ceil() as u64;
     let encoder = h264::Encoder::new(width, height, s.fps, gop);

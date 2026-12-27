@@ -31,7 +31,7 @@ Existing files are never replaced. `DESTINATION_EXISTS` tells you what is in the
 
 ## What is checked
 
-The video is decoded completely. Its size, frame rate, duration, frame count, codec and audio track are compared with the request. [The rule for frames](manifest.md#ticks-and-frames) allows 2 frames of difference. A video that does not match is not delivered.
+The video is decoded completely. Its size, frame rate, duration, frame count, codec and audio track are compared with the request. [The rule for frames](manifest.md#ticks-and-frames) allows 2 frames of difference. Speed, timelapse and freeze keyframes change the expected number. A video that does not match is not delivered.
 
 The check does not judge the picture. It cannot see a wrong camera or a missing shader.
 

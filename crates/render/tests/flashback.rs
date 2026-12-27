@@ -172,7 +172,8 @@ async fn renders_and_stays_warm() {
         .iter()
         .filter_map(|e| if let RenderEvent::Progress(p) = e { p.frames_done } else { None })
         .collect();
-    assert_eq!(frames, [0, 5, 10, 10]);
+    assert_eq!(frames, [0, 30, 60, 60]);
+    assert_eq!(outcome.frames, None);
     let log = logs(&events);
     assert!(log.contains("fake game starting") && log.contains("[bridge/info] Loading"), "{log}");
 
@@ -187,6 +188,24 @@ async fn renders_and_stays_warm() {
         ["launch", "start job_a warmup=60", "start job_b warmup=0", "start job_c warmup=60", "shutdown"]
     );
     assert_eq!(rig.renderer.probe().await.unwrap().encoders, ["h264_fast", "libx264"]);
+}
+
+#[tokio::test]
+async fn speed_keyframes_change_the_expected_length() {
+    let rig = Rig::new("half_speed", quick());
+    // Nothing in this editor state explains twice the frames.
+    let plain = rig.run(rig.request("job_a"), false).await.0.unwrap();
+    assert_eq!((plain.frames, plain.substitutions.len()), (None, 0));
+    for (job, track) in [("job_b", "SPEED"), ("job_c", "TIMELAPSE"), ("job_d", "FREEZE")] {
+        let state = format!(r#"{{"scenes":[{{"keyframeTracks":[{{"keyframeType":"{track}"}}]}}]}}"#);
+        write(&rig.dir.path().join("editor.json"), state);
+        let outcome = rig.run(rig.request(job), false).await.0.unwrap();
+        assert_eq!(outcome.frames, Some(120), "{track}");
+        assert_eq!(
+            outcome.substitutions,
+            ["Keyframes for speed, timelapse or freeze change the length from 60 to 120 frames."]
+        );
+    }
 }
 
 #[tokio::test]

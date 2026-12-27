@@ -108,6 +108,7 @@ async fn failures_are_selectable() {
         (json!({"crash": true}), ErrorCode::RendererCrashed, Stage::Render),
         (json!({"fail_first_attempts": 1}), ErrorCode::RenderFailed, Stage::Render),
         (json!({"fail_at_stage": "return"}), ErrorCode::InvalidInput, Stage::Prepare),
+        (json!({"speed": 0}), ErrorCode::InvalidInput, Stage::Prepare),
         (json!({"unknown_option": 1}), ErrorCode::InvalidInput, Stage::Prepare),
     ] {
         let error = run(request(dir.path(), Some(data.clone()))).await.0.unwrap_err();

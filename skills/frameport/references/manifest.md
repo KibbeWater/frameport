@@ -57,6 +57,8 @@ Minecraft runs at 20 ticks per second. The start tick is part of the shot. The e
 
 Ticks 400 to 520 at 60 fps are 6 seconds and 360 frames. The finished video may differ by at most 2 frames. Otherwise the shot fails with `OUTPUT_INVALID`. `validate` reports the number as `expected_frames`.
 
+Speed, timelapse and freeze keyframes in the editor state change the length. Half the speed gives twice the frames. That is not an error: the video is checked against Flashback's own total, and the report names the change in `substitutions`. `expected_frames` does not include it.
+
 `validate` cannot see whether the replay is long enough. Flashback finds out when the render starts.
 
 ## Input paths

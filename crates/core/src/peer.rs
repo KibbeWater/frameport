@@ -152,6 +152,10 @@ pub struct WorkerResult {
     pub renderer_version: String,
     pub encoder: String,
     pub substitutions: Vec<String>,
+    /// The renderer's frame total, if speed keyframes or similar changed the
+    /// one that follows from the settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames: Option<u64>,
     pub timing: Timing,
     pub log_bytes: u64,
 }

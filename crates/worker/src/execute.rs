@@ -154,8 +154,8 @@ async fn attempt(inner: &Arc<Inner>, job: Accepted, cancel: watch::Receiver<bool
 }
 
 pub fn worker_result(rendered: Rendered, media: MediaCheck) -> WorkerResult {
-    let Rendered { renderer_version, encoder, substitutions, timing } = rendered;
-    WorkerResult { media, renderer_version, encoder, substitutions, timing, log_bytes: 0 }
+    let Rendered { renderer_version, encoder, substitutions, frames, timing } = rendered;
+    WorkerResult { media, renderer_version, encoder, substitutions, frames, timing, log_bytes: 0 }
 }
 
 /// Journals the outcome, then removes what is no longer needed.
@@ -279,10 +279,7 @@ async fn execute(
     release(inner, Some(instance.clone())).await;
     *warm = Some(Warm { renderer: renderer.clone(), instance });
 
-    let expect = MediaExpectation {
-        settings: offer.manifest.settings.clone(),
-        codec: request.revision.spec.export.codec,
-    };
+    let codec = request.revision.spec.export.codec;
     let outcome = render(inner, &*renderer, request, &cancel, log).await;
     {
         let mut health = lock(&inner.health);
@@ -295,6 +292,8 @@ async fn execute(
         }
     }
     let mut rendered = outcome?;
+    let settings = offer.manifest.settings.clone();
+    let expect = MediaExpectation { settings, codec, frames: rendered.frames };
     rendered.substitutions.splice(0..0, substitutions);
     log.line(&format!("Rendered with {}.", rendered.encoder));
     for note in &rendered.substitutions {
@@ -373,6 +372,7 @@ async fn render(
             renderer_version: done.renderer_version,
             encoder: done.encoder,
             substitutions: done.substitutions.iter().map(|s| inner.sanitizer.clean(s)).collect(),
+            frames: done.frames,
             timing: done.timing,
         }),
         // Nobody asked for this. Someone may have closed the game.

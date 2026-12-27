@@ -68,6 +68,8 @@ Minecraft runs at 20 ticks per second.
 
 The finished video is measured against this rule. It may differ by up to 2 frames. A larger difference fails the job with `OUTPUT_INVALID`.
 
+Flashback keyframes for speed, timelapse or freeze change the length. Half the speed gives twice the frames. The video is then measured against the total that Flashback reports, and the report lists the change under `substitutions`. `validate` does not read the editor state, so its `expected_frames` leaves this out.
+
 This is Frameport's own rule. The code is in `crates/core/src/manifest.rs`. **Whether it matches Flashback's own export frame for frame has not been verified.** In particular, Flashback may treat the end tick differently by a frame. The tolerance would hide that. If you need an exact cut, check the first and last frame.
 
 The end tick has to exist in the replay. `validate` does not open the replay, so it lists this under `unverified`. The bridge checks it before the export starts.

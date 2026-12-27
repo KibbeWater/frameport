@@ -49,6 +49,7 @@ The extension `frameport.simulation` makes a shot fail in a chosen way:
 | `crash` | Fails halfway with `RENDERER_CRASHED`, which is retried automatically |
 | `corrupt_output` | Reports success but leaves a broken file. The check finds it |
 | `wrong_dimensions` | Reports success but renders at half the size. The check finds it |
+| `speed` | Not a failure. Renders as if a speed keyframe covered the whole shot. 0.5 doubles the frames |
 | `fail_first_attempts` | Limits the failure to this many attempts |
 
 What you should see:

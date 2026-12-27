@@ -86,8 +86,8 @@ async fn salvage(inner: &Arc<Inner>, job: &WorkerJob, dir: &JobDir) -> Result<Op
     let (db, digest, files) = (inner.store.db.clone(), job.offer.profile_revision.clone(), dir.clone());
     let found = blocking(move || Ok(files.rendered().zip(db.worker_revision(&digest)?))).await?;
     let Some((rendered, revision)) = found else { return Ok(None) };
-    let expect =
-        MediaExpectation { settings: job.offer.manifest.settings.clone(), codec: revision.spec.export.codec };
+    let settings = job.offer.manifest.settings.clone();
+    let expect = MediaExpectation { settings, codec: revision.spec.export.codec, frames: rendered.frames };
     Ok(Some(check(inner, dir, &expect).await.map(|media| worker_result(rendered, media))))
 }
 

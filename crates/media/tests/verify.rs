@@ -25,6 +25,7 @@ fn expected() -> MediaExpectation {
             initial_camera: None,
         },
         codec: VideoCodec::H264,
+        frames: None,
     }
 }
 
@@ -79,6 +80,29 @@ async fn each_mismatch_is_one_discrepancy() {
         assert_eq!(check.discrepancies, want);
         assert_eq!(check.passed, want.is_empty());
     }
+}
+
+#[tokio::test]
+async fn a_changed_frame_total_replaces_the_one_from_the_settings() {
+    let mut expect = expected();
+    // Ten frames asked for a shot of twenty that ran at double speed.
+    expect.settings.end_tick = 80;
+    for (frames, want) in [
+        (Some(10), vec![]),
+        // The renderer made more than the file holds.
+        (Some(20), vec!["Expected 20 frames, found 10.", "Expected 2.000 seconds, found 1.000."]),
+        // Too few to tell a whole file from an empty one, so the settings count.
+        (Some(0), vec!["Expected 20 frames, found 10.", "Expected 2.000 seconds, found 1.000."]),
+        (Some(1), vec!["Expected 20 frames, found 10.", "Expected 2.000 seconds, found 1.000."]),
+        (None, vec!["Expected 20 frames, found 10.", "Expected 2.000 seconds, found 1.000."]),
+    ] {
+        expect.frames = frames;
+        let check = inspect(Mp4Verifier::built_in_only(), FIXTURE, &expect).await.check;
+        assert_eq!(check.discrepancies, want, "{frames:?}");
+    }
+    expect.frames = Some(10);
+    let cut = inspect(Mp4Verifier::built_in_only(), &FIXTURE[..FIXTURE.len() - 500], &expect).await;
+    assert_eq!(cut.check.discrepancies, ["The file is incomplete. It ends before its last frame."]);
 }
 
 #[tokio::test]

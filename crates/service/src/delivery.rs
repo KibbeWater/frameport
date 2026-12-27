@@ -268,7 +268,8 @@ impl Shipment {
         let revision = inner.with_store(move |s| s.db.revision(&revision)).await;
         let revision = revision.map_err(unrecorded(Stage::Return))?;
         let settings = self.record.manifest.settings.clone();
-        let expect = MediaExpectation { settings, codec: revision.spec.export.codec };
+        let frames = self.result.frames;
+        let expect = MediaExpectation { settings, codec: revision.spec.export.codec, frames };
         let check = inner.options.verifier.verify(file, &expect).await?;
         if check.passed {
             return Ok(check);

@@ -12,6 +12,9 @@ use std::{
     time::Duration,
 };
 
+/// One second at 60 fps, which the tests ask for.
+const FRAMES: u64 = 60;
+
 struct Bridge {
     reader: BufReader<TcpStream>,
     writer: TcpStream,
@@ -43,12 +46,12 @@ impl Bridge {
         });
     }
 
-    fn complete(&mut self, key: &JobKey, encoder: &str, bytes: u64) {
+    fn complete(&mut self, key: &JobKey, encoder: &str, bytes: u64, frames: u64) {
         self.send(&BridgeMessage::Completed {
             key: key.clone(),
             encoder: encoder.into(),
             output_bytes: bytes,
-            frames: 10,
+            frames,
             substitutions: Vec::new(),
             timings: Some(BridgeTimings { load_ms: Some(1), warmup_ms: Some(2), export_ms: Some(3) }),
         });
@@ -66,7 +69,7 @@ impl Bridge {
                 ] {
                     self.send(&BridgeMessage::Accepted(old.clone()));
                     self.progress(&old, Phase::Rendering, Some((99, 100)));
-                    self.complete(&old, "stale-encoder", 1);
+                    self.complete(&old, "stale-encoder", 1, 100);
                 }
             }
             _ => {}
@@ -99,17 +102,18 @@ impl Bridge {
             }
             "lie" => {
                 std::fs::remove_file(&start.output_path).unwrap();
-                self.complete(key, &start.encoder, 7);
+                self.complete(key, &start.encoder, 7, FRAMES);
                 return;
             }
             _ => {}
         }
-        for done in [0, 5, 10] {
-            self.progress(key, Phase::Rendering, Some((done, 10)));
+        let total = if self.mode == "half_speed" { 2 * FRAMES } else { FRAMES };
+        for done in [0, total / 2, total] {
+            self.progress(key, Phase::Rendering, Some((done, total)));
         }
         std::fs::write(&start.output_path, b"finished video").unwrap();
-        self.progress(key, Phase::Finishing, Some((10, 10)));
-        self.complete(key, &start.encoder, 14);
+        self.progress(key, Phase::Finishing, Some((total, total)));
+        self.complete(key, &start.encoder, 14, total);
         if self.mode == "exit_after_completion" {
             std::process::exit(0);
         }

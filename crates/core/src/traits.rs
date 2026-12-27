@@ -115,6 +115,9 @@ pub struct RenderOutcome {
     pub renderer_version: String,
     pub encoder: String,
     pub substitutions: Vec<String>,
+    /// Frames the renderer made, if the shot's own content changed the number
+    /// that follows from its settings. Speed keyframes do that.
+    pub frames: Option<u64>,
     /// Only the fields the renderer measured.
     pub timing: Timing,
 }
@@ -144,6 +147,8 @@ pub trait Renderer: Send + Sync {
 pub struct MediaExpectation {
     pub settings: ShotSettings,
     pub codec: VideoCodec,
+    /// See `RenderOutcome::frames`.
+    pub frames: Option<u64>,
 }
 
 #[async_trait]

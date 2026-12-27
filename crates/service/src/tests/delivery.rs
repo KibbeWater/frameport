@@ -99,6 +99,16 @@ async fn a_bad_video_is_not_published() {
 }
 
 #[tokio::test]
+async fn a_shot_with_another_speed_is_delivered_with_its_own_length() {
+    let desk = Device::new().await;
+    let shot = simulated("a", json!({"speed": 0.5}));
+    let planned = shot.settings.frame_count();
+    let job = desk.submit(shot).await;
+    desk.completes(&job.id).await;
+    assert_eq!(report(&desk.renders(), "a").media.info.frames, Some(planned * 2));
+}
+
+#[tokio::test]
 async fn a_damaged_partial_download_is_replaced() {
     let desk = Device::new().await;
     for (name, size) in [("a", 100), ("b", 50_000_000)] {

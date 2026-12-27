@@ -262,11 +262,16 @@ fn compare(info: &MediaInfo, expect: &MediaExpectation) -> Vec<String> {
     if (info.fps - want.fps).abs() > slack {
         found.push(format!("Expected {} fps, found {:.3}.", want.fps, info.fps));
     }
+    // Within the tolerance of such a small total, an empty file would pass.
+    let changed = expect.frames.filter(|frames| *frames > FRAME_TOLERANCE);
+    let (planned, seconds) = match changed {
+        Some(frames) => (frames, frames as f64 / want.fps),
+        None => (want.frame_count(), want.duration_seconds()),
+    };
     let frames = info.frames.unwrap_or(0);
-    if frames.abs_diff(want.frame_count()) > FRAME_TOLERANCE {
-        found.push(format!("Expected {} frames, found {frames}.", want.frame_count()));
+    if frames.abs_diff(planned) > FRAME_TOLERANCE {
+        found.push(format!("Expected {planned} frames, found {frames}."));
     }
-    let seconds = want.duration_seconds();
     if (info.duration_seconds - seconds).abs() > (FRAME_TOLERANCE as f64 + 0.5) / want.fps {
         found.push(format!("Expected {seconds:.3} seconds, found {:.3}.", info.duration_seconds));
     }
