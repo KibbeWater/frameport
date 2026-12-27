@@ -84,6 +84,8 @@ jobs:
       - run: shellcheck -x packaging/*.sh packaging/macos/*.sh examples/*.sh
       - run: packaging/version.sh
       - run: cargo xtask privacy-check
+      - run: python3 docs/tools/third_party_notices.py --check
+      - run: cmp docs/command-reference.md skills/frameport/references/commands.md
       - run: cargo deny --config packaging/deny.toml --locked --all-features check
       - run: >
           cargo deny --config packaging/deny.toml --locked --manifest-path packaging/tool/Cargo.toml check
