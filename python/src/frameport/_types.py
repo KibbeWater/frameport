@@ -7,7 +7,7 @@ import dataclasses
 import functools
 import types
 import typing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, NewType, TypeAlias, TypedDict, TypeVar, cast
 
 T = TypeVar("T")
@@ -239,6 +239,8 @@ class Artifacts:
     video: str
     report: str
     log: str | None = None
+    files: list[str] = field(default_factory=list)
+    """What the shot delivers besides its video."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -448,13 +450,19 @@ class _RequiredSettings(TypedDict):
 class ShotSettings(_RequiredSettings, total=False):
     audio: bool
     bitrate: int
+    codec: Literal["h264", "h265", "av1", "prores"]
     encoder: str
     initial_camera: CameraPose
+    supersampling: bool
+    warmup_frames: int
+    # Not `pass`, which is a keyword. Use a plain dictionary for that setting.
+    transparent: bool
+    camera_track: bool
 
 
 class OutputSpec(TypedDict):
     filename: str
-    format: Literal["mp4"]
+    format: Literal["mp4", "mov"]
 
 
 class _RequiredExtension(TypedDict):
@@ -516,7 +524,12 @@ def decode_event(value: object) -> Event:
 def _fields(kind: Any) -> list[tuple[str, Any, bool]]:
     hints = typing.get_type_hints(kind)
     return [
-        (f.name, hints[f.name], f.default is dataclasses.MISSING) for f in dataclasses.fields(kind)
+        (
+            f.name,
+            hints[f.name],
+            f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING,
+        )
+        for f in dataclasses.fields(kind)
     ]
 
 

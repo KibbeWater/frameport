@@ -28,7 +28,7 @@ with Client() as client:
 
 `client.capabilities()` lists the workers and profiles you can use. Submitting the same shot again returns the existing job, so repeating a call is safe.
 
-[single_shot.py](examples/single_shot.py) also validates the shot and shows progress.
+[single_shot.py](examples/single_shot.py) also validates the shot and shows progress. [staged_shot.py](examples/staged_shot.py) collects a [scene](https://github.com/KibbeWater/frameport/blob/main/docs/scenes.md) with its skins and submits it.
 
 ## Watch without polling
 
