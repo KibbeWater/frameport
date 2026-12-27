@@ -1,0 +1,111 @@
+use super::*;
+use std::fs;
+
+#[tokio::test]
+async fn a_crash_at_any_step_leads_to_one_complete_delivery() {
+    use Step::*;
+    for step in [Received, Planned, LogPublished, ReportPublished, VideoPublished, Completed] {
+        let desk = Device::new().await;
+        *lock(&desk.service.inner().crash.at) = Some(step);
+        let job = desk.submit(shot("intro")).await;
+        desk.stops_at(step).await;
+        let video = desk.renders().join("intro.mp4");
+        assert_eq!(video.exists(), matches!(step, VideoPublished | Completed), "{step:?}");
+        assert_eq!(desk.job(&job.id).await.state == JobState::Completed, step == Completed, "{step:?}");
+
+        let desk = desk.crash().await;
+        let done = desk.completes(&job.id).await;
+        assert_eq!(done.attempt, 1, "{step:?} does not render again");
+        assert_eq!(desk.delivered(), three("intro"), "{step:?} leaves nothing behind");
+        let report = report(&desk.renders(), "intro");
+        assert_eq!(report.media.info.digest, frameport_core::Digest::of(&fs::read(&video).unwrap()));
+        let states = desk.states(&job.id);
+        assert_eq!(states.iter().filter(|s| **s == JobState::Completed).count(), 1, "{step:?}");
+        desk.settles().await;
+    }
+}
+
+#[tokio::test]
+async fn a_file_that_appears_meanwhile_is_never_replaced() {
+    for taken in ["intro.mp4", "intro.json", "intro.log"] {
+        let desk = Device::new().await;
+        let job = desk.submit(simulated("intro", json!({"delay_ms_per_frame": 5}))).await;
+        desk.reaches(&job.id, JobState::Rendering).await;
+        fs::write(desk.renders().join(taken), b"mine").unwrap();
+        assert_eq!(desk.fails(&job.id).await.code, ErrorCode::DestinationExists, "{taken}");
+        assert_eq!(desk.delivered(), [taken], "only the foreign file is left");
+        assert_eq!(fs::read(desk.renders().join(taken)).unwrap(), b"mine");
+
+        // The export is still on the worker, so it is not rendered again.
+        fs::remove_file(desk.renders().join(taken)).unwrap();
+        let _: Job = desk.call(Request::JobsRetry { job_id: job.id.clone() }).await;
+        assert_eq!(desk.completes(&job.id).await.attempt, 2);
+        assert_eq!(desk.delivered(), three("intro"));
+        let states = desk.states(&job.id);
+        assert_eq!(states.iter().filter(|s| **s == JobState::Rendering).count(), 1, "{taken}: {states:?}");
+        desk.settles().await;
+    }
+}
+
+#[tokio::test]
+async fn an_undelivered_result_can_be_fetched_elsewhere() {
+    let desk = Device::new().await;
+    let job = desk.submit(simulated("intro", json!({"delay_ms_per_frame": 5}))).await;
+    desk.reaches(&job.id, JobState::Rendering).await;
+    fs::write(desk.renders().join("intro.mp4"), b"mine").unwrap();
+    desk.fails(&job.id).await;
+    let other = desk.dir.path().join("other");
+    let fetch =
+        |dir: &Path| Request::JobsFetch { job_id: job.id.clone(), output: dir.to_str().unwrap().into() };
+    let artifacts: Artifacts = desk.call(fetch(&other)).await;
+    assert_eq!(Path::new(&artifacts.video), other.join("intro.mp4"));
+    assert_eq!(names(&other), three("intro"));
+}
+
+#[tokio::test]
+async fn a_delivered_result_can_be_copied() {
+    let desk = Device::new().await;
+    let job = desk.submit(shot("intro")).await;
+    desk.completes(&job.id).await;
+    let other = desk.dir.path().join("other");
+    let fetch =
+        |dir: &Path| Request::JobsFetch { job_id: job.id.clone(), output: dir.to_str().unwrap().into() };
+    for _ in 0..2 {
+        let _: Artifacts = desk.call(fetch(&other)).await;
+    }
+    for file in three("intro") {
+        assert_eq!(fs::read(other.join(&file)).unwrap(), fs::read(desk.renders().join(&file)).unwrap());
+    }
+    fs::write(other.join("intro.mp4"), b"mine").unwrap();
+    assert_eq!(code(desk.try_call::<Artifacts>(fetch(&other)).await), ErrorCode::DestinationExists);
+    fs::write(desk.renders().join("intro.mp4"), b"edited").unwrap();
+    let third = desk.dir.path().join("third");
+    assert_eq!(code(desk.try_call::<Artifacts>(fetch(&third)).await), ErrorCode::NotFound);
+    assert!(names(&third).is_empty());
+}
+
+#[tokio::test]
+async fn a_bad_video_is_not_published() {
+    let desk = Device::new().await;
+    for (name, fault) in [("a", "corrupt_output"), ("b", "wrong_dimensions")] {
+        let job = desk.submit(simulated(name, json!({ fault: true }))).await;
+        assert_eq!(desk.fails(&job.id).await.code, ErrorCode::OutputInvalid);
+    }
+    assert!(desk.delivered().is_empty());
+}
+
+#[tokio::test]
+async fn a_damaged_partial_download_is_replaced() {
+    let desk = Device::new().await;
+    for (name, size) in [("a", 100), ("b", 50_000_000)] {
+        let job = desk.submit(simulated(name, json!({"delay_ms_per_frame": 5}))).await;
+        desk.reaches(&job.id, JobState::Rendering).await;
+        let part = desk.renders().join(format!(".frameport-{}-1.part", job.id));
+        fs::write(part, vec![7; size]).unwrap();
+        assert_eq!(desk.completes(&job.id).await.attempt, 1);
+        let digest = report(&desk.renders(), name).media.info.digest;
+        let video = fs::read(desk.renders().join(format!("{name}.mp4"))).unwrap();
+        assert_eq!(digest, frameport_core::Digest::of(&video));
+    }
+    assert_eq!(desk.delivered().len(), 6);
+}

@@ -1,0 +1,237 @@
+use super::*;
+use frameport_core::{
+    api::{PairingSession, Status, WorkerEntry},
+    peer::PeerRecord,
+};
+use std::{
+    net::SocketAddr,
+    sync::atomic::{AtomicU64, Ordering::SeqCst},
+};
+use tokio::net::UdpSocket;
+use tokio_util::task::AbortOnDropHandle;
+
+/// Stands between two devices and can cut the connection.
+struct Cable {
+    address: SocketAddr,
+    /// Bytes that may still pass towards the worker.
+    budget: Arc<AtomicU64>,
+    _task: AbortOnDropHandle<()>,
+}
+
+const OPEN: u64 = u64::MAX / 2;
+
+impl Cable {
+    async fn to(port: u16) -> Self {
+        let near = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let far = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        far.connect(("127.0.0.1", port)).await.unwrap();
+        let address = near.local_addr().unwrap();
+        let budget = Arc::new(AtomicU64::new(OPEN));
+        let left = budget.clone();
+        let task = tokio::spawn(async move {
+            let (mut out, mut back) = (vec![0; 65_536], vec![0; 65_536]);
+            let mut client = None;
+            loop {
+                tokio::select! {
+                    Ok((n, from)) = near.recv_from(&mut out) => {
+                        client = Some(from);
+                        let take = |b: u64| b.checked_sub(n as u64);
+                        if left.try_update(SeqCst, SeqCst, take).is_ok() {
+                            let _ = far.send(&out[..n]).await;
+                        } else {
+                            left.store(0, SeqCst);
+                        }
+                    }
+                    Ok(n) = far.recv(&mut back) => {
+                        if let Some(client) = client && left.load(SeqCst) > 0 {
+                            let _ = near.send_to(&back[..n], client).await;
+                        }
+                    }
+                }
+            }
+        });
+        Self { address, budget, _task: AbortOnDropHandle::new(task) }
+    }
+
+    fn allow(&self, bytes: u64) {
+        self.budget.store(bytes, SeqCst);
+    }
+
+    async fn is_cut(&self) {
+        soon(async {
+            while self.budget.load(SeqCst) > 0 {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await;
+    }
+}
+
+struct Pair {
+    desk: Device,
+    studio: Device,
+    cable: Cable,
+}
+
+impl Pair {
+    async fn new() -> Self {
+        let studio = Settings { roles: Roles { controller: false, worker: true }, ..settings("Studio") };
+        let (desk, studio) = tokio::join!(
+            Device::with(Settings { simulated_renderer: false, ..settings("Desk") }),
+            Device::with(studio)
+        );
+        let session: PairingSession = studio.call(Request::DevicesPairListen).await;
+        let port = session.addresses[0].rsplit(':').next().unwrap().parse().unwrap();
+        let cable = Cable::to(port).await;
+        let connect = Request::DevicesPairConnect { address: cable.address.to_string(), code: session.code };
+        let peer: PeerRecord = desk.call(connect).await;
+        assert_eq!(peer.name, "Studio");
+        let pair = Self { desk, studio, cable };
+        pair.connects(true).await;
+        pair
+    }
+
+    async fn connects(&self, wanted: bool) {
+        soon(async {
+            loop {
+                let workers: Vec<WorkerEntry> = self.desk.call(Request::WorkersList).await;
+                if workers.iter().any(|w| w.name == "Studio" && w.connected == wanted) {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await;
+    }
+
+    async fn submit(&self, manifest: ShotManifest) -> Job {
+        let request = SubmitShot { worker: Some("Studio".into()), ..self.desk.request(manifest) };
+        self.desk.try_submit(request).await.unwrap().jobs.remove(0)
+    }
+
+    /// Attempts the worker ever accepted.
+    fn renders_started(&self, id: &JobId) -> usize {
+        self.desk.states(id).iter().filter(|s| **s == JobState::Rendering).count()
+    }
+}
+
+#[tokio::test]
+async fn a_paired_device_renders_and_the_result_comes_back() {
+    let pair = Pair::new().await;
+    let job = pair.submit(shot("intro")).await;
+    pair.desk.completes(&job.id).await;
+    assert_eq!(pair.desk.delivered(), three("intro"));
+    assert!(pair.studio.delivered().is_empty());
+    pair.desk.settles().await;
+}
+
+#[tokio::test]
+async fn a_dropped_connection_does_not_disturb_the_render() {
+    let pair = Pair::new().await;
+    let job = pair.submit(simulated("intro", json!({"delay_ms_per_frame": 60}))).await;
+    pair.desk.reaches(&job.id, JobState::Rendering).await;
+    pair.cable.allow(0);
+    pair.connects(false).await;
+    assert_eq!(pair.desk.job(&job.id).await.state, JobState::Rendering);
+    pair.cable.allow(OPEN);
+    let done = pair.desk.completes(&job.id).await;
+    assert_eq!((done.attempt, pair.renders_started(&job.id)), (1, 1));
+    assert_eq!(pair.desk.delivered(), three("intro"));
+}
+
+#[tokio::test]
+async fn an_interrupted_upload_continues_where_it_stopped() {
+    let pair = Pair::new().await;
+    let size: usize = 24 << 20;
+    let replay: Vec<u8> =
+        (0..size as u64 / 8).flat_map(|n| n.wrapping_mul(0x9E37_79B9_7F4A_7C15).to_le_bytes()).collect();
+    std::fs::write(pair.desk.files().join("replay.zip"), &replay).unwrap();
+    pair.cable.allow(size as u64 / 2);
+    let job = pair.submit(shot("intro")).await;
+    pair.cable.is_cut().await;
+    pair.connects(false).await;
+    pair.cable.allow(OPEN);
+    assert_eq!(pair.desk.completes(&job.id).await.attempt, 1);
+    let sent = OPEN - pair.cable.budget.load(SeqCst);
+    assert!(sent < size as u64 * 3 / 4, "{sent} bytes were sent after the interruption");
+}
+
+#[tokio::test]
+async fn a_shot_waits_for_an_offline_worker_and_survives_restarts() {
+    let pair = Pair::new().await;
+    pair.cable.allow(0);
+    pair.connects(false).await;
+    let job = pair.submit(shot("intro")).await;
+    pair.desk.reaches(&job.id, JobState::WaitingForWorker).await;
+    let Pair { desk, studio, cable } = pair;
+    let desk = desk.crash().await;
+    assert_eq!(desk.job(&job.id).await.state, JobState::WaitingForWorker);
+    cable.allow(OPEN);
+    desk.completes(&job.id).await;
+    drop(studio);
+}
+
+#[tokio::test]
+async fn a_controller_that_crashed_finds_its_render_again() {
+    let pair = Pair::new().await;
+    let job = pair.submit(simulated("intro", json!({"delay_ms_per_frame": 30}))).await;
+    pair.desk.reaches(&job.id, JobState::Rendering).await;
+    let Pair { desk, studio, cable } = pair;
+    let desk = desk.crash().await;
+    assert_eq!(desk.completes(&job.id).await.attempt, 1);
+    assert_eq!(desk.delivered(), three("intro"));
+    drop((studio, cable));
+}
+
+#[tokio::test]
+async fn a_revoked_controller_loses_access_and_its_shots_fail() {
+    let pair = Pair::new().await;
+    let running = pair.submit(endless("a")).await;
+    let waiting = pair.submit(shot("b")).await;
+    pair.desk.reaches(&running.id, JobState::Rendering).await;
+    let devices: Vec<PeerRecord> = pair.studio.call(Request::DevicesList).await;
+    let _: Empty = pair.studio.call(Request::DevicesRevoke { peer_id: devices[0].id.clone() }).await;
+    for id in [&running.id, &waiting.id] {
+        assert_eq!(pair.desk.fails(id).await.code, ErrorCode::PeerRevoked);
+    }
+    // The worker stops what nobody may collect any more.
+    soon(async {
+        while pair.studio.service.inner().local.outstanding() > 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    let status: Status = pair.desk.call(Request::Status).await;
+    assert!(status.problems.iter().any(|e| e.code == ErrorCode::PeerRevoked));
+}
+
+#[tokio::test]
+async fn revoking_a_worker_ends_its_shots() {
+    let pair = Pair::new().await;
+    let job = pair.submit(endless("a")).await;
+    pair.desk.reaches(&job.id, JobState::Rendering).await;
+    let devices: Vec<PeerRecord> = pair.desk.call(Request::DevicesList).await;
+    let _: Empty = pair.desk.call(Request::DevicesRevoke { peer_id: devices[0].id.clone() }).await;
+    assert_eq!(pair.desk.fails(&job.id).await.code, ErrorCode::PeerRevoked);
+    let refused = SubmitShot { worker: Some("Studio".into()), ..pair.desk.request(shot("b")) };
+    assert_eq!(code(pair.desk.try_submit(refused).await), ErrorCode::PeerRevoked);
+}
+
+#[tokio::test]
+async fn the_inputs_of_the_next_shot_are_sent_during_a_render() {
+    let pair = Pair::new().await;
+    let running = pair.submit(endless("a")).await;
+    std::fs::write(pair.desk.files().join("replay.zip"), b"another synthetic replay").unwrap();
+    let next = pair.submit(shot("b")).await;
+    pair.desk.reaches(&running.id, JobState::Rendering).await;
+    let digest = frameport_core::Digest::of(b"another synthetic replay");
+    soon(async {
+        while !pair.studio.store().objects.contains(&digest, 24).unwrap() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    assert_eq!(pair.desk.job(&next.id).await.state, JobState::Queued);
+    let _: Job = pair.desk.call(Request::JobsCancel { job_id: running.id }).await;
+    pair.desk.completes(&next.id).await;
+}

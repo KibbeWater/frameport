@@ -1,0 +1,394 @@
+//! Paired devices: the transport, pairing, connections and trust.
+
+use crate::{lock, service::Inner, workers::LOCAL};
+use frameport_core::{
+    Digest, Error, ErrorCode, PeerId, Result, Stage, Timestamp,
+    api::{Discovery, PairingSession},
+    job::WorkerTarget,
+    peer::{PeerRecord, Permissions},
+    traits::WorkerEndpoint,
+};
+use frameport_net::{
+    AddressSource, ConnectionEvent, DeviceCard, Identity, KeyringStore, LanDiscovery, Link, Node, NodeConfig,
+    PairedPeer, PeerDirectory, PeerStatus, PendingPairing, RemoteWorker,
+};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, RwLock},
+    time::Duration,
+};
+use tokio::{
+    sync::broadcast::{Receiver, error::RecvError},
+    task::AbortHandle,
+};
+
+/// Discovery needs a moment before the first answers arrive.
+const FIRST_ANSWERS: Duration = Duration::from_secs(2);
+
+/// Answers the transport's trust questions from memory.
+#[derive(Default)]
+struct Directory(RwLock<HashMap<PeerId, PeerStatus>>);
+
+impl Directory {
+    fn set(&self, peer: PeerId, status: PeerStatus) {
+        self.0.write().unwrap_or_else(|e| e.into_inner()).insert(peer, status);
+    }
+}
+
+impl PeerDirectory for Directory {
+    fn status(&self, peer: &PeerId) -> PeerStatus {
+        self.0.read().unwrap_or_else(|e| e.into_inner()).get(peer).copied().unwrap_or(PeerStatus::Unknown)
+    }
+}
+
+/// Keeps connections independent of whether discovery is on right now.
+#[derive(Default)]
+struct Found(Mutex<Option<Arc<LanDiscovery>>>);
+
+impl AddressSource for Found {
+    fn addresses(&self) -> Vec<String> {
+        lock(&self.0).as_ref().map(|d| d.addresses()).unwrap_or_default()
+    }
+}
+
+#[derive(Default)]
+struct Transport {
+    identity: Option<Identity>,
+    open: Option<Open>,
+}
+
+struct Open {
+    node: Node,
+    /// As in the settings, where zero means any.
+    port: u16,
+    follower: AbortHandle,
+}
+
+#[derive(Default)]
+pub(crate) struct Network {
+    directory: Arc<Directory>,
+    found: Arc<Found>,
+    /// Held while anything about the transport changes.
+    transport: tokio::sync::Mutex<Transport>,
+    node: Mutex<Option<Node>>,
+    remotes: Mutex<HashMap<PeerId, Arc<RemoteWorker>>>,
+    /// Why a worker is not connected.
+    errors: Mutex<HashMap<PeerId, Error>>,
+}
+
+impl Network {
+    pub const PROBLEM: &'static str = "network";
+
+    pub fn remote(&self, peer: &PeerId) -> Option<Arc<RemoteWorker>> {
+        lock(&self.remotes).get(peer).cloned()
+    }
+
+    pub fn error(&self, peer: &PeerId) -> Option<Error> {
+        lock(&self.errors).get(peer).cloned()
+    }
+
+    pub fn any_connected(&self) -> bool {
+        lock(&self.remotes).values().any(|r| r.is_connected())
+    }
+
+    /// Whether `peer` refuses this device for good.
+    pub fn rejected_by(&self, peer: &PeerId) -> Option<Error> {
+        self.error(peer).filter(|e| e.code == ErrorCode::PeerRevoked)
+    }
+
+    /// Problems that do not go away by waiting for the other device.
+    pub fn problems(&self) -> Vec<Error> {
+        let errors = lock(&self.errors);
+        errors.values().filter(|e| e.code != ErrorCode::WorkerUnavailable).cloned().collect()
+    }
+
+    pub async fn close(&self) {
+        let mut transport = self.transport.lock().await;
+        self.close_node(&mut transport).await;
+    }
+
+    async fn close_node(&self, transport: &mut Transport) {
+        *lock(&self.found.0) = None;
+        lock(&self.remotes).clear();
+        *lock(&self.node) = None;
+        if let Some(open) = transport.open.take() {
+            open.node.shutdown().await;
+            open.follower.abort();
+        }
+    }
+}
+
+impl Inner {
+    /// Offers the local worker to paired devices, if that role is on.
+    pub fn serve_peers(&self) {
+        if let Some(node) = &*lock(&self.network.node) {
+            let worker = self.local.runtime().filter(|_| self.settings.borrow().roles.worker);
+            node.serve(worker.map(|w| w as Arc<dyn WorkerEndpoint>));
+        }
+    }
+
+    /// Brings the transport in line with the settings and the known devices.
+    /// The transport, and with it the device key, is only used once something
+    /// needs it or `open` asks for it.
+    pub async fn apply_network(self: &Arc<Self>, open: bool) {
+        let applied = self.try_apply_network(open).await;
+        self.set_problem(Network::PROBLEM, applied.err());
+        self.poke();
+    }
+
+    async fn try_apply_network(self: &Arc<Self>, open: bool) -> Result<()> {
+        let network = &self.network;
+        let mut transport = network.transport.lock().await;
+        let settings = self.settings();
+        let peers = self.with_store(|s| s.db.peers()).await?;
+        for peer in &peers {
+            let status = if peer.revoked { PeerStatus::Revoked } else { PeerStatus::Trusted };
+            network.directory.set(peer.id.clone(), status);
+        }
+        if transport.open.as_ref().is_some_and(|o| o.port != settings.listen_port) {
+            network.close_node(&mut transport).await;
+        }
+        let trusted: Vec<_> = peers.into_iter().filter(|p| !p.revoked).collect();
+        let needed = open || settings.roles.worker || !trusted.is_empty();
+        if transport.open.is_none() && needed {
+            let identity = self.identity(&mut transport).await?;
+            let mut config = self.options.network.clone();
+            if settings.listen_port != 0 {
+                config.listen.set_port(settings.listen_port);
+            }
+            let node = Node::bind(identity, network.directory.clone(), config)?;
+            let follower = self.spawn(follow_connections(self.clone(), node.clone(), node.events()));
+            *lock(&network.node) = Some(node.clone());
+            transport.open = Some(Open { node, port: settings.listen_port, follower });
+        }
+        let Some(Open { node, .. }) = &transport.open else { return Ok(()) };
+        self.serve_peers();
+
+        let wanted = |id: &PeerId| settings.roles.controller && trusted.iter().any(|p| p.id == *id);
+        lock(&network.remotes).retain(|id, _| wanted(id));
+        lock(&network.errors).retain(|id, _| wanted(id));
+        for peer in trusted.iter().filter(|p| wanted(&p.id)) {
+            let mut remotes = lock(&network.remotes);
+            if !remotes.contains_key(&peer.id) {
+                let source: Arc<dyn AddressSource> = network.found.clone();
+                let remote = node.remote_worker(peer.id.clone(), peer.addresses.clone(), Some(source))?;
+                remotes.insert(peer.id.clone(), Arc::new(remote));
+            }
+        }
+
+        let searching = lock(&network.found.0).is_some();
+        if settings.discovery && !searching {
+            // Not fatal. Known addresses still work, and `discover` tells why.
+            match LanDiscovery::start(node.port()?, NodeConfig::default().protocol) {
+                Ok(discovery) => *lock(&network.found.0) = Some(Arc::new(discovery)),
+                Err(e) => tracing::warn!(code = ?e.code, "{e}"),
+            }
+        } else if !settings.discovery {
+            *lock(&network.found.0) = None;
+        }
+        Ok(())
+    }
+
+    async fn identity(&self, transport: &mut Transport) -> Result<Identity> {
+        if let Some(identity) = &transport.identity {
+            return Ok(identity.clone());
+        }
+        let secrets = self.options.secrets.clone().unwrap_or_else(|| {
+            // Two data directories of one user are two devices.
+            let home = self.layout.home();
+            let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_owned());
+            let account = Digest::of(home.as_os_str().as_encoded_bytes());
+            Arc::new(KeyringStore::new(&account.hex()[..16]))
+        });
+        let identity = crate::blocking(move || Identity::load_or_create(&*secrets)).await?;
+        transport.identity = Some(identity.clone());
+        Ok(identity)
+    }
+
+    /// The open transport. Opens it on first use.
+    async fn node(self: &Arc<Self>) -> Result<Node> {
+        if lock(&self.network.node).is_none() {
+            self.apply_network(true).await;
+        }
+        let node = lock(&self.network.node).clone();
+        node.ok_or_else(|| {
+            let problem = self.problems().into_iter().next();
+            problem.unwrap_or_else(|| Error::internal("The network could not be opened."))
+        })
+    }
+
+    pub async fn devices(&self) -> Result<Vec<PeerRecord>> {
+        self.with_store(|s| s.db.peers()).await
+    }
+
+    pub async fn discover(self: &Arc<Self>) -> Result<Discovery> {
+        if !self.settings.borrow().discovery {
+            let off =
+                "Discovery is turned off. Turn it on in the settings, or enter the other device's address.";
+            let problem = Error::new(ErrorCode::InvalidState, Stage::Preflight, off);
+            return Ok(Discovery { peers: Vec::new(), problems: vec![problem] });
+        }
+        let searching = lock(&self.network.found.0).is_some();
+        self.node().await?;
+        self.apply_network(true).await;
+        let Some(discovery) = lock(&self.network.found.0).clone() else {
+            let blocked =
+                "Discovery could not start on this network. Enter the other device's address instead.";
+            let problem = Error::new(ErrorCode::WorkerUnavailable, Stage::Preflight, blocked);
+            return Ok(Discovery { peers: Vec::new(), problems: vec![problem] });
+        };
+        if !searching {
+            tokio::time::sleep(FIRST_ANSWERS).await;
+        }
+        Ok(discovery.snapshot().await)
+    }
+
+    fn card(&self) -> DeviceCard {
+        let settings = self.settings.borrow();
+        DeviceCard { name: settings.device_name.clone(), roles: settings.roles }
+    }
+
+    pub async fn pair_listen(self: &Arc<Self>) -> Result<PairingSession> {
+        let pending = self.node().await?.pair_listen(self.card())?;
+        let session = PairingSession {
+            code: pending.code.clone(),
+            expires_at: pending.expires_at.clone(),
+            addresses: pending.addresses.clone(),
+        };
+        self.spawn(finish_pairing(self.clone(), pending));
+        Ok(session)
+    }
+
+    pub async fn pair_connect(self: &Arc<Self>, address: &str, code: &str) -> Result<PeerRecord> {
+        let paired = self.node().await?.pair_connect(address, code, &self.card()).await?;
+        self.trust(paired).await
+    }
+
+    pub fn pair_cancel(&self) {
+        if let Some(node) = &*lock(&self.network.node) {
+            node.pair_cancel();
+        }
+    }
+
+    async fn trust(self: &Arc<Self>, paired: PairedPeer) -> Result<PeerRecord> {
+        let PairedPeer { id, name, roles, address } = paired;
+        let known = self.devices().await?.into_iter().find(|p| p.id == id && !p.revoked);
+        let record = PeerRecord {
+            id: id.clone(),
+            // `local` always means this device.
+            name: if name.eq_ignore_ascii_case(LOCAL) { format!("{name} (paired)") } else { name },
+            paired_at: Timestamp::now(),
+            last_seen: Some(Timestamp::now()),
+            addresses: vec![address.clone()],
+            permissions: known.map_or_else(Permissions::default, |k| k.permissions),
+            revoked: false,
+            connected: false,
+            roles,
+        };
+        let saved = self.with_store(move |s| {
+            s.db.save_peer(&record)?;
+            s.db.peer(&record.id)
+        });
+        let saved = saved.await?;
+        // Start afresh in case the other device refused this one before.
+        lock(&self.network.errors).remove(&id);
+        self.apply_network(true).await;
+        if let Some(remote) = self.network.remote(&id) {
+            remote.retry_now(Some(address));
+        }
+        self.start_lane(WorkerTarget::Peer(id));
+        Ok(saved)
+    }
+
+    pub async fn revoke(self: &Arc<Self>, peer: PeerId) -> Result<()> {
+        let id = peer.clone();
+        self.with_store(move |s| s.db.revoke_peer(&id)).await?;
+        self.network.directory.set(peer.clone(), PeerStatus::Revoked);
+        lock(&self.network.remotes).remove(&peer);
+        if let Some(node) = &*lock(&self.network.node) {
+            node.revoke(&peer);
+        }
+        if let Some(runtime) = self.local.runtime() {
+            runtime.forget_peer(&peer).await?;
+        }
+        self.poke();
+        Ok(())
+    }
+
+    async fn connection_changed(self: &Arc<Self>, node: &Node, event: ConnectionEvent) {
+        let ConnectionEvent { peer_id, link, connected, address, error } = event;
+        if link == Link::Worker {
+            let mut errors = lock(&self.network.errors);
+            match error {
+                Some(error) => drop(errors.insert(peer_id.clone(), error)),
+                None if connected => drop(errors.remove(&peer_id)),
+                None => {}
+            }
+        }
+        // Another connection with the same device may still be open.
+        self.record_connection(&peer_id, node.is_connected(&peer_id), address.filter(|_| connected)).await;
+        if link == Link::Worker && connected {
+            self.spawn(learn_worker(self.clone(), peer_id));
+        }
+        self.poke();
+    }
+
+    async fn record_connection(&self, peer: &PeerId, connected: bool, address: Option<String>) {
+        let peer = peer.clone();
+        let recorded = self.with_store(move |s| {
+            if address.is_some() {
+                s.db.peer_seen(&peer, address.as_deref())?;
+            }
+            s.db.set_peer_connected(&peer, connected).map(drop)
+        });
+        if let Err(e) = recorded.await {
+            tracing::warn!(code = ?e.code, "a connection change could not be recorded: {e}");
+        }
+    }
+}
+
+async fn finish_pairing(inner: Arc<Inner>, pending: PendingPairing) {
+    match pending.wait().await {
+        Ok(paired) => {
+            if let Err(e) = inner.trust(paired).await {
+                tracing::error!(code = ?e.code, "a paired device could not be saved: {e}");
+            }
+        }
+        Err(e) => tracing::info!(code = ?e.code, "pairing ended: {e}"),
+    }
+}
+
+/// The role a device had when it was paired may have changed since.
+async fn learn_worker(inner: Arc<Inner>, peer: PeerId) {
+    let target = WorkerTarget::Peer(peer.clone());
+    let Some(worker) = inner.endpoint(&target) else { return };
+    if inner.refresh_info(&target, &worker).await.is_err() {
+        return;
+    }
+    let learned = inner.with_store(move |s| {
+        let mut record = s.db.peer(&peer)?;
+        if !record.roles.worker && !record.revoked {
+            record.roles.worker = true;
+            s.db.save_peer(&record)?;
+        }
+        Ok(())
+    });
+    if let Err(e) = learned.await {
+        tracing::warn!(code = ?e.code, "a worker's role could not be saved: {e}");
+    }
+}
+
+async fn follow_connections(inner: Arc<Inner>, node: Node, mut events: Receiver<ConnectionEvent>) {
+    loop {
+        match events.recv().await {
+            Ok(event) => inner.connection_changed(&node, event).await,
+            Err(RecvError::Lagged(_)) => {
+                for peer in inner.devices().await.unwrap_or_default() {
+                    inner.record_connection(&peer.id, node.is_connected(&peer.id), None).await;
+                }
+                inner.poke();
+            }
+            Err(RecvError::Closed) => return,
+        }
+    }
+}

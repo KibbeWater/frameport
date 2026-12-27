@@ -1,0 +1,762 @@
+//! Moves jobs from the queue to their workers.
+//!
+//! Every worker has one lane. A lane works on one job at a time, in queue
+//! order, and sends the inputs of the next one meanwhile. Whatever interrupts
+//! it, it continues by asking the worker what became of the attempt.
+
+use crate::{
+    SELF,
+    attempts::{Automatic, OpenAttempt, OpenAttempts},
+    delivery::{self, Shipment},
+    is_interruption, lock,
+    service::Inner,
+    transfer::{self, Report},
+};
+use frameport_core::{
+    Error, ErrorCode, JobId, PeerId, Result, Stage, Timestamp,
+    api::JobFilter,
+    job::{Job, JobState, Progress, WorkerTarget},
+    peer::WorkerJobStatus,
+    traits::{WorkerEndpoint, unavailable},
+};
+use frameport_store::{Change, JobRecord, LogRole};
+use futures::StreamExt;
+use std::{
+    collections::HashMap,
+    convert::Infallible,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::time::{Instant, sleep_until};
+
+const MAX_DELAY: Duration = Duration::from_secs(300);
+/// Failed calls in a row to a connected worker before an attempt that makes
+/// no progress is given up. Waiting for an unreachable worker has no limit.
+const MAX_STRIKES: u32 = 12;
+/// Offers of one attempt while the worker keeps losing its inputs.
+const MAX_OFFERS: usize = 3;
+/// How long a worker keeps an export that could not be delivered.
+const KEEP_EXPORT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+type Worker = Arc<dyn WorkerEndpoint>;
+
+/// Which workers have a lane, and when failed jobs may run again.
+#[derive(Default)]
+pub(crate) struct Backoff {
+    lanes: Mutex<Vec<WorkerTarget>>,
+    not_before: Mutex<HashMap<JobId, Instant>>,
+}
+
+fn delay(first: Duration, tries: u32) -> Duration {
+    first.saturating_mul(1 << tries.min(16)).min(MAX_DELAY)
+}
+
+fn cancelled() -> Error {
+    Error::new(ErrorCode::Cancelled, Stage::Queue, "The render was cancelled.")
+}
+
+fn open_states() -> Vec<JobState> {
+    JobState::ALL.into_iter().filter(|s| !s.is_terminal()).collect()
+}
+
+/// Finishes automatic retries that a stop cut short.
+pub(crate) async fn recover(inner: &Inner) -> Result<()> {
+    inner
+        .with_store(|store| {
+            for job in store.db.jobs(&JobFilter { states: vec![JobState::Failed], ..Default::default() })? {
+                let automatic = Automatic::of(&store.db, &job.id)?;
+                if automatic.replaces(job.attempt)
+                    && let Err(e) = store.db.change_job(&job.id, job.attempt, Change::Retry)
+                {
+                    tracing::warn!(job = %job.id, code = ?e.code, "an automatic retry was dropped: {e}");
+                    automatic.withdraw(&store.db, &job.id, job.attempt + 1)?;
+                }
+            }
+            Ok(())
+        })
+        .await
+}
+
+pub(crate) async fn start_lanes(inner: &Arc<Inner>) -> Result<()> {
+    let (peers, jobs) = inner
+        .with_store(|s| {
+            Ok((s.db.peers()?, s.db.jobs(&JobFilter { states: open_states(), ..Default::default() })?))
+        })
+        .await?;
+    inner.start_lane(WorkerTarget::Local);
+    let peers = peers.into_iter().map(|p| WorkerTarget::Peer(p.id));
+    for target in peers.chain(jobs.into_iter().map(|j| j.worker)) {
+        inner.start_lane(target);
+    }
+    Ok(())
+}
+
+/// What a lane does next.
+enum Next {
+    Work(Box<JobRecord>),
+    /// Nothing before this moment, or before the next change.
+    Wait(Option<Instant>),
+}
+
+impl Inner {
+    pub fn start_lane(self: &Arc<Self>, target: WorkerTarget) {
+        let mut lanes = lock(&self.backoff.lanes);
+        if !lanes.contains(&target) {
+            lanes.push(target.clone());
+            self.spawn(lane(self.clone(), target));
+        }
+    }
+
+    /// Starts a new attempt right away.
+    pub async fn retry(self: &Arc<Self>, id: JobId) -> Result<Job> {
+        let copy = id.clone();
+        let job = self.with_store(move |s| {
+            let job = s.db.job(&copy)?;
+            s.db.change_job(&copy, job.attempt, Change::Retry).map(|(job, _)| job)
+        });
+        let job = job.await?;
+        self.requeued(&job);
+        Ok(job)
+    }
+
+    pub fn requeued(self: &Arc<Self>, job: &Job) {
+        lock(&self.backoff.not_before).remove(&job.id);
+        self.progress.forget(&job.id);
+        self.start_lane(job.worker.clone());
+        self.poke();
+    }
+
+    /// Cancels a waiting job at once. A running one stops when its worker
+    /// confirms it.
+    pub async fn cancel(&self, id: JobId) -> Result<Job> {
+        let job = self.with_store(move |s| {
+            let job = s.db.job(&id)?;
+            let change = match job.state {
+                JobState::Cancelled | JobState::Cancelling => return Ok(job),
+                state if state.is_active() => Change::State(JobState::Cancelling),
+                _ => Change::Cancelled(cancelled()),
+            };
+            s.db.change_job(&id, job.attempt, change).map(|(job, _)| job)
+        });
+        let job = job.await?;
+        self.poke();
+        Ok(job)
+    }
+
+    /// Follows the worker's stages. A job that was cancelled or changed
+    /// meanwhile stays as it is.
+    async fn advance(&self, job: &Job, state: JobState) -> Result<()> {
+        let (id, attempt) = (job.id.clone(), job.attempt);
+        let progress = self.progress.get(&id, attempt);
+        self.with_store(move |s| {
+            if let Some(progress) = progress {
+                s.db.set_progress(&id, attempt, &progress)?;
+            }
+            match s.db.change_job(&id, attempt, Change::State(state)) {
+                Err(e) if e.code == ErrorCode::InvalidState => Ok(()),
+                other => other.map(drop),
+            }
+        })
+        .await
+    }
+
+    async fn state_of(&self, job: &Job) -> Result<JobState> {
+        let id = job.id.clone();
+        self.with_store(move |s| s.db.job(&id).map(|j| j.state)).await
+    }
+
+    /// Resolves when the user cancels `job`.
+    async fn cancellation(&self, job: &Job) {
+        let mut wakes = self.wakes();
+        loop {
+            wakes.borrow_and_update();
+            if matches!(self.state_of(job).await, Ok(JobState::Cancelling)) {
+                return;
+            }
+            // The sender lives in `self`, so this cannot fail.
+            let _ = wakes.changed().await;
+        }
+    }
+
+    /// Records the end of an attempt, and starts another one if that can help.
+    async fn fail(&self, record: &JobRecord, error: Error) -> Result<()> {
+        let job = record.job.clone();
+        let max = self.settings.borrow().max_retries;
+        let progress = self.progress.get(&job.id, job.attempt);
+        tracing::info!(job = %job.id, attempt = job.attempt, code = ?error.code, "attempt failed: {error}");
+        let retried = self
+            .with_store(move |s| {
+                if let Some(progress) = progress {
+                    s.db.set_progress(&job.id, job.attempt, &progress)?;
+                }
+                if s.db.job(&job.id)?.state == JobState::Cancelling {
+                    s.db.change_job(&job.id, job.attempt, Change::Cancelled(cancelled()))?;
+                    return Ok(None);
+                }
+                let automatic = Automatic::of(&s.db, &job.id)?;
+                let used = automatic.used(job.attempt);
+                // After an unknown outcome, only the user can know that no export is running.
+                let retry = error.retryable && error.code != ErrorCode::OutcomeUnknown && used < max;
+                if retry {
+                    let note = format!("Attempt {} failed and is repeated: {error}\n", job.attempt);
+                    s.db.append_log(LogRole::Controller, &job.id, job.attempt, &note)?;
+                    automatic.plan(&s.db, &job.id, job.attempt + 1)?;
+                }
+                s.db.change_job(&job.id, job.attempt, Change::Failed(error))?;
+                if retry {
+                    s.db.change_job(&job.id, job.attempt, Change::Retry)?;
+                }
+                Ok(retry.then_some(used))
+            })
+            .await?;
+        if let Some(used) = retried {
+            let at = Instant::now() + delay(self.options.retry_delay, used);
+            lock(&self.backoff.not_before).insert(record.job.id.clone(), at);
+        }
+        self.progress.forget(&record.job.id);
+        self.poke();
+        Ok(())
+    }
+
+    async fn finish_cancelled(&self, job: &Job) -> Result<()> {
+        let (id, attempt) = (job.id.clone(), job.attempt);
+        self.with_store(move |s| s.db.change_job(&id, attempt, Change::Cancelled(cancelled())).map(drop))
+            .await?;
+        self.progress.forget(&job.id);
+        Ok(())
+    }
+
+    /// Whether the worker may have an unfinished export of this attempt.
+    async fn may_be_running(&self, job: &Job) -> Result<bool> {
+        let open = OpenAttempts::all(&self.store.db)?;
+        let offered = open.iter().any(|o| o.job == job.id && o.attempt == job.attempt);
+        Ok(offered && self.state_of(job).await? != JobState::Returning)
+    }
+
+    fn bytes_moved(&self, job: &Job) -> (u64, u64) {
+        self.progress.get(&job.id, job.attempt).map_or((0, 0), |p| (p.bytes_sent, p.bytes_received))
+    }
+
+    /// Tells the worker that nothing more is needed from an attempt. If that
+    /// fails now, the lane does it again later.
+    async fn close_attempt(&self, worker: &Worker, job: &JobId, attempt: u32) -> Result<()> {
+        match worker.acknowledge(SELF, job, attempt).await {
+            Err(e) if e.code != ErrorCode::NotFound => Err(e),
+            _ => self.open_attempts.remove(&self.store.db, job, attempt),
+        }
+    }
+
+    /// Puts every waiting job of this worker in the state that says why it
+    /// waits. Returns its open jobs in queue order.
+    async fn settle_queue(&self, target: &WorkerTarget, connected: bool) -> Result<Vec<Job>> {
+        let target = target.clone();
+        let (mut jobs, paused) = self
+            .with_store(move |s| {
+                let mut jobs = s.db.jobs(&JobFilter { states: open_states(), ..Default::default() })?;
+                jobs.retain(|j| j.worker == target);
+                Ok((jobs, s.db.queue_paused()?))
+            })
+            .await?;
+        let resting = match (paused, connected) {
+            (true, _) => JobState::Paused,
+            (_, true) => JobState::Queued,
+            (_, false) => JobState::WaitingForWorker,
+        };
+        for job in jobs.iter_mut().filter(|j| !j.state.is_active()) {
+            if job.state != resting {
+                self.advance(job, resting).await?;
+                job.state = resting;
+            }
+        }
+        Ok(jobs)
+    }
+
+    /// Picks the job to work on. One that was started before always goes on.
+    async fn next(&self, target: &WorkerTarget, connected: bool) -> Result<Next> {
+        let jobs = self.settle_queue(target, connected).await?;
+        if let Some(job) = jobs.iter().find(|j| j.state.is_active()) {
+            if connected {
+                return self.work_on(job).await;
+            }
+            let open = OpenAttempts::all(&self.store.db)?;
+            if !open.iter().any(|o| o.job == job.id && o.attempt == job.attempt) {
+                // The worker cannot know this attempt, so nothing has to be asked.
+                match job.state {
+                    JobState::Cancelling => self.finish_cancelled(job).await?,
+                    JobState::Transferring => self.advance(job, JobState::WaitingForWorker).await?,
+                    _ => return Ok(Next::Wait(None)),
+                }
+                self.poke();
+            }
+            return Ok(Next::Wait(None));
+        }
+        let now = Instant::now();
+        let mut soonest: Option<Instant> = None;
+        for job in jobs.iter().filter(|j| j.state == JobState::Queued) {
+            let at = lock(&self.backoff.not_before).get(&job.id).copied().filter(|at| *at > now);
+            match at {
+                None => return self.work_on(job).await,
+                Some(at) => soonest = Some(soonest.map_or(at, |s| s.min(at))),
+            }
+        }
+        Ok(Next::Wait(soonest))
+    }
+
+    async fn work_on(&self, job: &Job) -> Result<Next> {
+        let id = job.id.clone();
+        self.with_store(move |s| s.db.job_record(&id)).await.map(|record| Next::Work(Box::new(record)))
+    }
+
+    /// Ends every open job of a worker that will never take them.
+    async fn fail_all(&self, target: &WorkerTarget, error: &Error) -> Result<()> {
+        let jobs = self
+            .with_store(|s| s.db.jobs(&JobFilter { states: open_states(), ..Default::default() }))
+            .await?;
+        for job in jobs.into_iter().filter(|j| j.worker == *target) {
+            let id = job.id.clone();
+            let record = self.with_store(move |s| s.db.job_record(&id)).await?;
+            delivery::discard(&record, job.attempt).await;
+            self.fail(&record, error.clone().retryable(false)).await?;
+        }
+        Ok(())
+    }
+
+    /// Why this worker is gone for good, if it is.
+    async fn rejection(&self, target: &WorkerTarget) -> Result<Option<Error>> {
+        let WorkerTarget::Peer(id) = target else { return Ok(None) };
+        let peer: PeerId = id.clone();
+        let trusted = self.with_store(move |s| Ok(s.db.peer(&peer).is_ok_and(|p| !p.revoked))).await?;
+        if trusted {
+            return Ok(self.network.rejected_by(id));
+        }
+        let message = "The worker is no longer paired with this device. Pair it again and retry the shot.";
+        Ok(Some(Error::new(ErrorCode::PeerRevoked, Stage::Queue, message)))
+    }
+
+    /// An earlier attempt whose good export is still on the worker.
+    pub async fn retained(&self, record: &JobRecord) -> Result<Option<Shipment>> {
+        let job = &record.job;
+        let mut open = OpenAttempts::all(&self.store.db)?;
+        open.retain(|o| o.job == job.id && o.attempt <= job.attempt);
+        let Some(worker) = self.endpoint(&job.worker).filter(|_| !open.is_empty()) else { return Ok(None) };
+        for OpenAttempt { attempt: source, .. } in open.into_iter().rev() {
+            let status = worker.job_status(SELF, &job.id, source).await?;
+            if let Some(result) = status.filter(|s| s.state == JobState::Returning).and_then(|s| s.result) {
+                let record = record.clone();
+                return Ok(Some(Shipment { record, worker, source, result, transfer_ms: None }));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Settles attempts that ended here without the worker hearing about it.
+    async fn settle_attempts(&self, target: &WorkerTarget, worker: &Worker) -> Result<()> {
+        for open in OpenAttempts::all(&self.store.db)?.into_iter().filter(|o| o.worker == *target) {
+            let OpenAttempt { job: id, attempt, .. } = open;
+            let copy = id.clone();
+            let job = match self.with_store(move |s| s.db.job(&copy)).await {
+                Err(e) if e.code == ErrorCode::NotFound => None,
+                other => Some(other?),
+            };
+            if job.as_ref().is_some_and(|j| !j.state.is_terminal() && j.attempt == attempt) {
+                continue;
+            }
+            match worker.job_status(SELF, &id, attempt).await? {
+                None => self.open_attempts.remove(&self.store.db, &id, attempt)?,
+                Some(status) if status.state == JobState::Returning => {
+                    if !job.is_some_and(|j| may_need_export(&j)) {
+                        self.close_attempt(worker, &id, attempt).await?;
+                    }
+                }
+                Some(status) if status.state.is_terminal() => {
+                    self.close_attempt(worker, &id, attempt).await?;
+                }
+                Some(_) => drop(worker.cancel(SELF, &id, attempt).await?),
+            }
+        }
+        Ok(())
+    }
+
+    /// Works on one job until it ends. An interruption is returned as an
+    /// error and leaves the job as it is.
+    async fn work(self: &Arc<Self>, record: &JobRecord, worker: &Worker) -> Result<()> {
+        let job = &record.job;
+        let status = worker.job_status(SELF, &job.id, job.attempt).await?;
+        let (status, transfer_ms) = match (status, job.state) {
+            (Some(status), _) => (status, None),
+            (None, JobState::Cancelling) => return self.finish_cancelled(job).await,
+            (None, JobState::Rendering | JobState::Validating | JobState::Returning) => {
+                let message = "The worker no longer knows this attempt, so its outcome cannot be confirmed. \
+                               Make sure that no export is running there, then retry the shot.";
+                return Err(Error::new(ErrorCode::OutcomeUnknown, Stage::Render, message));
+            }
+            (None, _) => {
+                if let Some(shipment) = self.retained(record).await? {
+                    return self.ship(shipment).await;
+                }
+                match self.dispatch(record, worker).await? {
+                    Some((status, transfer_ms)) => (status, Some(transfer_ms)),
+                    None => return self.finish_cancelled(job).await,
+                }
+            }
+        };
+        self.follow(record, worker, status, transfer_ms).await
+    }
+
+    /// Sends what the worker lacks and offers the job. `None` if the job was
+    /// cancelled before the offer.
+    async fn dispatch(&self, record: &JobRecord, worker: &Worker) -> Result<Option<(WorkerJobStatus, u64)>> {
+        let job = &record.job;
+        let started = Instant::now();
+        self.advance(job, JobState::Transferring).await?;
+        for round in 1.. {
+            tokio::select! {
+                biased;
+                () = self.cancellation(job) => return Ok(None),
+                prepared = self.prepare_worker(record, worker) => prepared?,
+            }
+            let open = OpenAttempt { worker: job.worker.clone(), job: job.id.clone(), attempt: job.attempt };
+            self.open_attempts.add(&self.store.db, open)?;
+            // Not cancellable: a lost answer would leave a render that nobody follows.
+            match worker.offer(SELF, &record.offer()).await {
+                Ok(status) => {
+                    self.advance(job, JobState::Preparing).await?;
+                    // The inputs of the next shot can follow now.
+                    self.poke();
+                    return Ok(Some((status, started.elapsed().as_millis() as u64)));
+                }
+                Err(e) if is_interruption(&e) => return Err(e),
+                Err(e) => {
+                    // A refusal is an answer: the worker did not take the attempt.
+                    self.open_attempts.remove(&self.store.db, &job.id, job.attempt)?;
+                    // Its cache was cleaned between the transfer and the offer.
+                    if e.code != ErrorCode::InputMissing || round >= MAX_OFFERS {
+                        return Err(e);
+                    }
+                }
+            }
+        }
+        unreachable!("the loop only ends by returning")
+    }
+
+    async fn prepare_worker(&self, record: &JobRecord, worker: &Worker) -> Result<()> {
+        let job = &record.job;
+        let video = Path::new(&record.output_dir).join(&record.manifest.output.filename);
+        if crate::publish::is_taken(&video) {
+            return Err(crate::publish::occupied(&record.manifest.output.filename).at(Stage::Preflight));
+        }
+        let digest = job.profile_revision.clone();
+        let revision = self.with_store(move |s| s.db.revision(&digest)).await?;
+        // The profile and the inputs count as one transfer.
+        let before = Arc::new(Mutex::new((0, 0)));
+        let report = |base: (u64, u64)| -> Report {
+            let (board, id, attempt) = (self.progress.clone(), job.id.clone(), job.attempt);
+            let last = before.clone();
+            Arc::new(move |sent, total| {
+                let sum = (base.0 + sent, base.1 + total);
+                *lock(&last) = sum;
+                board.update(&id, attempt, |p| (p.bytes_sent, p.bytes_to_send) = sum);
+            })
+        };
+        transfer::sync_profile(self, &**worker, &revision, report((0, 0))).await?;
+        let base = *lock(&before);
+        let inputs: Vec<_> = record.inputs.values().map(|i| (i.digest.clone(), i.size)).collect();
+        transfer::upload(self, &**worker, &inputs, report(base)).await
+    }
+
+    /// Follows an accepted attempt to its end.
+    async fn follow(
+        self: &Arc<Self>,
+        record: &JobRecord,
+        worker: &Worker,
+        mut status: WorkerJobStatus,
+        transfer_ms: Option<u64>,
+    ) -> Result<()> {
+        let job = &record.job;
+        let mut wakes = self.wakes();
+        let mut updates = None;
+        let mut asked_to_cancel = false;
+        loop {
+            self.progress.update(&job.id, job.attempt, |p| merge(p, &status.progress));
+            match status.state {
+                JobState::Returning => {
+                    let result = status.result.ok_or_else(|| {
+                        Error::internal("The worker finished without describing its result.")
+                            .at(Stage::Render)
+                    })?;
+                    let (record, worker) = (record.clone(), worker.clone());
+                    let source = job.attempt;
+                    return self.ship(Shipment { record, worker, source, result, transfer_ms }).await;
+                }
+                JobState::Failed | JobState::Cancelled => return self.ended(record, worker, status).await,
+                JobState::Completed => {
+                    let message =
+                        "The worker already deleted this result. Retry the shot to render it again.";
+                    return Err(Error::new(ErrorCode::DeliveryFailed, Stage::Render, message));
+                }
+                JobState::Rendering | JobState::Validating => self.advance(job, status.state).await?,
+                _ => self.advance(job, JobState::Preparing).await?,
+            }
+            status = loop {
+                wakes.borrow_and_update();
+                if !asked_to_cancel && self.state_of(job).await? == JobState::Cancelling {
+                    asked_to_cancel = true;
+                    break worker.cancel(SELF, &job.id, job.attempt).await?;
+                }
+                let updates = match &mut updates {
+                    Some(updates) => updates,
+                    none => none.insert(worker.updates(SELF, status.seq).await?),
+                };
+                tokio::select! {
+                    update = updates.next() => match update {
+                        Some(update) => {
+                            let update = update?;
+                            if update.job_id == job.id && update.attempt == job.attempt {
+                                break update;
+                            }
+                        }
+                        None => return Err(unavailable("The worker stopped sending updates.")),
+                    },
+                    _ = wakes.changed() => {}
+                }
+            };
+        }
+    }
+
+    /// Records a failure or cancellation that the worker confirmed.
+    async fn ended(&self, record: &JobRecord, worker: &Worker, status: WorkerJobStatus) -> Result<()> {
+        let job = &record.job;
+        match transfer::fetch_log(&**worker, &job.id, job.attempt).await {
+            Ok(log) => {
+                let (id, attempt) = (job.id.clone(), job.attempt);
+                self.with_store(move |s| s.db.replace_log(LogRole::Controller, &id, attempt, &log)).await?;
+            }
+            Err(e) if is_interruption(&e) => return Err(e),
+            // The outcome matters more than its log.
+            Err(e) => tracing::warn!(job = %job.id, code = ?e.code, "a log could not be fetched: {e}"),
+        }
+        if status.state == JobState::Cancelled && self.state_of(job).await? == JobState::Cancelling {
+            self.finish_cancelled(job).await?;
+        } else if status.state == JobState::Cancelled {
+            let message = "The render was cancelled on the worker.";
+            let error = Error::new(ErrorCode::Cancelled, Stage::Render, message);
+            self.with_store({
+                let (id, attempt) = (job.id.clone(), job.attempt);
+                move |s| s.db.change_job(&id, attempt, Change::Cancelled(error)).map(drop)
+            })
+            .await?;
+            self.progress.forget(&job.id);
+        } else {
+            let unknown = || Error::new(ErrorCode::RenderFailed, Stage::Render, "The render failed.");
+            self.fail(record, status.error.unwrap_or_else(unknown)).await?;
+        }
+        self.close_quietly(worker, &job.id, job.attempt).await;
+        Ok(())
+    }
+
+    async fn close_quietly(&self, worker: &Worker, job: &JobId, attempt: u32) {
+        if let Err(e) = self.close_attempt(worker, job, attempt).await {
+            tracing::debug!(%job, attempt, code = ?e.code, "an attempt is acknowledged later: {e}");
+        }
+    }
+
+    /// Delivers a finished export.
+    async fn ship(self: &Arc<Self>, shipment: Shipment) -> Result<()> {
+        let (job, source) = (&shipment.record.job, shipment.source);
+        self.advance(job, JobState::Returning).await?;
+        let dir = Path::new(&shipment.record.output_dir);
+        let ready = tokio::select! {
+            biased;
+            () = self.cancellation(job) => {
+                shipment.worker.cancel(SELF, &job.id, source).await?;
+                delivery::discard(&shipment.record, source).await;
+                self.finish_cancelled(job).await?;
+                self.close_quietly(&shipment.worker, &job.id, source).await;
+                return Ok(());
+            }
+            ready = shipment.receive(self, dir) => ready,
+        };
+        let completed = match ready {
+            Ok(ready) => shipment.complete(self, ready).await,
+            Err(e) => Err(e),
+        };
+        if let Err(e) = completed {
+            if !is_interruption(&e) {
+                delivery::discard(&shipment.record, source).await;
+                if !delivery::keeps_export(&e) {
+                    self.close_quietly(&shipment.worker, &job.id, source).await;
+                }
+            }
+            return Err(e);
+        }
+        self.progress.forget(&job.id);
+        tracing::info!(job = %job.id, attempt = job.attempt, "delivered");
+        self.close_quietly(&shipment.worker, &job.id, source).await;
+        let tidy = self.clone();
+        self.spawn(async move { tidy.enforce_cache_limit().await });
+        Ok(())
+    }
+
+    /// Sends the inputs of waiting jobs while another one renders.
+    async fn prefetch(&self, current: &JobId, target: &WorkerTarget, worker: &Worker) -> Infallible {
+        let mut wakes = self.wakes();
+        let mut done = Vec::new();
+        loop {
+            wakes.borrow_and_update();
+            match self.prefetch_next(current, target, worker, &done).await {
+                Ok(Some(id)) => done.push(id),
+                Ok(None) => {}
+                Err(e) => tracing::debug!(code = ?e.code, "inputs are sent later: {e}"),
+            }
+            let _ = wakes.changed().await;
+        }
+    }
+
+    async fn prefetch_next(
+        &self,
+        current: &JobId,
+        target: &WorkerTarget,
+        worker: &Worker,
+        done: &[JobId],
+    ) -> Result<Option<JobId>> {
+        let jobs = self.settle_queue(target, true).await?;
+        // Shots often share files. Two uploads of one file would undo each
+        // other's progress, so the current shot has to be accepted first.
+        let accepted = |j: &Job| j.id == *current && j.state.is_active() && j.state != JobState::Transferring;
+        if !jobs.iter().any(accepted) {
+            return Ok(None);
+        }
+        let Some(job) = jobs.into_iter().find(|j| j.state == JobState::Queued) else { return Ok(None) };
+        if done.contains(&job.id) {
+            return Ok(None);
+        }
+        let id = job.id.clone();
+        let record = self.with_store(move |s| s.db.job_record(&id)).await?;
+        let inputs: Vec<_> = record.inputs.values().map(|i| (i.digest.clone(), i.size)).collect();
+        transfer::upload(self, &**worker, &inputs, Arc::new(|_, _| {})).await?;
+        Ok(Some(job.id))
+    }
+}
+
+/// Whether a failed delivery of this job may still be repeated.
+fn may_need_export(job: &Job) -> bool {
+    if !job.state.is_terminal() {
+        return true;
+    }
+    let age = job.finished_at.as_ref().and_then(Timestamp::unix_millis);
+    let age = age.zip(Timestamp::now().unix_millis()).map_or(0, |(then, now)| now - then);
+    job.state == JobState::Failed
+        && job.error.as_ref().is_some_and(delivery::keeps_export)
+        && age < KEEP_EXPORT_MS
+}
+
+/// The worker counts frames, this side counts bytes.
+fn merge(ours: &mut Progress, theirs: &Progress) {
+    ours.frames_done = theirs.frames_done.or(ours.frames_done);
+    ours.frames_total = theirs.frames_total.or(ours.frames_total);
+    ours.render_fps = theirs.render_fps;
+    ours.eta_seconds = theirs.eta_seconds;
+}
+
+async fn lane(inner: Arc<Inner>, target: WorkerTarget) {
+    let mut wakes = inner.wakes();
+    let mut strikes = 0;
+    loop {
+        wakes.borrow_and_update();
+        match turn(&inner, &target, &mut strikes).await {
+            Ok(Turn::Again) => {}
+            Ok(Turn::Wait(until)) => wait(&mut wakes, until).await,
+            Err(e) => {
+                tracing::error!(code = ?e.code, "the queue could not be processed: {e}");
+                wait(&mut wakes, Some(Instant::now() + delay(inner.options.retry_delay, strikes))).await;
+                strikes += 1;
+            }
+        }
+    }
+}
+
+enum Turn {
+    Again,
+    Wait(Option<Instant>),
+}
+
+async fn wait(wakes: &mut tokio::sync::watch::Receiver<u64>, until: Option<Instant>) {
+    let elapsed = async {
+        match until {
+            Some(at) => sleep_until(at).await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::select! {
+        _ = wakes.changed() => {}
+        () = elapsed => {}
+    }
+}
+
+async fn turn(inner: &Arc<Inner>, target: &WorkerTarget, strikes: &mut u32) -> Result<Turn> {
+    if let Some(error) = inner.rejection(target).await? {
+        inner.fail_all(target, &error).await?;
+        return Ok(Turn::Wait(None));
+    }
+    let worker = inner.endpoint(target);
+    if let Some(worker) = &worker
+        && let Err(e) = inner.settle_attempts(target, worker).await
+    {
+        tracing::debug!(code = ?e.code, "earlier attempts are settled later: {e}");
+    }
+    let record = match inner.next(target, worker.is_some()).await? {
+        Next::Wait(until) => return Ok(Turn::Wait(until)),
+        Next::Work(record) => record,
+    };
+    let (Some(worker), Some(_busy)) = (worker, inner.begin_work()) else { return Ok(Turn::Wait(None)) };
+    let before = inner.bytes_moved(&record.job);
+    let worked = tokio::select! {
+        worked = inner.work(&record, &worker) => worked,
+        never = inner.prefetch(&record.job.id, target, &worker) => match never {},
+    };
+    let Err(error) = worked else {
+        *strikes = 0;
+        return Ok(Turn::Again);
+    };
+    if is_interruption(&error) {
+        if inner.endpoint(target).is_none() {
+            *strikes = 0;
+            return Ok(Turn::Wait(None));
+        }
+        let moved = inner.bytes_moved(&record.job) != before;
+        *strikes = if moved { 1 } else { *strikes + 1 };
+        // A worker that is busy with its settings says so and may take long.
+        // An accepted render may still run, so it is never given up here.
+        if *strikes < MAX_STRIKES
+            || error.code == ErrorCode::WorkerUnavailable
+            || inner.may_be_running(&record.job).await?
+        {
+            tracing::debug!(job = %record.job.id, code = ?error.code, "interrupted: {error}");
+            pause_after_interruption(inner, &record.job, delay(inner.options.retry_delay / 10, *strikes))
+                .await;
+            return Ok(Turn::Again);
+        }
+    }
+    *strikes = 0;
+    inner.fail(&record, error).await?;
+    Ok(Turn::Again)
+}
+
+/// Waits before the same attempt continues. A cancellation or a change of the
+/// connection ends the wait.
+async fn pause_after_interruption(inner: &Arc<Inner>, job: &Job, time: Duration) {
+    let target = job.worker.clone();
+    let mut wakes = inner.wakes();
+    let changed = async {
+        while inner.endpoint(&target).is_some() {
+            wakes.borrow_and_update();
+            let _ = wakes.changed().await;
+        }
+    };
+    tokio::select! {
+        () = tokio::time::sleep(time) => {}
+        () = inner.cancellation(job) => {}
+        () = changed => {}
+    }
+}
