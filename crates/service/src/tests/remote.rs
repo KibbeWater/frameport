@@ -15,6 +15,8 @@ struct Cable {
     address: SocketAddr,
     /// Bytes that may still pass towards the worker.
     budget: Arc<AtomicU64>,
+    /// Bytes that may still pass towards the controller.
+    returns: Arc<AtomicU64>,
     _task: AbortOnDropHandle<()>,
 }
 
@@ -27,7 +29,8 @@ impl Cable {
         far.connect(("127.0.0.1", port)).await.unwrap();
         let address = near.local_addr().unwrap();
         let budget = Arc::new(AtomicU64::new(OPEN));
-        let left = budget.clone();
+        let returns = Arc::new(AtomicU64::new(OPEN));
+        let (left, left_back) = (budget.clone(), returns.clone());
         let task = tokio::spawn(async move {
             let (mut out, mut back) = (vec![0; 65_536], vec![0; 65_536]);
             let mut client = None;
@@ -43,6 +46,11 @@ impl Cable {
                         }
                     }
                     Ok(n) = far.recv(&mut back) => {
+                        let take = |b: u64| b.checked_sub(n as u64);
+                        if left_back.try_update(SeqCst, SeqCst, take).is_err() {
+                            left_back.store(0, SeqCst);
+                            left.store(0, SeqCst);
+                        }
                         if let Some(client) = client && left.load(SeqCst) > 0 {
                             let _ = near.send_to(&back[..n], client).await;
                         }
@@ -50,7 +58,7 @@ impl Cable {
                 }
             }
         });
-        Self { address, budget, _task: AbortOnDropHandle::new(task) }
+        Self { address, budget, returns, _task: AbortOnDropHandle::new(task) }
     }
 
     fn allow(&self, bytes: u64) {
@@ -154,6 +162,26 @@ async fn an_interrupted_upload_continues_where_it_stopped() {
     assert_eq!(pair.desk.completes(&job.id).await.attempt, 1);
     let sent = OPEN - pair.cable.budget.load(SeqCst);
     assert!(sent < size as u64 * 3 / 4, "{sent} bytes were sent after the interruption");
+}
+
+#[tokio::test]
+async fn an_interrupted_download_continues_where_it_stopped() {
+    let pair = Pair::new().await;
+    let mut long = shot("intro");
+    // Almost 5 MB of video. Everything before it is small.
+    (long.settings.fps, long.settings.end_tick) = (60.0, 4_000);
+    pair.cable.returns.store(5 << 19, SeqCst);
+    let job = pair.submit(long).await;
+    pair.cable.is_cut().await;
+    pair.connects(false).await;
+    assert_eq!(pair.desk.job(&job.id).await.state, JobState::Returning);
+    pair.cable.returns.store(OPEN, SeqCst);
+    pair.cable.allow(OPEN);
+    let done = pair.desk.completes(&job.id).await;
+    assert_eq!((done.attempt, pair.renders_started(&job.id)), (1, 1));
+    let size = std::fs::metadata(pair.desk.renders().join("intro.mp4")).unwrap().len();
+    let returned = OPEN - pair.cable.returns.load(SeqCst);
+    assert!(returned < size * 3 / 4, "{returned} of {size} bytes came after the interruption");
 }
 
 #[tokio::test]
