@@ -82,6 +82,8 @@ A Frameport program from another place, such as a development build, does not ta
 
 A crash at any point is safe. The next start reads the record and finishes or undoes the step.
 
+If you install a version by hand over a running one, the old service notices the new file. It finishes the active shots and then continues as the new version.
+
 Limits:
 
 - A service that ends before it reaches the check cannot run it. The app then brings the previous version back. An app that does not start either cannot do that, so the user must reinstall.

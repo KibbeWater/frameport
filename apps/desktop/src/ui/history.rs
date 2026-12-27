@@ -154,8 +154,19 @@ fn check(report: &RenderReport, cx: &App) -> AnyElement {
     children.extend(
         report.substitutions.iter().map(|s| warning("A setting was replaced", text(s.clone()), None, cx)),
     );
+    let scene = report.scene.as_ref();
+    for note in scene.iter().flat_map(|s| &s.warnings) {
+        children.push(warning("The scene's mod reports", text(note.clone()), None, cx));
+    }
+    let shader = report.applied.as_ref().and_then(|a| a.shader_pack.clone());
+    let files: Vec<_> = report.files.iter().map(|f| f.name.as_str()).collect();
+    let extra = [
+        ("Shader", shader),
+        ("Scene", scene.map(|s| format!("{} by {} {}", s.provider, s.mod_id, s.mod_version))),
+        ("Extra files", (!files.is_empty()).then(|| files.join(", "))),
+    ];
     children.push(facts(
-        vec![
+        [
             ("Picture", text(format!("{} × {} at {} fps", info.width, info.height, info.fps))),
             ("Length", text(format!("{:.2} s{frames}", info.duration_seconds))),
             ("Codec", text(format!("{}, encoded with {}", info.video_codec, report.encoder))),
@@ -169,7 +180,10 @@ fn check(report: &RenderReport, cx: &App) -> AnyElement {
                     "No, only the index was read"
                 }),
             ),
-        ],
+        ]
+        .into_iter()
+        .chain(extra.into_iter().filter_map(|(name, value)| Some((name, text(value?)))))
+        .collect(),
         cx,
     ));
     section("Check", None, children, cx)
