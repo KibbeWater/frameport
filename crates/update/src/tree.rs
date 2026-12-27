@@ -74,6 +74,20 @@ pub(crate) fn identity(_: &Path) -> Result<Option<u64>> {
     Ok(None)
 }
 
+/// Whether a process runs from `program`. Windows does not open such a file
+/// for writing. Elsewhere nothing is installed by another program.
+#[cfg(windows)]
+pub(crate) fn is_running(program: &Path) -> bool {
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    let opened = fs::OpenOptions::new().write(true).open(program);
+    opened.is_err_and(|e| e.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
+}
+
+#[cfg(not(windows))]
+pub(crate) fn is_running(_: &Path) -> bool {
+    false
+}
+
 /// Makes `to` contain exactly the files of `from`, even while a program in
 /// `to` is running. Safe to repeat after a crash.
 pub(crate) fn mirror(from: &Path, to: &Path) -> Result<()> {

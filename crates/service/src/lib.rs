@@ -7,6 +7,7 @@
 mod attempts;
 mod delivery;
 mod handler;
+mod launch;
 mod logging;
 mod peers;
 mod progress;
@@ -23,7 +24,7 @@ mod workers;
 #[cfg(test)]
 mod tests;
 
-pub use service::{RunOptions, Service, Stopper};
+pub use service::{NotStarted, RunOptions, Service, Stopper};
 
 use frameport_core::{Error, ErrorCode, Result, api::StopMode, peer::Caller};
 use frameport_ipc::Layout;
@@ -37,10 +38,18 @@ const SELF: &Caller = &Caller::Local;
 ///
 /// Fails with `INVALID_STATE` if the data directory already has a service.
 /// Logs to `logs/` unless the program installed its own logger before.
+///
+/// If an update has to be undone, the previous version takes over: in this
+/// process on Unix, in a new one on Windows.
 pub async fn run(home: Layout, options: RunOptions) -> Result<()> {
     home.create()?;
     logging::init(&home);
-    let service = Service::start(home, options).await?;
+    let program = options.program.clone();
+    let service = match Service::start(home.clone(), options).await {
+        Ok(service) => service,
+        Err(NotStarted::Failed(error)) => return Err(error),
+        Err(NotStarted::StartAgain) => return launch::again(&home, program.as_deref()).await,
+    };
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "the service is ready");
     let stop = service.stopper();
     let watcher = tokio::spawn(async move {

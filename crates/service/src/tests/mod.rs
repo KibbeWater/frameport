@@ -113,7 +113,7 @@ impl Device {
     async fn crash(self) -> Self {
         let Self { dir, options, service, client } = self;
         drop(client);
-        service.crash().await;
+        service.abandon().await;
         Self::open(dir, options).await
     }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::NotStarted;
 use frameport_core::{
     api::{Capabilities, OverallState, Status, SupportBundle, WorkerEntry},
     manifest::ValidationReport,
@@ -47,7 +48,8 @@ async fn status_and_capabilities_describe_the_service() {
 async fn a_directory_has_one_service() {
     let desk = Device::new().await;
     let layout = Layout::at(desk.dir.path().join("home")).unwrap();
-    assert_eq!(code(Service::start(layout, options()).await), ErrorCode::InvalidState);
+    let Err(NotStarted::Failed(error)) = Service::start(layout, options()).await else { panic!() };
+    assert_eq!(error.code, ErrorCode::InvalidState);
 }
 
 #[tokio::test]

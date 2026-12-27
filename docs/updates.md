@@ -74,15 +74,18 @@ Stable users only see targets marked `stable` whose version has no prerelease pa
 3. **Apply.** Ask the service whether it is idle. Any active render, transfer or pending delivery stops the installation. While it runs, the service accepts no new work.
 4. **Back up.** Save the service state and record the installation in `updates/install.json`.
 5. **Replace.** On macOS the new bundle is verified again and trades places with the old one in a single step. On Windows the previous program folder is copied and the installer runs without a window.
-6. **Confirm.** The new version confirms that it works before it accepts jobs. Then the backups are deleted.
+6. **Confirm.** The new service checks that it can open its state and its local connection. Then it confirms, and the backups are deleted. Only after that does it accept jobs, start renders or answer anyone.
 
-If a new version starts twice without confirming, the third start brings back the previous version and its state. That version is then marked as failed. It is not installed again on its own, but you can still ask for it.
+The service does step 6 whenever it starts, no matter who starts it: the app, the `frameport` command or a script. If a start fails, the service starts again at once. After two starts without a confirmation, the third brings back the previous version and its state, and that version continues. The app restarts itself if it belongs to the failed version. That version is then marked as failed. It is not installed again on its own, but you can still ask for it.
+
+A Frameport program from another place, such as a development build, does not take part in the check.
 
 A crash at any point is safe. The next start reads the record and finishes or undoes the step.
 
 Limits:
 
-- A new version that cannot start at all cannot run its own launch check. On macOS the old process can watch it and restore. On Windows the old process has to exit for the installer, so the user must reinstall.
+- A service that ends before it reaches the check cannot run it. The app then brings the previous version back. An app that does not start either cannot do that, so the user must reinstall.
+- The check ends with the confirmation. A problem that shows up later, for example during a render, does not bring the previous version back.
 - After a rollback on Windows, the list of installed apps still shows the newer version number.
 - Frameport must be allowed to write to its folder. On macOS, move the app to Applications first. On Windows, the installer must be a per-user installer.
 

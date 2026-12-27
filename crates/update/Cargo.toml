@@ -38,6 +38,10 @@ windows-sys = { version = "0.101.0", features = [
 ] }
 
 [dev-dependencies]
+# The launch check is only worth something in the service that runs it.
+frameport-ipc.workspace = true
+frameport-net.workspace = true
+frameport-service.workspace = true
 # Must match the version `tough` exposes in its metadata types.
 jiff = "0.2"
 tempfile.workspace = true

@@ -15,7 +15,6 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 /// Starts a new version gets before the previous one comes back.
@@ -50,8 +49,8 @@ pub(crate) enum Method {
         /// version, so the swap needs no record of its own.
         new_bundle: Option<u64>,
     },
-    /// An installer overwrites the files after `backup` is complete.
-    Installer { backup: PathBuf, ready: bool },
+    /// `setup` overwrites the files after `backup` is complete.
+    Installer { backup: PathBuf, setup: PathBuf, ready: bool },
 }
 
 /// What the process found when it started.
@@ -139,8 +138,12 @@ impl Recovery {
     }
 
     /// Call first on every start of the service, before opening its database.
-    pub fn on_start(&self, running: &Version) -> Result<LaunchState> {
-        let Some(mut record) = self.load()? else { return Ok(LaunchState::Normal) };
+    /// `program` is its own file. A copy from another place, such as a
+    /// development build, says nothing about the update and leaves it alone.
+    pub fn on_start(&self, running: &Version, program: &Path) -> Result<LaunchState> {
+        let Some(mut record) = self.load()?.filter(|r| r.is_about(program)) else {
+            return Ok(LaunchState::Normal);
+        };
         match record.phase {
             Phase::Done => {
                 self.clean_or_warn(&record);
@@ -149,9 +152,17 @@ impl Recovery {
             Phase::Restoring => self.undo(record),
             Phase::Installing if !record.is_new_version_installed(running)? => {
                 // The installer may have stopped after some of the files.
-                if let Method::Installer { backup, ready: true } = &record.method
+                if let Method::Installer { backup, setup, ready: true } = &record.method
                     && *running == record.from
                 {
+                    if tree::is_running(setup) {
+                        return Err(Error::new(
+                            ErrorCode::InvalidState,
+                            Stage::Preflight,
+                            "An update is being installed. Try again in a minute.",
+                        )
+                        .retryable(true));
+                    }
                     tree::mirror(backup, &record.install_path)?;
                 }
                 let version = record.to.clone();
@@ -170,33 +181,35 @@ impl Recovery {
     /// Accepts the new version and deletes the backups.
     pub fn confirm(&self) -> Result<()> {
         match self.load()? {
-            Some(record) if record.phase == Phase::Installing => self.finish(record),
+            Some(record) if record.phase == Phase::Installing => {
+                let updates = updates_dir(&self.data_dir);
+                let mut state = State::load(&updates)?;
+                // It failed before, but the user tried it again.
+                if state.failed.take_if(|v| *v == record.to).is_some() {
+                    state.save(&updates)?;
+                }
+                self.finish(record)
+            }
             _ => Ok(()),
         }
     }
 
+    /// Whether the version that `program` belongs to still has to confirm.
+    pub fn is_unconfirmed(&self, program: &Path) -> Result<bool> {
+        Ok(self.load()?.is_some_and(|r| r.phase != Phase::Done && r.is_about(program)))
+    }
+
+    /// Whether `version` was the last one to be rolled back here.
+    pub fn has_failed(&self, version: &Version) -> Result<bool> {
+        Ok(State::load(&updates_dir(&self.data_dir))?.failed.as_ref() == Some(version))
+    }
+
     /// Brings back the previous version and state at once. Use it when the new
-    /// version cannot even start, after its process has ended.
+    /// service does not even reach [`on_start`](Self::on_start).
     pub fn restore(&self) -> Result<LaunchState> {
         match self.load()? {
             Some(record) if record.phase != Phase::Done => self.undo(record),
             _ => Ok(LaunchState::Normal),
-        }
-    }
-
-    /// Lets the old process watch the new one. False if the new version did
-    /// not confirm in time.
-    pub async fn confirmed_within(&self, timeout: Duration) -> Result<bool> {
-        let deadline = tokio::time::Instant::now() + timeout;
-        loop {
-            match self.load()? {
-                Some(record) if record.phase == Phase::Installing => {}
-                _ => return Ok(true),
-            }
-            if tokio::time::Instant::now() >= deadline {
-                return Ok(false);
-            }
-            tokio::time::sleep(Duration::from_millis(250)).await;
         }
     }
 
@@ -210,7 +223,7 @@ impl Recovery {
                     tree::exchange(&record.install_path, &in_workspace(workspace, &record.install_path)?)?;
                 }
             }
-            Method::Installer { backup, ready } => {
+            Method::Installer { backup, ready, .. } => {
                 if *ready {
                     tree::mirror(backup, &record.install_path)?;
                 }
@@ -279,6 +292,12 @@ impl Recovery {
 }
 
 impl Record {
+    /// Whether `program` is a file of the updated installation.
+    fn is_about(&self, program: &Path) -> bool {
+        let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+        real(program).starts_with(real(&self.install_path))
+    }
+
     fn is_new_version_installed(&self, running: &Version) -> Result<bool> {
         Ok(match &self.method {
             Method::Swap { new_bundle, .. } => {

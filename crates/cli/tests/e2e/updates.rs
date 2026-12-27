@@ -1,0 +1,50 @@
+//! The launch check after an update, with the real program in an app bundle.
+
+use crate::harness::*;
+use serde_json::json;
+use std::{fs, os::unix::fs::MetadataExt, path::Path};
+
+const PROGRAM: &str = "Contents/Helpers/frameport";
+
+fn write_app(app: &Path, name: &str) {
+    fs::create_dir_all(app.join("Contents/Helpers")).unwrap();
+    fs::copy(FRAMEPORT, app.join(PROGRAM)).unwrap();
+    fs::write(app.join("name"), name).unwrap();
+}
+
+/// One command, and the service it starts goes through both failed starts and
+/// the rollback before it answers.
+#[tokio::test]
+async fn a_command_gets_the_previous_version_when_the_new_one_does_not_work() {
+    let device = Device::blank();
+    device.set("discovery", "false").await;
+    device.set("device_name", "Desk").await;
+    device.run(&["service", "stop", "--now"]).await.ok();
+    device.until_running(false).await;
+
+    // What the updater leaves behind when it exits.
+    let folder = fs::canonicalize(device.project()).unwrap().join("Applications");
+    let (app, workspace) = (folder.join("Frameport.app"), folder.join(".frameport-update"));
+    write_app(&app, "new");
+    write_app(&workspace.join("Frameport.app"), "old");
+    let updates = device.data().join("updates");
+    let backup = updates.join("rollback/state");
+    fs::create_dir_all(&backup).unwrap();
+    fs::copy(device.layout().state_db(), backup.join("state.sqlite")).unwrap();
+    let new_bundle = fs::metadata(&app).unwrap().ino();
+    let record = json!({
+        "from": "0.0.1", "to": env!("CARGO_PKG_VERSION"), "install_path": app,
+        "method": {"kind": "swap", "workspace": workspace, "new_bundle": new_bundle},
+        "phase": "installing", "attempts": 0
+    });
+    fs::write(updates.join("install.json"), record.to_string()).unwrap();
+    fs::write(device.layout().state_db(), "a failed migration").unwrap();
+
+    let mut command = device.program(app.join(PROGRAM));
+    command.args(["settings", "get", "--json"]);
+    let settings = finish(command).await.ok().json();
+    assert_eq!(settings["device_name"], "Desk");
+    assert_eq!(fs::read_to_string(app.join("name")).unwrap(), "old");
+    assert!(!updates.join("install.json").exists() && !workspace.exists());
+    device.run(&["service", "stop", "--now"]).await.ok();
+}

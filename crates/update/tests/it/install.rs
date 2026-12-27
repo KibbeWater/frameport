@@ -59,6 +59,13 @@ fn applied(outcome: ApplyOutcome) -> Applied {
     }
 }
 
+/// What the service of `version` finds when it starts from the installation.
+fn start(client: &Client, version: &str) -> LaunchState {
+    let installed = client.config.install_path.as_ref().unwrap();
+    let program = if client.config.os == "macos" { "Contents/MacOS/frameport" } else { "frameport.exe" };
+    Recovery::new(client.config.data_dir.clone()).on_start(&v(version), &installed.join(program)).unwrap()
+}
+
 /// The new version migrated the database before it failed.
 fn migrate(home: &Path) {
     fs::write(home.join("state.sqlite"), "new state").unwrap();
@@ -137,17 +144,15 @@ mod bundle {
         let home = &client.config.data_dir;
         install(&client).await;
         let recovery = Recovery::new(home.clone());
-        assert_eq!(
-            recovery.on_start(&v("1.1.0")).unwrap(),
-            LaunchState::Trial { from: v("1.0.0"), attempt: 1 }
-        );
-        assert!(!recovery.confirmed_within(Duration::ZERO).await.unwrap());
+        assert_eq!(start(&client, "1.1.0"), LaunchState::Trial { from: v("1.0.0"), attempt: 1 });
+        let file = client.config.install_path.as_ref().unwrap().join("Contents/MacOS/frameport");
+        assert!(recovery.is_unconfirmed(&file).unwrap());
         recovery.confirm().unwrap();
-        assert!(recovery.confirmed_within(Duration::ZERO).await.unwrap());
+        assert!(!recovery.is_unconfirmed(&file).unwrap());
         assert_eq!(program(&client), "new program");
         assert_no_leftovers(home);
         assert!(!workspace(&client).exists());
-        assert_eq!(recovery.on_start(&v("1.1.0")).unwrap(), LaunchState::Normal);
+        assert_eq!(start(&client, "1.1.0"), LaunchState::Normal);
     }
 
     #[tokio::test]
@@ -155,14 +160,13 @@ mod bundle {
         let (_repo, client) = setup().await;
         let home = &client.config.data_dir;
         install(&client).await;
-        let recovery = Recovery::new(home.clone());
         for attempt in 1..=2 {
-            let state = recovery.on_start(&v("1.1.0")).unwrap();
+            let state = start(&client, "1.1.0");
             assert_eq!(state, LaunchState::Trial { from: v("1.0.0"), attempt });
             migrate(home);
         }
         assert_eq!(
-            recovery.on_start(&v("1.1.0")).unwrap(),
+            start(&client, "1.1.0"),
             LaunchState::Restored {
                 failed: v("1.1.0"),
                 restored: v("1.0.0"),
@@ -173,7 +177,7 @@ mod bundle {
         assert_eq!(read(home.join("state.sqlite")), "old state");
         assert!(!home.join("state.sqlite-wal").exists());
         assert_no_leftovers(home);
-        assert_eq!(recovery.on_start(&v("1.0.0")).unwrap(), LaunchState::Normal);
+        assert_eq!(start(&client, "1.0.0"), LaunchState::Normal);
 
         // The broken release does not install itself again.
         let CheckOutcome::Available { hold, .. } = client.updater().check(Stable).await.unwrap() else {
@@ -198,7 +202,7 @@ mod bundle {
         assert_eq!(program(&client), "old program");
         fs::rename(&aside, &backup).unwrap();
 
-        let state = recovery.on_start(&v("1.0.0")).unwrap();
+        let state = start(&client, "1.0.0");
         assert!(matches!(state, LaunchState::Restored { .. }), "{state:?}");
         assert_eq!(program(&client), "old program", "not swapped a second time");
         assert_eq!(read(home.join("state.sqlite")), "old state");
@@ -259,6 +263,34 @@ mod bundle {
         assert_eq!(result.err().unwrap().code, ErrorCode::PermissionDenied);
         assert_eq!(program(&client), "old program");
         assert_no_leftovers(&client.config.data_dir);
+    }
+
+    #[tokio::test]
+    async fn a_copy_from_another_place_leaves_the_update_alone() {
+        let (_repo, client) = setup().await;
+        let home = &client.config.data_dir;
+        install(&client).await;
+        let recovery = Recovery::new(home.clone());
+        let elsewhere = home.join("frameport");
+        fs::write(&elsewhere, "development build").unwrap();
+        for _ in 0..5 {
+            assert_eq!(recovery.on_start(&v("1.1.0"), &elsewhere).unwrap(), LaunchState::Normal);
+        }
+        assert!(!recovery.is_unconfirmed(&elsewhere).unwrap());
+        assert_eq!(start(&client, "1.1.0"), LaunchState::Trial { from: v("1.0.0"), attempt: 1 });
+    }
+
+    #[tokio::test]
+    async fn a_failed_version_that_works_on_the_next_try_is_no_longer_marked() {
+        let (_repo, client) = setup().await;
+        let recovery = Recovery::new(client.config.data_dir.clone());
+        install(&client).await;
+        recovery.restore().unwrap();
+        assert!(recovery.has_failed(&v("1.1.0")).unwrap());
+        install(&client).await;
+        start(&client, "1.1.0");
+        recovery.confirm().unwrap();
+        assert!(!recovery.has_failed(&v("1.1.0")).unwrap());
     }
 
     #[tokio::test]
@@ -328,13 +360,12 @@ mod installer {
         let (_repo, client) = setup().await;
         let home = &client.config.data_dir;
         install(&client).await;
-        let recovery = Recovery::new(home.clone());
         for attempt in 1..=2 {
-            let state = recovery.on_start(&v("1.1.0")).unwrap();
+            let state = start(&client, "1.1.0");
             assert_eq!(state, LaunchState::Trial { from: v("1.0.0"), attempt });
             migrate(home);
         }
-        let state = recovery.on_start(&v("1.1.0")).unwrap();
+        let state = start(&client, "1.1.0");
         assert!(matches!(state, LaunchState::Restored { .. }), "{state:?}");
         assert_old_program(&client);
         assert_eq!(read(home.join("state.sqlite")), "old state");
@@ -345,8 +376,7 @@ mod installer {
     async fn a_half_finished_installer_is_undone() {
         let (_repo, client) = setup().await;
         install(&client).await;
-        let recovery = Recovery::new(client.config.data_dir.clone());
-        let state = recovery.on_start(&v("1.0.0")).unwrap();
+        let state = start(&client, "1.0.0");
         assert_eq!(state, LaunchState::NotInstalled { version: v("1.1.0") });
         assert_old_program(&client);
         assert_no_leftovers(&client.config.data_dir);
@@ -356,8 +386,7 @@ mod installer {
     async fn a_manual_install_of_a_third_version_wins() {
         let (_repo, client) = setup().await;
         install(&client).await;
-        let recovery = Recovery::new(client.config.data_dir.clone());
-        let state = recovery.on_start(&v("1.2.0")).unwrap();
+        let state = start(&client, "1.2.0");
         assert_eq!(state, LaunchState::NotInstalled { version: v("1.1.0") });
         assert_eq!(read(client.config.install_path.unwrap().join("frameport.exe")), "new program");
     }

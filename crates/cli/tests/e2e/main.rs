@@ -7,3 +7,5 @@ mod lifecycle;
 mod recovery;
 mod remote;
 mod streams;
+#[cfg(target_os = "macos")]
+mod updates;

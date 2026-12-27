@@ -18,10 +18,12 @@ frameport-render.workspace = true
 frameport-profiles.workspace = true
 frameport-net.workspace = true
 frameport-ipc.workspace = true
+frameport-update.workspace = true
 frameport-worker.workspace = true
 async-trait.workspace = true
 blake3.workspace = true
 futures.workspace = true
+semver.workspace = true
 serde.workspace = true
 # Manifests are digested after a round trip through JSON, so floats must survive exactly.
 serde_json = { workspace = true, features = ["float_roundtrip"] }

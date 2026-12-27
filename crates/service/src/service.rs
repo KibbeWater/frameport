@@ -3,7 +3,7 @@ use crate::{
     blocking,
     delivery::{self, Deliveries},
     handler::Api,
-    lock,
+    launch, lock,
     peers::Network,
     progress::ProgressBoard,
     scheduler::{self, Backoff},
@@ -19,7 +19,9 @@ use frameport_ipc::{InstanceLock, Layout, Server};
 use frameport_media::Mp4Verifier;
 use frameport_net::{NodeConfig, SecretStore};
 use frameport_store::Store;
+use frameport_update::Recovery;
 use frameport_worker::Quotas;
+use semver::Version;
 use std::{
     collections::BTreeMap,
     path::PathBuf,
@@ -53,6 +55,9 @@ pub struct RunOptions {
     pub quotas: Quotas,
     /// Before a failed shot is tried again. Doubles with every attempt.
     pub retry_delay: Duration,
+    /// This program and its version, to check and undo an update of it.
+    pub program: Option<PathBuf>,
+    pub version: Version,
 }
 
 impl Default for RunOptions {
@@ -64,6 +69,8 @@ impl Default for RunOptions {
             network: NodeConfig::default(),
             quotas: Quotas::default(),
             retry_delay: Duration::from_secs(5),
+            program: std::env::current_exe().ok(),
+            version: env!("CARGO_PKG_VERSION").parse().expect("the package version is valid"),
         }
     }
 }
@@ -244,6 +251,21 @@ impl Stopper {
     }
 }
 
+/// Why a start did not lead to a running service.
+#[derive(Debug)]
+pub enum NotStarted {
+    /// Run the program at the same place again, in a new process. After a
+    /// failed update that is the previous version, or one more try.
+    StartAgain,
+    Failed(Error),
+}
+
+impl From<Error> for NotStarted {
+    fn from(error: Error) -> Self {
+        Self::Failed(error)
+    }
+}
+
 /// A running service with its local API endpoint.
 ///
 /// Dropping it ends every task like a crash would. The next start recovers.
@@ -256,8 +278,28 @@ pub struct Service {
 impl Service {
     /// Recovers what an earlier run left behind and starts to work. Clients
     /// can connect once this returns.
-    pub async fn start(home: Layout, options: RunOptions) -> Result<Self> {
+    ///
+    /// The first starts after an update are a trial, see `docs/updates.md`.
+    pub async fn start(home: Layout, options: RunOptions) -> Result<Self, NotStarted> {
         let instance = InstanceLock::acquire(&home).await?;
+        // The database still belongs to the version that comes back here.
+        let trial = launch::check(&home, &options).await?;
+        let on_trial = trial.is_some();
+        Self::open(instance, home, options, trial).await.map_err(|error| {
+            if !on_trial {
+                return NotStarted::Failed(error);
+            }
+            tracing::error!(code = ?error.code, "the new version did not start: {error}");
+            NotStarted::StartAgain
+        })
+    }
+
+    async fn open(
+        instance: InstanceLock,
+        home: Layout,
+        options: RunOptions,
+        trial: Option<Recovery>,
+    ) -> Result<Self> {
         let path = home.home().to_owned();
         let (store, settings) = blocking(move || {
             let store = Store::open(&path)?;
@@ -287,19 +329,35 @@ impl Service {
             crash: CrashPoint::default(),
             _lock: instance.clone(),
         });
-        // From here on an early return closes what was started.
-        let mut service = Self { inner: inner.clone(), server: None, close_server: CancellationToken::new() };
-        delivery::recover(&inner).await?;
+        let mut service = Self { inner, server: None, close_server: CancellationToken::new() };
+        match service.begin(&instance, trial).await {
+            Ok(()) => Ok(service),
+            Err(error) => {
+                service.abandon().await;
+                Err(error)
+            }
+        }
+    }
+
+    async fn begin(&mut self, instance: &InstanceLock, trial: Option<Recovery>) -> Result<()> {
+        let inner = &self.inner;
+        delivery::recover(inner).await?;
         inner.apply_local_worker().await;
-        scheduler::start_lanes(&inner).await?;
-        let server = Server::bind(&instance)?;
-        let close = service.close_server.clone().cancelled_owned();
-        service.server = Some(tokio::spawn(server.run(Arc::new(Api(inner.clone())), close)));
+        let server = Server::bind(instance)?;
+        if let Some(recovery) = trial {
+            // Everything works. From here on there is new state that a
+            // rollback would lose: renders start and clients get answers.
+            blocking(move || recovery.confirm()).await?;
+            tracing::info!("the new version works");
+        }
+        scheduler::start_lanes(inner).await?;
+        let close = self.close_server.clone().cancelled_owned();
+        self.server = Some(tokio::spawn(server.run(Arc::new(Api(inner.clone())), close)));
         // The credential store may ask the user first, so nothing waits for it.
         let network = inner.clone();
         inner.spawn(async move { network.apply_network(false).await });
         inner.spawn(maintain(inner.clone()));
-        Ok(service)
+        Ok(())
     }
 
     pub fn stopper(&self) -> Stopper {
@@ -348,8 +406,7 @@ impl Service {
     }
 
     /// Ends like a killed process, but waits until the files are closed.
-    #[cfg(test)]
-    pub(crate) async fn crash(mut self) {
+    pub(crate) async fn abandon(mut self) {
         if let Some(server) = self.server.take() {
             server.abort();
             let _ = server.await;

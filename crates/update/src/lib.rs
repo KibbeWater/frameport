@@ -308,7 +308,7 @@ impl Updater {
             self.config.current_version.clone(),
             plan.release.version.clone(),
             install_path.to_owned(),
-            Method::Installer { backup: backup.clone(), ready: false },
+            Method::Installer { backup: backup.clone(), setup: plan.payload.clone(), ready: false },
         )?;
         let result = async {
             state.back_up(&recovery.state_backup()).await?;
@@ -321,7 +321,7 @@ impl Updater {
                 return Err(feed::rejected("The downloaded update changed on disk. Check for updates again."));
             }
             self.verifier.verify(&plan.payload).await?;
-            record.method = Method::Installer { backup, ready: true };
+            record.method = Method::Installer { backup, setup: plan.payload.clone(), ready: true };
             recovery.save(&record)?;
             Command::new(&plan.payload)
                 .args(&self.config.installer_args)
