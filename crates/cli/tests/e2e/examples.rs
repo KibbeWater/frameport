@@ -1,7 +1,6 @@
 //! Runs everything in `examples/` as it is documented there.
 
 use crate::harness::*;
-use serde_json::json;
 
 /// A project directory with a copy of the examples, set up as in the README.
 async fn example_project() -> Device {
@@ -56,6 +55,7 @@ async fn the_fixtures_can_be_generated_again() {
 #[cfg(unix)]
 mod scripts {
     use super::*;
+    use serde_json::json;
     use std::path::Path;
     use tokio::process::Command;
 

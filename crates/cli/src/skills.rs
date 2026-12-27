@@ -476,6 +476,7 @@ fn write_inside(dir: &Path, name: &str, content: &[u8], replace: bool) -> Result
     let parent = path.parent().unwrap_or(dir);
     let write = || {
         std::fs::create_dir_all(parent)?;
+        #[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix has permissions to set"))]
         let mut builder = tempfile::Builder::new();
         #[cfg(unix)]
         {
