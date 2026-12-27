@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "name": "example",
+  "renderer": "frameport.simulated",
+  "runtime": {
+    "minecraft": "26.3",
+    "fabric_loader": "0.19.5",
+    "java_major": 25,
+    "memory_mb": 4096
+  },
+  "export": {
+    "width": 540,
+    "height": 960,
+    "fps": 15,
+    "bitrate": 8000000,
+    "codec": "h264",
+    "encoder": {
+      "policy": "prefer_software"
+    },
+    "audio": true,
+    "warmup_frames": 10,
+    "supersampling": false
+  }
+}

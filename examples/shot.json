@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "external_id": "example-shot-001-v1",
+  "renderer": "frameport.simulated",
+  "profile": "example",
+  "inputs": {
+    "replay": "assets/replay.zip",
+    "editor_state": "assets/camera.json"
+  },
+  "settings": {
+    "width": 540,
+    "height": 960,
+    "fps": 15,
+    "start_tick": 40,
+    "end_tick": 120,
+    "audio": true
+  },
+  "output": {
+    "filename": "shot-001-v1.mp4",
+    "format": "mp4"
+  }
+}

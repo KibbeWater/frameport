@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "external_id": "example-sequence-v1",
+  "shots": [
+    {
+      "schema_version": 1,
+      "external_id": "example-sequence-shot-001-v1",
+      "renderer": "frameport.simulated",
+      "profile": "example",
+      "inputs": {
+        "replay": "assets/replay.zip",
+        "editor_state": "assets/camera.json"
+      },
+      "settings": {
+        "width": 540,
+        "height": 960,
+        "fps": 15,
+        "start_tick": 0,
+        "end_tick": 40,
+        "audio": true
+      },
+      "output": {
+        "filename": "sequence-001-v1.mp4",
+        "format": "mp4"
+      }
+    },
+    {
+      "schema_version": 1,
+      "external_id": "example-sequence-shot-002-v1",
+      "renderer": "frameport.simulated",
+      "profile": "example",
+      "inputs": {
+        "replay": "assets/replay.zip",
+        "editor_state": "assets/camera.json"
+      },
+      "settings": {
+        "width": 540,
+        "height": 960,
+        "fps": 15,
+        "start_tick": 40,
+        "end_tick": 80,
+        "audio": true
+      },
+      "output": {
+        "filename": "sequence-002-v1.mp4",
+        "format": "mp4"
+      }
+    },
+    {
+      "schema_version": 1,
+      "external_id": "example-sequence-shot-003-v1",
+      "renderer": "frameport.simulated",
+      "profile": "example",
+      "inputs": {
+        "replay": "assets/replay.zip",
+        "editor_state": "assets/camera.json"
+      },
+      "settings": {
+        "width": 540,
+        "height": 960,
+        "fps": 15,
+        "start_tick": 80,
+        "end_tick": 140,
+        "audio": true
+      },
+      "output": {
+        "filename": "sequence-003-v1.mp4",
+        "format": "mp4"
+      }
+    }
+  ]
+}
