@@ -1,12 +1,19 @@
 # Quick start
 
-This page takes you from the source to a finished video. The first part uses the simulated renderer. It needs no game and takes a few minutes, most of it compiling.
+This page takes you to a finished video. The first part uses the simulated renderer. It needs no game and takes a few minutes.
 
-There are no installers yet.
+## 1. Get Frameport
 
-## 1. Build
+Install it from the [latest release](https://github.com/KibbeWater/frameport/releases/latest). The Windows installer can put `frameport` on `PATH`. On macOS, link it yourself:
 
-You need:
+```sh
+sudo mkdir -p /usr/local/bin
+sudo ln -s /Applications/Frameport.app/Contents/Helpers/frameport /usr/local/bin/frameport
+```
+
+The examples below are in the [`examples`](../examples) folder of the repository.
+
+Or build it from source. You need:
 
 - [Rust](https://rustup.rs). The right version is chosen by `rust-toolchain.toml`
 - A C and C++ compiler. On macOS, `xcode-select --install` installs one
@@ -20,7 +27,7 @@ frameport --version
 ```
 
 ```text
-frameport 0.1.0
+frameport 1.0.0
 ```
 
 ## 2. Turn on the simulated renderer
@@ -92,7 +99,7 @@ This path has not been tested from start to finish yet. [Compatibility](compatib
 
 You need Minecraft 26.3 with Fabric Loader 0.19.5 or newer, Flashback 0.43.6 and Fabric API, installed in Prism Launcher or the official launcher. Start this installation once in its launcher, so that all files are there. Frameport only reads it. It renders in its own copy.
 
-1. Build the bridge mod from your own copy of Flashback. [bridge/README.md](../bridge/README.md) explains how. Put the result next to the `frameport` program, under the name `frameport-bridge.jar`.
+1. The installers contain the bridge mod, so skip this step if you used one. Otherwise build it from your own copy of Flashback. [bridge/README.md](../bridge/README.md) explains how. Put the result next to the `frameport` program, under the name `frameport-bridge.jar`.
 
 2. Tell Frameport where the installation is. Use the instance folder of Prism Launcher, or the game folder of the official launcher:
 

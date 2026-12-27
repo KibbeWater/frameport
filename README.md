@@ -12,23 +12,29 @@ job_c8tgyvnajcqr  example-shot-001-v1  queued  1        peer_b0d532d8…
 Follow it with `frameport watch job_c8tgyvnajcqr`.
 ```
 
-## Status
+## Install
 
-Early development. There are no releases and no installers yet, so you build it from source.
+Download the installer from the [latest release](https://github.com/KibbeWater/frameport/releases/latest):
+
+- **macOS 13 or newer, Apple silicon:** open the `.dmg` and drag Frameport to Applications.
+- **Windows 10 (1809) or newer, x64:** run the `-setup.exe`.
+
+Apple and Microsoft do not know the project, so both systems warn once at the first start. The release notes say how to continue. After that, Frameport updates itself. [Updates](docs/updates.md) explains how those are checked.
+
+## Status
 
 | Part | State |
 | --- | --- |
-| Queue, idempotent submission, events, delivery | Work with the simulated renderer, on macOS |
-| Pairing, remote rendering, approvals | Tested between two services on one Mac. Not yet between two computers |
+| Queue, idempotent submission, events, delivery | Tested with the simulated renderer, on macOS and Windows |
+| Pairing, remote rendering, approvals | Tested between two services on one computer. Not yet between two computers |
 | Flashback renderer and bridge mod | Written. The launch and the protocol have tests. No automated test renders a real video |
 | Same frames as an export made by hand in Flashback | Not verified |
-| Windows | Written. Not tested yet |
-| Desktop app | Written. Runs from source |
-| Installers and automatic updates | Not available |
+| Desktop app | Has automated tests on macOS and Windows |
+| Installers and automatic updates | Tested by automated installations and test feeds |
 
 [Compatibility](docs/compatibility.md) says exactly what was tested.
 
-## Quick start
+## Quick start from source
 
 You need [Rust](https://rustup.rs) and a C compiler. You do not need Minecraft for this. The simulated renderer draws a test pattern.
 
@@ -59,7 +65,7 @@ This installs a skill for Codex and Claude Code into the current project. An age
 
 | Page | Content |
 | --- | --- |
-| [Quick start](docs/quickstart.md) | From source to the first video |
+| [Quick start](docs/quickstart.md) | To the first video |
 | [Command line](docs/cli.md) | How the commands fit together. [Every command and flag](docs/command-reference.md) |
 | [Agents](docs/agents.md) | Skill, MCP, scripts and Python |
 | [Manifest](docs/manifest.md) | Shots, batches, ticks and frames |

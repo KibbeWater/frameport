@@ -1,6 +1,6 @@
 # Compatibility
 
-This page separates three things: what is required, what was tested, and what nobody has tried. Frameport is in early development. Treat everything that is not under "tested" as unknown.
+This page separates three things: what is required, what was tested, and what nobody has tried. Treat everything that is not under "tested" as unknown.
 
 ## Required versions
 
@@ -23,13 +23,13 @@ Flashback has no public interface for exports. The bridge mod hooks into its cla
 | --- | --- |
 | macOS on Apple silicon | Built. Automated tests ran here |
 | macOS on Intel | Not tested |
-| Windows on x86-64 | Written. Not tested |
+| Windows on x86-64 | Built. Automated tests ran here |
 | Windows on ARM | Not tested |
 | Linux | Not supported. Keys and signatures have no Linux implementation |
 
 ## What was tested
 
-With the simulated renderer, on one Mac with Apple silicon:
+With the simulated renderer, by automated tests on macOS with Apple silicon and on Windows x86-64:
 
 | Function | Tested |
 | --- | --- |
@@ -58,7 +58,7 @@ The Flashback part:
 - **Shaders and mods.** No list of working combinations exists yet.
 - **Two real computers**, in a local network or through a VPN. This includes macOS as controller with Windows as worker.
 - **Networks with IPv6 only, or with several interfaces.**
-- **Installers and updates.** There are no releases, so nobody has installed or updated one.
+- **Updates of real installations.** Automated tests cover installing, updating and going back, with test programs and test keys. Version 1.0.0 is the first release, so there was nothing to update from.
 
 ## Between Frameport versions
 

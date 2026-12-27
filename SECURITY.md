@@ -15,7 +15,7 @@ Do not send replays, worlds, account data or private keys. If you add the output
 
 ## Supported versions
 
-There are no releases yet. Only the newest commit on the main branch gets fixes.
+Only the newest release gets fixes. Install the newest version before you report a problem.
 
 ## What counts
 
