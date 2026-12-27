@@ -1,7 +1,7 @@
 //! Two real endpoints on loopback.
 
 use crate::{
-    node::Inner,
+    node::{Handshakes, Inner},
     tls::{self, ALPN_PAIR, ALPN_PEER, Policy},
     wire::{self, Hello, Sender},
     *,
@@ -16,8 +16,8 @@ use frameport_core::{
 };
 use futures::{StreamExt, stream::BoxStream};
 use std::{
-    collections::HashMap,
-    net::{Ipv4Addr, SocketAddr},
+    collections::{HashMap, HashSet},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     pin::Pin,
     sync::{Arc, Mutex},
     task::{Context, Poll},
@@ -724,4 +724,95 @@ async fn dual_stack_socket_shows_plain_ipv4() {
     assert_eq!(peer.address, address);
     let expected = SocketAddr::from((Ipv4Addr::LOCALHOST, a.node.port().unwrap())).to_string();
     assert_eq!(soon(waiting).await.unwrap().unwrap().address, expected);
+}
+
+/// Carries datagrams to `target` and drops every answer, like a sender that
+/// forged its address. Returns once the target answered `wanted` connections.
+async fn one_way(near: tokio::net::UdpSocket, target: SocketAddr, wanted: usize) -> tokio::net::UdpSocket {
+    let far = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    far.connect(target).await.unwrap();
+    let (mut out, mut back) = (vec![0; 65_536], vec![0; 65_536]);
+    let mut answered = HashSet::new();
+    while answered.len() < wanted {
+        tokio::select! {
+            r = near.recv(&mut out) => drop(far.send(&out[..r.unwrap()]).await.unwrap()),
+            r = far.recv(&mut back) => {
+                // A long header has flags, a version and then the ID the sender chose.
+                if r.unwrap() > 6 && back[0] & 0x80 != 0 {
+                    answered.insert(back[6..6 + back[5] as usize].to_vec());
+                }
+            }
+        }
+    }
+    far
+}
+
+#[tokio::test]
+async fn silent_senders_do_not_keep_paired_devices_out() {
+    let patient = NodeConfig { connect_timeout: Duration::from_secs(60), ..config() };
+    let (a, b) = (device(), device_with(Identity::generate().unwrap(), patient));
+    a.trust(&b);
+    b.trust(&a);
+    let near = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let address = near.local_addr().unwrap();
+    let stranger = device();
+    let tls = tls::client_config(&stranger.identity, Policy::AnyKey, ALPN_PEER, &config()).unwrap();
+    let connect = || stranger.node.0.endpoint.connect_with(tls.clone(), address, "x.invalid").unwrap();
+    let _half_open: Vec<_> = (0..70).map(|_| connect()).collect();
+    let _far = soon(one_way(near, b.address().parse().unwrap(), 70)).await;
+
+    let remote = a.worker(&b);
+    soon(remote.wait_connected()).await;
+}
+
+#[test]
+fn one_source_cannot_take_every_handshake() {
+    let all = Arc::<Handshakes>::default();
+    let begin = |ip: IpAddr| all.begin(ip);
+    let v4 = |n| IpAddr::from([192, 0, 2, n]);
+    let v6 = |network, host| IpAddr::from([0x2001, 0xdb8, 0, network, 0, 0, 0, host]);
+
+    let mut one: Vec<_> = std::iter::from_fn(|| begin(v4(1))).collect();
+    assert_eq!(one.len(), 8);
+    // The same address, as a dual-stack socket shows it.
+    assert!(begin(Ipv4Addr::new(192, 0, 2, 1).to_ipv6_mapped().into()).is_none());
+    // Mapped addresses are not one IPv6 network.
+    let other = begin(Ipv4Addr::new(192, 0, 2, 2).to_ipv6_mapped().into()).unwrap();
+    one.pop();
+    one.push(begin(v4(1)).unwrap());
+    assert!(begin(v4(1)).is_none());
+
+    let network: Vec<_> = (0..100).filter_map(|host| begin(v6(1, host))).collect();
+    assert_eq!(network.len(), 32);
+    assert!(begin(v6(2, 1)).is_some());
+
+    drop((one, other, network));
+    let many: Vec<_> = (0..100).filter_map(|n| begin(v4(n))).collect();
+    assert_eq!(many.len(), 64);
+}
+
+#[tokio::test]
+async fn pairing_works_over_ipv6_while_another_host_is_stuck() {
+    let any = || NodeConfig { listen: NodeConfig::default().listen, ..config() };
+    let a = device_with(Identity::generate().unwrap(), any());
+    let b = device_with(Identity::generate().unwrap(), any());
+    let pending = b.node.pair_listen(card("PC", true)).unwrap();
+    let code = pending.code.clone();
+    let waiting = tokio::spawn(pending.wait());
+    let at = |ip: IpAddr| SocketAddr::new(ip, b.node.port().unwrap()).to_string();
+
+    // Finishes the handshake and then says nothing, as often as it may.
+    let stranger = device();
+    let tls = tls::client_config(&stranger.identity, Policy::AnyKey, ALPN_PAIR, &config()).unwrap();
+    let mut stuck = Vec::new();
+    while let Ok(c) = stranger.node.0.dial(&[at(Ipv4Addr::LOCALHOST.into())], tls.clone()).await {
+        stuck.push(c);
+        assert!(stuck.len() <= 8, "one address holds too many handshakes");
+    }
+    assert_eq!(stuck.len(), 8);
+
+    let address = at(Ipv6Addr::LOCALHOST.into());
+    let peer = soon(a.node.pair_connect(&address, &code, &card("Laptop", false))).await.unwrap();
+    assert_eq!((peer.id, peer.address), (b.node.peer_id().clone(), address));
+    assert_eq!(soon(waiting).await.unwrap().unwrap().id, *a.node.peer_id());
 }

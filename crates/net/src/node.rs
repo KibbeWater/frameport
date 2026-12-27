@@ -27,6 +27,11 @@ use tokio::{
 
 /// Handshakes in progress from anyone who can reach the port.
 const MAX_HANDSHAKES: usize = 64;
+/// The share of one address. Several devices can be behind one router, and a
+/// device tries all addresses of another one at once.
+const MAX_HANDSHAKES_PER_ADDRESS: usize = 8;
+/// The share of one IPv6 network, where a single host can use any address.
+const MAX_HANDSHAKES_PER_NETWORK: usize = 32;
 /// A reconnecting peer may briefly hold an old connection next to a new one.
 const MAX_CONNECTIONS_PER_PEER: usize = 4;
 const MAX_ADDRESSES: usize = 32;
@@ -253,11 +258,59 @@ fn in_use(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::AddrInUse
 }
 
+/// Where the handshakes in progress come from.
+#[derive(Default)]
+pub(crate) struct Handshakes(Mutex<Vec<IpAddr>>);
+
+/// One handshake in progress. Ends when dropped.
+pub(crate) struct Handshake {
+    all: Arc<Handshakes>,
+    source: IpAddr,
+}
+
+impl Handshakes {
+    /// `None` if there are too many, in total or from this source.
+    pub fn begin(self: &Arc<Self>, source: IpAddr) -> Option<Handshake> {
+        let source = source.to_canonical();
+        let network = |ip: &IpAddr| match ip {
+            IpAddr::V4(_) => None,
+            IpAddr::V6(v6) => Some(v6.to_bits() >> 64),
+        };
+        let mut open = self.0.lock().unwrap();
+        let same_address = open.iter().filter(|ip| **ip == source).count();
+        let same_network =
+            network(&source).map_or(0, |n| open.iter().filter(|ip| network(ip) == Some(n)).count());
+        if open.len() >= MAX_HANDSHAKES
+            || same_address >= MAX_HANDSHAKES_PER_ADDRESS
+            || same_network >= MAX_HANDSHAKES_PER_NETWORK
+        {
+            return None;
+        }
+        open.push(source);
+        Some(Handshake { all: self.clone(), source })
+    }
+}
+
+impl Drop for Handshake {
+    fn drop(&mut self) {
+        let mut open = self.all.0.lock().unwrap();
+        if let Some(i) = open.iter().position(|ip| *ip == self.source) {
+            open.swap_remove(i);
+        }
+    }
+}
+
 async fn accept_loop(endpoint: Endpoint, inner: Weak<Inner>) {
-    let handshakes = Arc::new(Semaphore::new(MAX_HANDSHAKES));
+    let handshakes = Arc::<Handshakes>::default();
     while let Some(incoming) = endpoint.accept().await {
         let Some(inner) = inner.upgrade() else { break };
-        let Ok(permit) = handshakes.clone().try_acquire_owned() else {
+        if !incoming.remote_address_validated() {
+            // The sender has to show that it receives answers at its address.
+            // Until then it costs nothing here. An unvalidated one may always retry.
+            let _ = incoming.retry();
+            continue;
+        }
+        let Some(handshake) = handshakes.begin(incoming.remote_address().ip()) else {
             incoming.refuse();
             continue;
         };
@@ -269,7 +322,7 @@ async fn accept_loop(endpoint: Endpoint, inner: Weak<Inner>) {
                     pairing::respond(&inner, &connection, peer).await;
                 }
                 Accepted::Peer(connection, peer) => {
-                    drop(permit);
+                    drop(handshake);
                     inner.serve_calls(connection, peer).await;
                 }
             }
