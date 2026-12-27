@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       sign:
-        description: Sign and notarize with the real identity
+        description: Build it exactly like a release, with the signatures that are turned on
         type: boolean
         default: false
 
@@ -35,8 +35,11 @@ jobs:
       contents: read
       actions: read
     outputs:
-      # Empty, or `--release`: everything has to be signed.
+      # Empty, or `--release`: a complete release that apps can update to.
       mode: ${{ steps.decide.outputs.mode }}
+      # The same per platform, but empty while its signing is off.
+      macos: ${{ steps.decide.outputs.macos }}
+      windows: ${{ steps.decide.outputs.windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,7 +49,12 @@ jobs:
         env:
           SIGN: ${{ github.event_name == 'push' || inputs.sign }}
         run: |
-          if [ "$SIGN" = true ]; then echo "mode=--release" >>"$GITHUB_OUTPUT"; fi
+          . packaging/release.env
+          if [ "$SIGN" = true ]; then
+            echo "mode=--release" >>"$GITHUB_OUTPUT"
+            [ "$FRAMEPORT_MACOS_SIGNING" = off ] || echo "macos=--release" >>"$GITHUB_OUTPUT"
+            [ "$FRAMEPORT_WINDOWS_SIGNING" = off ] || echo "windows=--release" >>"$GITHUB_OUTPUT"
+          fi
           echo "Commit $GITHUB_SHA, version $(packaging/version.sh)" | tee "$GITHUB_STEP_SUMMARY"
       - if: github.event_name == 'push'
         name: Check the tag, its place on main and the checks of the commit
@@ -125,7 +133,7 @@ jobs:
     needs: [validate, build]
     runs-on: macos-15
     timeout-minutes: 150
-    environment: ${{ needs.validate.outputs.mode == '--release' && 'signing' || 'rehearsal' }}
+    environment: ${{ needs.validate.outputs.macos == '--release' && 'signing' || 'rehearsal' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,7 +144,7 @@ jobs:
       - run: tar -xf unsigned.tar
       - run: packaging/macos/package.sh ${MODE:+"$MODE"}
         env:
-          MODE: ${{ needs.validate.outputs.mode }}
+          MODE: ${{ needs.validate.outputs.macos }}
           FRAMEPORT_MACOS_TEAM_ID: ${{ vars.FRAMEPORT_MACOS_TEAM_ID }}
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -153,7 +161,7 @@ jobs:
     needs: [validate, build]
     runs-on: windows-2025
     timeout-minutes: 60
-    environment: ${{ needs.validate.outputs.mode == '--release' && 'signing' || 'rehearsal' }}
+    environment: ${{ needs.validate.outputs.windows == '--release' && 'signing' || 'rehearsal' }}
     permissions:
       contents: read
       id-token: write # signs in to Azure without a stored password
@@ -166,7 +174,7 @@ jobs:
         with:
           name: unsigned-windows
       - run: tar -xf unsigned.tar
-      - if: needs.validate.outputs.mode == '--release'
+      - if: needs.validate.outputs.windows == '--release'
         uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -175,7 +183,7 @@ jobs:
       - shell: pwsh
         run: packaging/windows/package.ps1 -Release:($env:MODE -eq '--release')
         env:
-          MODE: ${{ needs.validate.outputs.mode }}
+          MODE: ${{ needs.validate.outputs.windows }}
           FRAMEPORT_WINDOWS_PUBLISHER: ${{ vars.FRAMEPORT_WINDOWS_PUBLISHER }}
           ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
           ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
@@ -199,7 +207,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
-      MODE: ${{ needs.validate.outputs.mode }}
+      MODE: ${{ needs.validate.outputs[matrix.name] }}
       FRAMEPORT_MACOS_TEAM_ID: ${{ vars.FRAMEPORT_MACOS_TEAM_ID }}
       FRAMEPORT_WINDOWS_PUBLISHER: ${{ vars.FRAMEPORT_WINDOWS_PUBLISHER }}
     steps:

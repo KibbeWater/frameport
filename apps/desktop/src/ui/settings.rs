@@ -240,6 +240,13 @@ fn update_state(store: &Store, cx: &App) -> Vec<AnyElement> {
         UpdateState::Installing(offer) => dim(format!("Installing version {}…", offer.version), cx),
     };
     let mut body = vec![state];
+    if !matches!(model.updates, UpdateState::NotConfigured) && !crate::updates::checks_publisher() {
+        body.push(dim(
+            "This app has no Apple or Microsoft publisher signature yet. Its updates are checked with \
+             Frameport's own key.",
+            cx,
+        ));
+    }
     body.extend(op_error(&Op::Update, model, cx));
     body
 }
@@ -268,8 +275,8 @@ fn updates(s: &Settings, store: &Store, cx: &App) -> AnyElement {
             row(format!("Version {}", env!("CARGO_PKG_VERSION")), checked, check, cx),
             switch(
                 "auto-updates",
-                "Check once a day",
-                "You decide when an update is installed",
+                "Update automatically",
+                "Looks for a new version once a day and downloads it. You choose when to restart",
                 s.automatic_updates,
                 |s, on| s.automatic_updates = on,
                 cx,

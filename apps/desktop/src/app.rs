@@ -4,7 +4,7 @@ use crate::{
     backend::{Command, Incoming},
     format,
     local::{LocalFile, LocalState},
-    model::{AppModel, Effect, Msg, Notice, Op, Screen, UpdateState},
+    model::{AppModel, Effect, Msg, Notice, Op, Screen, UPDATE_NOTICE, UpdateState},
     quit::{Choice, QuitFlow, Step, Work},
     tray::{self, Tray, TrayAction},
     ui::shell,
@@ -261,7 +261,13 @@ pub fn tray_action(cx: &mut App, action: TrayAction) {
 
 /// Where a notification leads.
 pub fn notification_opened(cx: &mut App, tag: &str) {
-    let screen = if tag.starts_with("approval:") { Screen::Devices } else { Screen::History };
+    let screen = if tag.starts_with("approval:") {
+        Screen::Devices
+    } else if tag == UPDATE_NOTICE {
+        Screen::Settings
+    } else {
+        Screen::History
+    };
     show_window(cx, Some(screen));
 }
 
@@ -448,7 +454,7 @@ impl Store {
                     );
                     if settings.automatic_updates && resting {
                         let channel = settings.update_channel;
-                        s.update(UpdateCommand::Check(channel));
+                        s.update(UpdateCommand::Automatic(channel));
                     }
                 });
                 if alive.is_err() {

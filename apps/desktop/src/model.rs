@@ -251,6 +251,9 @@ pub enum Effect {
     Remember,
 }
 
+/// Tag of the notification about a downloaded update.
+pub const UPDATE_NOTICE: &str = "update";
+
 /// A system notification, if the settings allow it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notice {
@@ -458,11 +461,19 @@ impl AppModel {
             }
             Msg::Update { state, last_check } => {
                 self.ops.remove(&Op::Update);
+                let was_ready = matches!(self.updates, UpdateState::Ready(_));
                 self.updates = state;
                 if last_check.is_some() {
                     self.last_update_check = last_check;
                 }
-                Vec::new()
+                match &self.updates {
+                    UpdateState::Ready(offer) if !was_ready => vec![Effect::Notify(Notice {
+                        tag: UPDATE_NOTICE.into(),
+                        title: format!("Frameport {} is ready", offer.version),
+                        body: "Open the settings to install it and restart.".into(),
+                    })],
+                    _ => Vec::new(),
+                }
             }
             Msg::UpdateFailed(error) => {
                 self.updates = match std::mem::take(&mut self.updates) {

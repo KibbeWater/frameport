@@ -4,8 +4,8 @@
 #
 #   packaging/macos/package.sh [--release]
 #
-# Without --release the app gets an ad-hoc signature, which only this computer
-# accepts. --release signs and notarizes, and stops if anything is missing:
+# Without --release the app gets an ad-hoc signature. Other computers ask
+# before they open it the first time. --release signs and notarizes, and stops if anything is missing:
 #   MACOS_CERTIFICATE           Developer ID Application, PKCS#12 in base64
 #   MACOS_CERTIFICATE_PASSWORD
 #   MACOS_NOTARY_KEY            App Store Connect API key, text of the .p8 file

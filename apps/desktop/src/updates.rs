@@ -34,6 +34,8 @@ use tokio::{
 #[derive(Clone, Copy, Debug)]
 pub enum UpdateCommand {
     Check(UpdateChannel),
+    /// The daily check. Also downloads what it finds, unless it is held back.
+    Automatic(UpdateChannel),
     /// Hold this version back for a week.
     Defer,
     Download,
@@ -56,6 +58,18 @@ struct Held {
     permit: Option<IdlePermit>,
 }
 
+impl Held {
+    fn waits_for_download(&self) -> bool {
+        let ready = self.plan.as_ref().map(|p| &p.release().version);
+        self.release.as_ref().is_some_and(|(r, offer)| offer.hold.is_none() && ready != Some(&r.version))
+    }
+}
+
+/// False if updates are protected by Frameport's own keys alone.
+pub fn checks_publisher() -> bool {
+    SystemVerifier::embedded().checks_publisher()
+}
+
 impl Updates {
     pub fn new(service: Arc<ServiceConnect>) -> Result<Self> {
         let version = env!("CARGO_PKG_VERSION").parse().expect("the package version is valid");
@@ -71,6 +85,10 @@ impl Updates {
         let mut held = self.held.lock().await;
         let done = match command {
             UpdateCommand::Check(channel) => self.check(channel, &mut held, &send).await,
+            UpdateCommand::Automatic(channel) => match self.check(channel, &mut held, &send).await {
+                Ok(()) if held.waits_for_download() => self.download(&mut held, &send).await,
+                done => done,
+            },
             UpdateCommand::Defer => self.defer(&mut held, &send).await,
             UpdateCommand::Download => self.download(&mut held, &send).await,
             UpdateCommand::Install => match self.install(&mut held, &send).await {
@@ -91,7 +109,10 @@ impl Updates {
         let state = match self.updater.check(channel).await? {
             CheckOutcome::NotConfigured => UpdateState::NotConfigured,
             CheckOutcome::Offline => UpdateState::Offline,
-            CheckOutcome::UpToDate => UpdateState::UpToDate,
+            CheckOutcome::UpToDate => {
+                held.release = None;
+                UpdateState::UpToDate
+            }
             CheckOutcome::Available { release, hold } => {
                 let offer = offer(&release, hold);
                 let ready = held.plan.as_ref().is_some_and(|p| p.release().version == release.version);

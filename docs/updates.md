@@ -1,6 +1,6 @@
 # Updates
 
-Frameport updates itself on macOS and Windows. Every update passes two independent checks: signed update metadata, and the signature that the operating system understands. This page explains both, how to rotate the keys and what to do when something goes wrong.
+Frameport updates itself on macOS and Windows. Every update must be signed with Frameport's own update keys. Once a platform has a signing identity, the operating system must trust the update too. This page explains both checks, how to rotate the keys and what to do when something goes wrong.
 
 The code is in `crates/update`.
 
@@ -30,14 +30,26 @@ Frameport uses [The Update Framework](https://theupdateframework.io/) (TUF) thro
 | The app stores the newest release each channel has offered | A newly signed offer of an older release |
 | Size and SHA-256 of the download are signed | Changed or endless downloads |
 | Version, channel, OS and architecture are signed with each file | A valid file offered to the wrong user |
-| The payload has a platform signature from one expected publisher | A stolen update key on its own |
+| The payload has a platform signature from one expected publisher, where platform signing is on | A stolen update key on its own |
 
 The platform check needs to know who to expect:
 
 - **macOS:** `codesign` must accept the bundle as Developer ID code from the pinned team, and `spctl` must accept it. This covers notarization.
 - **Windows:** WinVerifyTrust must accept the installer, with revocation checks, and the certificate's common name must match the pinned publisher.
 
-If the expected publisher is not compiled in, Frameport refuses to install anything.
+### While platform signing is off
+
+`packaging/release.env` turns platform signing on or off for each system. It is off on both today, because the project has no signing identity yet.
+
+- Updates still work, with one click. All other checks in the table apply. On macOS the bundle's own seal must also be intact.
+- Someone who steals the targets key and the online key could sign a bad update. Platform signing would stop that.
+- The app says in its settings that it has no publisher signature.
+- The first installation shows a warning from macOS or Windows. Later updates do not go through a browser, so they do not.
+- macOS ties saved keys to the signature of an app. It can ask for permission to use the device key after an update.
+
+Turn it on once, and leave it on. Builds with an expected publisher refuse every update without its signature. Unsigned builds accept the first signed one, so users can move over normally.
+
+A build that names neither a publisher nor `off` refuses to install anything.
 
 ### Why `tough`
 
@@ -58,10 +70,10 @@ Stable users only see targets marked `stable` whose version has no prerelease pa
 ## From check to installation
 
 1. **Check.** Fetch and verify metadata, then pick a release. If the server cannot be reached, the result is "offline" and nothing is shown.
-2. **Prepare.** Download next to running work. An interrupted download continues where it stopped. Verify the digest, unpack and verify the platform signature.
+2. **Prepare.** Download next to running work. An interrupted download continues where it stopped. Verify the digest, unpack and verify the platform signature. With automatic updates on, this happens in the background, and a notification says when the update is ready.
 3. **Apply.** Ask the service whether it is idle. Any active render, transfer or pending delivery stops the installation. While it runs, the service accepts no new work.
 4. **Back up.** Save the service state and record the installation in `updates/install.json`.
-5. **Replace.** On macOS the new bundle is verified again and trades places with the old one in a single step. On Windows the previous program folder is copied and the signed installer runs without a window.
+5. **Replace.** On macOS the new bundle is verified again and trades places with the old one in a single step. On Windows the previous program folder is copied and the installer runs without a window.
 6. **Confirm.** The new version confirms that it works before it accepts jobs. Then the backups are deleted.
 
 If a new version starts twice without confirming, the third start brings back the previous version and its state. That version is then marked as failed. It is not installed again on its own, but you can still ask for it.
@@ -148,7 +160,7 @@ Metadata must be signed again before it expires, even without a release. When it
 
 ### Recover from a stolen key
 
-- **Timestamp, snapshot or targets key:** rotate it with the offline root keys as above. New timestamp or snapshot keys reset the stored metadata versions. A new targets key resets the stored release versions. A thief therefore cannot block updates for good with a huge version number. The attacker still needed the platform signature to install anything.
+- **Timestamp, snapshot or targets key:** rotate it with the offline root keys as above. New timestamp or snapshot keys reset the stored metadata versions. A new targets key resets the stored release versions. A thief therefore cannot block updates for good with a huge version number. Where platform signing is on, the attacker still needed that signature to install anything. Where it is off, treat every release since the theft as suspect and tell users.
 - **Some root keys, below the threshold:** rotate them out with the remaining ones.
 - **Enough root keys to reach the threshold:** the chain of trust is lost. Publish a new installer with a new pinned root and a new update address, and ask users to install it by hand. Revoke the platform certificate if it is affected too.
 - **Lost root keys:** same as above. No new root can be signed.

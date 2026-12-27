@@ -4,7 +4,8 @@ A tag `v1.2.3` starts [`release.yml`](../.github/workflows/release.yml). It buil
 
 ## Once, before the first release
 
-- [ ] **Decide on the signing identity.** Every download shows it: your own name for an individual account, the organization's name for an organization. It cannot be hidden or replaced with the project's name. Installed copies only accept updates from this identity.
+- [ ] **Decide on platform signing.** `packaging/release.env` has a switch for each system. Both are off: releases then carry only our update signature, automatic updates work, and the release notes explain the warning at the first start. The rest of this item, the environment `signing` and the variables below are only needed for a system that is `on`. Never turn one off again.
+  Every signed download shows the identity: your own name for an individual account, the organization's name for an organization. It cannot be hidden or replaced with the project's name. Installed copies only accept updates from this identity.
   - Apple Developer Program: a *Developer ID Application* certificate and an App Store Connect API key for notarization.
   - Azure Artifact Signing: a *Public Trust* certificate profile. Create an app registration whose federated credential is `repo:KibbeWater/frameport:environment:signing`, with the role *Artifact Signing Certificate Profile Signer*. No password is stored.
 - [ ] **Create the update keys.** Run `packaging/new-root.sh DIR` with a folder on an encrypted disk. Commit `packaging/updates/root.json`. Keep `root-1.key`, `root-2.key` and `root-3.key` offline and in different places. Two of them are needed to renew the root. If you lose two, installed copies cannot move to new keys.
@@ -16,7 +17,7 @@ A tag `v1.2.3` starts [`release.yml`](../.github/workflows/release.yml). It buil
   | `publishing` | `main`, tags `v*` | yes | `TUF_TARGETS_KEY`, `TUF_ONLINE_KEY` |
   | `update-feed` | `main` | no | `TUF_ONLINE_KEY` |
   | `github-pages` | `main`, tags `v*` | no | none |
-  | `rehearsal` | `main` | no | none |
+  | `rehearsal` | `main`, tags `v*` | no | none |
 
   The TUF secrets are `base64 < targets.key` and `base64 < online.key`.
 - [ ] **Set the repository variables** `FRAMEPORT_MACOS_TEAM_ID`, `FRAMEPORT_WINDOWS_PUBLISHER` (the common name in the certificate), `ARTIFACT_SIGNING_ENDPOINT`, `ARTIFACT_SIGNING_ACCOUNT` and `ARTIFACT_SIGNING_PROFILE`.
@@ -24,7 +25,7 @@ A tag `v1.2.3` starts [`release.yml`](../.github/workflows/release.yml). It buil
 - [ ] **Turn on Pages** with *GitHub Actions* as the source.
 - [ ] **Protect** `main` (require the check `passed`), tags `v*` (only maintainers, no changes or deletions) and turn on immutable releases.
 - [ ] **Rehearse without signatures.** Run the workflow *Release* by hand on `main`. Nothing is published. Look at the files in the artifact `release`.
-- [ ] **Rehearse with signatures.** Run it again with *sign*. Download both packages on computers that have never seen Frameport. Install them, render the example, install again over it, and uninstall.
+- [ ] **Rehearse the real build.** Run it again with *sign*. Download both packages on computers that have never seen Frameport. Install them, render the example, install again over it, and uninstall.
 
 ## Every release
 
@@ -34,7 +35,7 @@ A tag `v1.2.3` starts [`release.yml`](../.github/workflows/release.yml). It buil
 - [ ] Merge to `main` and wait for CI on that commit. `packaging/version.sh vVERSION` must print the version.
 - [ ] Rehearse if packaging, signing or dependencies changed.
 - [ ] Tag that commit and push the tag. A version such as `1.3.0-beta.1` becomes a prerelease and only reaches the beta channel.
-- [ ] Approve `signing`, then `publishing`. After the second approval the release is public.
+- [ ] Approve `signing` if platform signing is on, then `publishing`. After that the release is public.
 - [ ] Update an installed copy of the previous version on both systems.
 
 ## If something goes wrong

@@ -26,6 +26,11 @@ pub async fn verify(installer: &Path, publisher: &str) -> Result<()> {
     Ok(())
 }
 
+/// The digest in the signed update metadata already covers the installer.
+pub async fn verify_intact(_: &Path) -> Result<()> {
+    Ok(())
+}
+
 /// Common name of the certificate that signed `file`, once Windows trusts it.
 fn trusted_signer(file: &Path) -> Result<String> {
     let path: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();

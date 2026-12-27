@@ -18,18 +18,28 @@ set -a
 # shellcheck source=packaging/release.env
 . packaging/release.env
 set +a
-if [ -f "$FRAMEPORT_UPDATE_ROOT" ]; then
-    export FRAMEPORT_MACOS_TEAM_ID=${FRAMEPORT_MACOS_TEAM_ID:-}
-    export FRAMEPORT_WINDOWS_PUBLISHER=${FRAMEPORT_WINDOWS_PUBLISHER:-}
+# Without a root the updater stays off.
+[ -f "$FRAMEPORT_UPDATE_ROOT" ] || unset FRAMEPORT_UPDATE_ROOT
+[ "${1:-}" != --release ] || : "${FRAMEPORT_UPDATE_ROOT:?is missing. See docs/releasing.md}"
+
+if [ "$(uname -s)" = Darwin ]; then
+    signing=$FRAMEPORT_MACOS_SIGNING publisher=FRAMEPORT_MACOS_TEAM_ID
 else
-    # Without a root the updater stays off.
-    unset FRAMEPORT_UPDATE_ROOT
+    signing=$FRAMEPORT_WINDOWS_SIGNING publisher=FRAMEPORT_WINDOWS_PUBLISHER
 fi
-if [ "${1:-}" = --release ]; then
-    : "${FRAMEPORT_UPDATE_ROOT:?is missing. See docs/releasing.md}"
-    : "${FRAMEPORT_MACOS_TEAM_ID:?is missing. See docs/releasing.md}"
-    : "${FRAMEPORT_WINDOWS_PUBLISHER:?is missing. See docs/releasing.md}"
-fi
+case $signing in
+    on)
+        [ "${1:-}" != --release ] || [ -n "${!publisher:-}" ] ||
+            { echo "$publisher is missing. See docs/releasing.md" >&2 && exit 1; }
+        export FRAMEPORT_PLATFORM_SIGNING=on
+        ;;
+    off)
+        # The updater then relies on the update keys alone, and the app says so.
+        unset "$publisher"
+        export FRAMEPORT_PLATFORM_SIGNING=off
+        ;;
+    *) echo "Signing has to be on or off in packaging/release.env." >&2 && exit 1 ;;
+esac
 
 native() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else printf '%s\n' "$1"; fi; }
 

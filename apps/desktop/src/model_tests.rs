@@ -309,3 +309,17 @@ fn a_late_reply_does_not_undo_a_newer_edit() {
     model.apply(saved(3));
     assert_eq!(model.profile("draft").unwrap().number, 3);
 }
+
+#[test]
+fn a_downloaded_update_is_announced_once() {
+    let offer = Offer { version: "1.2.0".into(), size: 1, notes: None, hold: None };
+    let mut model = AppModel::default();
+    let mut update = |state| model.apply(Msg::Update { state, last_check: None });
+
+    assert!(update(UpdateState::Available(offer.clone())).is_empty());
+    let effects = update(UpdateState::Ready(offer.clone()));
+    assert!(
+        matches!(&effects[..], [Effect::Notify(n)] if n.tag == UPDATE_NOTICE && n.title.contains("1.2.0"))
+    );
+    assert!(update(UpdateState::Ready(offer)).is_empty());
+}
