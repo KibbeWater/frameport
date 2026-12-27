@@ -126,14 +126,24 @@ pub fn write_options(
     if let Some(v) = &game.particles {
         out.set("particles", pick("particles", v, &[("all", "0"), ("decreased", "1"), ("minimal", "2")])?);
     }
+    // 1.21.11 split the graphics mode into separate options and added named
+    // presets. A preset overwrites distances, clouds and more when the game
+    // starts, also if none is named.
+    let presets = Version::Semantic { components: vec![1, 21, 11], pre: Some(String::new()), build: None };
+    let has_presets = minecraft.compare(&presets).is_some_and(Ordering::is_ge);
+    if has_presets
+        && *game
+            != (GameSettings {
+                gui_scale: game.gui_scale,
+                pause_on_lost_focus: game.pause_on_lost_focus,
+                ..Default::default()
+            })
+    {
+        out.set("graphicsPreset", "\"custom\"");
+    }
     if let Some(v) = &game.graphics {
         let mode = pick("graphics", v, &[("fast", "0"), ("fancy", "1"), ("fabulous", "2")])?;
-        let presets =
-            Version::Semantic { components: vec![1, 21, 11], pre: Some(String::new()), build: None };
-        if minecraft.compare(&presets).is_some_and(Ordering::is_ge) {
-            // 1.21.11 split the graphics mode into separate options. Its named
-            // presets also change distances and more, which was not asked for.
-            out.set("graphicsPreset", "\"custom\"");
+        if has_presets {
             out.set("cutoutLeaves", mode != "0");
             out.set("improvedTransparency", mode == "2");
         } else {
@@ -316,6 +326,14 @@ mod tests {
         assert!(text.contains("\ngraphicsMode:2\n") && !text.contains("graphicsPreset"));
         let e = write_options(&base, &game(), "25w41a", &[]).unwrap_err();
         assert_eq!(e.code, ErrorCode::UnsupportedVersion);
+        // A preset would overwrite the clouds. Without wishes, the game chooses.
+        let clouds = GameSettings { clouds: Some("off".into()), ..Default::default() };
+        let text = write_options(&BaseConfig::default(), &clouds, "26.3", &[]).unwrap();
+        assert!(text.contains("\ngraphicsPreset:\"custom\"\n") && !text.contains("cutoutLeaves"));
+        let gui = GameSettings { gui_scale: Some(2), ..Default::default() };
+        assert!(
+            !write_options(&BaseConfig::default(), &gui, "26.3", &[]).unwrap().contains("graphicsPreset")
+        );
         let bad = GameSettings { clouds: Some("fluffy".into()), ..Default::default() };
         assert_eq!(write_options(&base, &bad, "26.3", &[]).unwrap_err().code, ErrorCode::UnsupportedSetting);
     }
