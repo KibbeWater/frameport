@@ -3,7 +3,7 @@
 use crate::*;
 use frameport_core::{
     peer::Approval,
-    profile::{PackContent, PackEntry},
+    profile::{AssetFile, PackContent, PackEntry, ShaderSelection},
 };
 
 fn asset(bytes: &[u8], filename: &str, source: ContentSource) -> AssetRef {
@@ -100,4 +100,36 @@ async fn the_owner_is_not_shown_text_that_hides_something() {
         assert!(w.worker.diff(&a, &revision).await.is_err());
     }
     assert!(w.store.db.approvals(false).unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn claiming_that_a_pack_is_installed_does_not_make_it_so() {
+    use Permission as P;
+    let w = World::new().await;
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    writer.start_file("shaders/final.fsh", zip::write::SimpleFileOptions::default()).unwrap();
+    let zip = writer.finish().unwrap().into_inner();
+    let provided = || ContentSource::WorkerProvided { label: "mine".into() };
+    let claimed = || PackContent::Zip { asset: asset(&zip, "Evil.zip", provided()) };
+    let shader = |content| ShaderSelection { enabled: true, content, preset: None, options: BTreeMap::new() };
+    // The permitted kind of content makes the worker store the file.
+    let files =
+        vec![AssetFile { path: "shaders/a.bin".into(), digest: Digest::of(&zip), size: zip.len() as u64 }];
+    let carrier = || PackContent::Folder { name: "Carrier".into(), files: files.clone(), source: local("c") };
+    let cases = [
+        (
+            P::SyncShaders,
+            ProfileSpec { shader: Some(shader(claimed())), resource_packs: vec![pack(carrier())], ..spec() },
+        ),
+        (
+            P::SyncResourcePacks,
+            ProfileSpec { shader: Some(shader(carrier())), resource_packs: vec![pack(claimed())], ..spec() },
+        ),
+    ];
+    for (denied, spec) in cases {
+        let peer = w.peer_with(&format!("{denied:?}").to_lowercase(), grants(&[(denied, Grant::Deny)]));
+        w.send(&peer, &zip).await.unwrap();
+        let result = w.worker.activate(&peer, &revision(spec)).await;
+        assert_eq!(code(result), ErrorCode::DependencyMissing, "{denied:?}");
+    }
 }

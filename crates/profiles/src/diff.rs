@@ -235,9 +235,11 @@ pub fn diff(revision: &ProfileRevision, worker: &WorkerState) -> DiffReport {
         }
     }
     for (_, content) in packs(spec) {
+        // A copy in the store may come from the device that makes this claim.
+        let own = |digest: &Digest| worker.installed.iter().any(|i| i.digest == *digest);
         let absent = match content {
-            PackContent::Zip { asset } => !have(&asset.digest),
-            PackContent::Folder { files, .. } => files.iter().any(|f| !have(&f.digest)),
+            PackContent::Zip { asset } => !own(&asset.digest),
+            PackContent::Folder { files, .. } => files.iter().any(|f| !own(&f.digest)),
         };
         if absent && matches!(source(content), ContentSource::WorkerProvided { .. }) {
             problems.push(problem(

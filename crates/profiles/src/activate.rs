@@ -15,14 +15,14 @@ use crate::{
     archive::{self, Kind},
     diff::installed_mod,
     mods,
-    objects::{InstalledContent, ObjectStore, hash_file, is_worker_provided, locate, pack_name},
+    objects::{InstalledContent, ObjectStore, hash_file, is_worker_provided, locate, pack_name, source},
     settings::{BaseConfig, instance_files},
     shader,
     validate::check_structure,
 };
 use frameport_core::{
     Digest, Error, ErrorCode, Result, Stage, paths,
-    profile::{PackContent, ProfileRevision, ProfileSpec},
+    profile::{ContentSource, PackContent, ProfileRevision, ProfileSpec},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -174,6 +174,17 @@ fn plan(spec: &ProfileSpec, store: &dyn ObjectStore, installed: &[InstalledConte
     }
     for (folder, content) in enabled_packs(spec) {
         let name = pack_name(content);
+        // Content nobody approved, so the store does not count: a device may
+        // have sent it there under another permission.
+        let find = |digest: &Digest, label: &str| {
+            if !matches!(source(content), ContentSource::WorkerProvided { .. }) {
+                return find(digest, label);
+            }
+            let own = installed.iter().find(|i| i.digest == *digest).map(|i| i.path.clone());
+            own.ok_or_else(|| {
+                failed(ErrorCode::DependencyMissing, format!("Install the pack '{name}' on the worker."))
+            })
+        };
         match content {
             PackContent::Zip { asset } => out.push(Copy {
                 to: format!("{folder}/{name}"),

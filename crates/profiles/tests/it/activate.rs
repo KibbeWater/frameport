@@ -218,3 +218,23 @@ fn prune_keeps_what_is_needed() {
     assert!(dirs[3].is_dir());
     prune(&bench.home.path().join("nothing"), &[]).unwrap();
 }
+
+#[test]
+fn worker_provided_packs_come_only_from_the_installation() {
+    let bench = Bench::new();
+    let mut spec = bench.world.spec();
+    let PackContent::Zip { asset } = &mut spec.resource_packs[1].content else { panic!() };
+    asset.source = ContentSource::WorkerProvided { label: "Base".into() };
+    let installed = InstalledContent {
+        id: "Base.zip".into(),
+        version: String::new(),
+        digest: asset.digest.clone(),
+        size: asset.size,
+        path: bench.world.store.path(&asset.digest).unwrap(),
+    };
+    let revision = revision(spec);
+    // The store has the file too, but its owner never installed it.
+    let e = bench.run(&revision).unwrap_err();
+    assert_eq!(e.code, ErrorCode::DependencyMissing);
+    bench.run_with(&revision, &[installed], &|_| Ok(())).unwrap();
+}
