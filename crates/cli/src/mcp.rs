@@ -127,7 +127,8 @@ struct WaitOutput {
     outcome: Option<Outcome>,
     /// Finished shots, with artifact paths or errors, and the batch summary.
     events: Vec<Event>,
-    /// Pass as `after` to continue without repeated events.
+    /// Pass as `after` to continue without repeated events. If it is null, the next call lists
+    /// finished shots again.
     cursor: Option<Cursor>,
 }
 

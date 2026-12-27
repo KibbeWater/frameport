@@ -1,6 +1,6 @@
 use crate::{Connect, WatchStream};
 use frameport_core::{
-    Cursor, Error, ErrorCode, Result, Stage,
+    Cursor, Error, ErrorCode, JobId, Result, Stage,
     api::{WatchRequest, WatchSnapshot},
     event::{Event, EventBody},
 };
@@ -53,6 +53,10 @@ pub struct Follow {
     /// listing targets that had already finished, whose cursors are older.
     snapshot_cursor: Cursor,
     listed: HashSet<Cursor>,
+    /// Targets of the snapshot that had finished and are not listed yet.
+    unlisted: HashSet<JobId>,
+    /// Some target was still running at the snapshot.
+    unfinished: bool,
     opened_at: Instant,
     outage: Option<Outage>,
     finished: bool,
@@ -76,6 +80,8 @@ impl Follow {
             started: false,
             snapshot_cursor: Cursor(0),
             listed: HashSet::new(),
+            unlisted: HashSet::new(),
+            unfinished: false,
             opened_at: Instant::now(),
             outage: None,
             finished: false,
@@ -87,10 +93,11 @@ impl Follow {
         self
     }
 
-    /// Where a later watch can resume without missing anything. `None` until
-    /// there is such an event.
+    /// Where a later watch can resume without missing or repeating anything.
+    /// `None` until everything that had already finished has been listed.
     pub fn cursor(&self) -> Option<Cursor> {
-        self.request.after
+        let all_listed = self.unfinished && self.unlisted.is_empty();
+        self.request.after.or(all_listed.then_some(self.snapshot_cursor))
     }
 
     /// `None` when the watch is complete. Cancel safe.
@@ -148,6 +155,9 @@ impl Follow {
         }
         self.started = true;
         self.snapshot_cursor = snapshot.cursor;
+        let (finished, open): (Vec<_>, Vec<_>) = snapshot.jobs.iter().partition(|j| j.state.is_terminal());
+        self.unlisted = finished.into_iter().map(|j| j.id.clone()).collect();
+        self.unfinished = !open.is_empty();
         Ok(Update::Snapshot(snapshot))
     }
 
@@ -156,6 +166,9 @@ impl Follow {
         // Progress carries the cursor of an event that may not be here yet.
         if matches!(event.body, EventBody::JobProgress { .. }) {
             return true;
+        }
+        if let Some(job) = event.body.job_id() {
+            self.unlisted.remove(job);
         }
         match self.request.after {
             Some(last) if event.cursor <= last => false,

@@ -453,6 +453,28 @@ async fn the_description_needs_no_service() {
 }
 
 #[tokio::test]
+async fn an_mcp_wait_that_timed_out_continues_without_repeats() {
+    let service = Service::start().await;
+    for id in ["job_a", "job_b"] {
+        let mut member = job(id, JobState::Rendering);
+        member.batch_id = Some("batch_1".into());
+        service.fake.put_job(member);
+    }
+    let first = service.fake.push(completed("job_a", Some("batch_1")));
+    let mut mcp = Mcp::start(&service).await;
+    let wait = json!({"batch_id": "batch_1", "timeout_seconds": 1});
+    let result = mcp.call("wait_for_job", wait.clone()).await["structuredContent"].clone();
+    assert_eq!((&result["finished"], &result["events"][0]["job_id"]), (&json!(false), &json!("job_a")));
+    assert_eq!(result["cursor"], first.cursor.to_string());
+
+    let mut again = wait;
+    again["after"] = result["cursor"].clone();
+    let result = mcp.call("wait_for_job", again).await["structuredContent"].clone();
+    assert_eq!((&result["events"], &result["cursor"]), (&json!([]), &json!(first.cursor.to_string())));
+    assert_eq!(mcp.close().await.code, 0);
+}
+
+#[tokio::test]
 async fn mcp_tools_share_the_same_service() {
     let service = Service::start().await;
     service.fake.put_job(job("job_a", JobState::Queued));

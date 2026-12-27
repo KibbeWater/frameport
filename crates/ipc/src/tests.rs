@@ -475,14 +475,18 @@ async fn follow_lists_finished_shots_once_when_the_snapshot_repeats() {
         WatchRequest { batch_id: Some("batch_1".into()), terminal_only: true, ..Default::default() };
     let mut watch = follow(&service, request);
     assert!(matches!(watch.next().await, Some(Ok(Update::Snapshot(_)))));
-    assert_eq!(event(&mut watch).await.cursor, Cursor(1));
+    // Until the finished shot has been listed, resuming would miss it.
     assert_eq!(watch.cursor(), None);
+    assert_eq!(event(&mut watch).await.cursor, Cursor(1));
+    assert_eq!(watch.cursor(), Some(Cursor(1)));
 
     fake.break_watches();
     assert!(matches!(watch.next().await, Some(Ok(Update::Disconnected(_)))));
     finish("job_2");
     assert!(matches!(watch.next().await, Some(Ok(Update::Snapshot(s))) if s.cursor == Cursor(2)));
+    assert_eq!(watch.cursor(), None);
     assert_eq!(event(&mut watch).await.cursor, Cursor(2));
+    assert_eq!(watch.cursor(), Some(Cursor(2)));
     finish("job_3");
     fake.push(EventBody::BatchFinished { batch_id: "batch_1".into(), summary: Default::default() });
     assert_eq!(event(&mut watch).await.cursor, Cursor(3));
