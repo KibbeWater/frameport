@@ -14,7 +14,7 @@ use frameport_core::{
     profile::{DiffReport, ProfileRevision},
     traits::{ByteStream, WorkerEndpoint},
 };
-use futures::{StreamExt, stream::BoxStream};
+use futures::{FutureExt, StreamExt, stream::BoxStream};
 use std::{
     collections::{HashMap, HashSet},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
@@ -815,4 +815,27 @@ async fn pairing_works_over_ipv6_while_another_host_is_stuck() {
     let peer = soon(a.node.pair_connect(&address, &code, &card("Laptop", false))).await.unwrap();
     assert_eq!((peer.id, peer.address), (b.node.peer_id().clone(), address));
     assert_eq!(soon(waiting).await.unwrap().unwrap().id, *a.node.peer_id());
+}
+
+#[tokio::test]
+async fn a_shown_code_does_not_let_strangers_fill_memory() {
+    let (a, b, worker) = paired(FakeWorker::default());
+    let _pending = b.node.pair_listen(card("PC", true)).unwrap();
+    let stranger = device();
+    let tls = tls::client_config(&stranger.identity, Policy::AnyKey, ALPN_PAIR, &config()).unwrap();
+    let connection = soon(stranger.node.0.dial(&[b.address()], tls)).await.unwrap();
+    // Both resolve at once if the other side allows it.
+    let (mut send, _recv) = connection.open_bi().now_or_never().unwrap().unwrap();
+    assert!(connection.open_bi().now_or_never().is_none(), "a second stream is allowed");
+    assert!(send.write_all(&sample(65_537)).now_or_never().is_none(), "too much data is allowed");
+
+    // A paired device that connects meanwhile is not held back.
+    let remote = a.worker(&b);
+    soon(remote.wait_connected()).await;
+    let _updates = soon(remote.updates(&LOCAL, 0)).await.unwrap();
+    let blob = sample(3_000_000);
+    let digest = Digest::of(&blob);
+    let data: ByteStream = Box::pin(std::io::Cursor::new(blob));
+    soon(remote.put_blob(&LOCAL, &digest, 3_000_000, 0, data)).await.unwrap();
+    assert_eq!(worker.blobs.lock().unwrap()[&digest].len(), 3_000_000);
 }

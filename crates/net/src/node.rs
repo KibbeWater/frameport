@@ -350,6 +350,7 @@ impl Inner {
         }
         // While a code is shown the handshake accepts any key.
         self.require_trusted(&connection, &peer)?;
+        tls::lift_limits(&connection, &self.config);
         let (send, mut recv) = connection.accept_bi().await.map_err(lost)?;
         let mut send = Sender::new(send);
         let hello: Hello = wire::read(&mut recv, 1024).await?;

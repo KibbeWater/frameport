@@ -27,6 +27,11 @@ pub const ALPN_PEER: &[u8] = b"frameport-peer";
 /// Pairing only. Offered while a code is shown.
 pub const ALPN_PAIR: &[u8] = b"frameport-pair";
 
+/// Bounds what a peer can make this side buffer when a consumer is slow.
+const PEER_WINDOW: u32 = 16 * 1024 * 1024;
+/// The same for a device that has not proved anything yet.
+const STRANGER_WINDOW: u32 = 64 * 1024;
+
 /// Which certificates a handshake accepts. The TLS signature is always checked,
 /// so the other side always proves that it owns the key it presents.
 #[derive(Clone)]
@@ -157,6 +162,11 @@ pub fn server_config(
     alpn: &[&[u8]],
     config: &NodeConfig,
 ) -> Result<quinn::ServerConfig> {
+    let mut transport = transport(config)?;
+    if matches!(policy, Policy::AnyKey) {
+        // Enough for one exchange of small messages. `lift_limits` undoes it for trusted peers.
+        transport.max_concurrent_bidi_streams(1u32.into()).receive_window(STRANGER_WINDOW.into());
+    }
     let verifier = verifier(policy);
     let mut tls = rustls::ServerConfig::builder_with_provider(verifier.provider.clone())
         .with_protocol_versions(&[&TLS13])
@@ -170,8 +180,15 @@ pub fn server_config(
     tls.send_tls13_tickets = 0;
     let crypto = QuicServerConfig::try_from(tls).map_err(setup_failed)?;
     let mut server = quinn::ServerConfig::with_crypto(Arc::new(crypto));
-    server.transport_config(Arc::new(transport(config)?));
+    server.transport_config(Arc::new(transport));
     Ok(server)
+}
+
+/// Gives a connection the limits of a trusted peer, even when it was accepted
+/// while a code is shown.
+pub fn lift_limits(connection: &quinn::Connection, config: &NodeConfig) {
+    connection.set_max_concurrent_bi_streams(config.max_calls_per_peer.into());
+    connection.set_receive_window(PEER_WINDOW.into());
 }
 
 pub fn client_config(
@@ -206,7 +223,6 @@ fn transport(config: &NodeConfig) -> Result<quinn::TransportConfig> {
     .max_concurrent_bidi_streams(config.max_calls_per_peer.into())
     .max_concurrent_uni_streams(0u32.into())
     .datagram_receive_buffer_size(None)
-    // Bounds what a peer can make this side buffer when a consumer is slow.
-    .receive_window((16u32 * 1024 * 1024).into());
+    .receive_window(PEER_WINDOW.into());
     Ok(t)
 }
