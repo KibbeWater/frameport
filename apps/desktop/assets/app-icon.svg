@@ -1,7 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect x="100" y="100" width="824" height="824" rx="184" fill="#12343b"/>
-  <g fill="none" stroke-width="56" stroke-linecap="round" stroke-linejoin="round">
-    <path stroke="#f2f6f6" d="M700 404v-58a62 62 0 0 0-62-62H348a62 62 0 0 0-62 62v332a62 62 0 0 0 62 62h290a62 62 0 0 0 62-62v-58"/>
-    <path stroke="#4fc3d3" d="M430 512h358M698 422l90 90-90 90"/>
+  <title>Frameport</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2=".35" y2="1">
+      <stop stop-color="#19475a"/>
+      <stop offset="1" stop-color="#071620"/>
+    </linearGradient>
+    <linearGradient id="face" x1="0" y1="0" x2=".35" y2="1">
+      <stop stop-color="#69f0e2"/>
+      <stop offset="1" stop-color="#21a3c4"/>
+    </linearGradient>
+    <linearGradient id="play" x2=".8" y2="1">
+      <stop stop-color="#ffce87"/>
+      <stop offset="1" stop-color="#ff775f"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="184" fill="url(#tile)"/>
+  <rect x="104" y="104" width="816" height="816" rx="180" fill="none" stroke="#8beaff" stroke-opacity=".13" stroke-width="8"/>
+  <g transform="translate(200 212) scale(26)">
+    <path fill="url(#face)" d="M2 5 8 2h15l-5 7H7v2h8l-3 4H7v5l-5 2.5Z"/>
+    <path fill="#d5fff6" d="M2 5 8 2h15l-2.15 3Z"/>
+    <path fill="url(#play)" d="M16 12.5 24 17.25 16 22Z"/>
   </g>
 </svg>

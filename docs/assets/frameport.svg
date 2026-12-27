@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title description">
+  <title id="title">Frameport</title>
+  <desc id="description">A camera frames a square sunset over a pine forest and a lake in a block-built valley.</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#102842"/>
+      <stop offset=".23" stop-color="#397895"/>
+      <stop offset=".42" stop-color="#f08779"/>
+      <stop offset=".55" stop-color="#ffbf7e"/>
+      <stop offset=".64" stop-color="#ffe4a0"/>
+    </linearGradient>
+    <radialGradient id="sunset">
+      <stop stop-color="#fff3ac"/>
+      <stop offset=".35" stop-color="#ffb16d" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#ff766e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="water" x2="0" y2="1">
+      <stop stop-color="#ffcf96"/>
+      <stop offset=".22" stop-color="#d07e7a"/>
+      <stop offset=".6" stop-color="#487b95"/>
+      <stop offset="1" stop-color="#114563"/>
+    </linearGradient>
+    <linearGradient id="fade">
+      <stop stop-color="#071620"/>
+      <stop offset=".28" stop-color="#081b28" stop-opacity=".99"/>
+      <stop offset=".45" stop-color="#091d2c" stop-opacity=".91"/>
+      <stop offset=".60" stop-color="#0b2333" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="crop"><rect width="1200" height="360" rx="18"/></clipPath>
+    <!-- Trees are drawn on a four-pixel grid. Their local origin is the base of the trunk. -->
+    <g id="pine">
+      <path d="M-1 0v-5h-6v-3h2v-3h2v-1h-3v-2h2v-3h2v-1h-2v-2h2v-4h1v-3h2v3h1v4h2v2H2v1h2v3h2v2H3v1h2v3h2v3H1v5Z"/>
+      <path fill="#66c9bf" opacity=".18" d="M-1-24h1v5h-2v-1h-2v-1h2v-3ZM-4-17h1v3h-1v1h-2v-1h2ZM-5-11h1v3h-1v1h-2v-1h2Z"/>
+    </g>
+    <g id="grove">
+      <use xlink:href="#pine" transform="translate(0 1) scale(.43 .52)"/>
+      <use xlink:href="#pine" transform="translate(5 0) scale(.42 .74)"/>
+      <use xlink:href="#pine" transform="translate(10 1) scale(.4 .43)"/>
+      <use xlink:href="#pine" transform="translate(14 0) scale(.36 .58)"/>
+      <use xlink:href="#pine" transform="translate(18 0) scale(.35 .32)"/>
+    </g>
+    <path id="star" d="M0-2v4M-2 0h4" fill="none" stroke="#fff1d2" stroke-width=".76"/>
+  </defs>
+
+  <g clip-path="url(#crop)">
+    <g transform="scale(4)" shape-rendering="crispEdges">
+      <path fill="url(#sky)" d="M0 0h300v90H0z"/>
+      <ellipse cx="221" cy="43" rx="68" ry="43" fill="url(#sunset)"/>
+      <path fill="#cefcfc" opacity=".8" d="M138 12h1v1h-1zM201 6h1v1h-1zM165 17h1v1h-1zM238 14h1v1h-1zM255 4h1v1h-1zM191 15h1v1h-1zM268 10h1v1h-1zM225 10h1v1h-1zM181 3h1v1h-1zM243 6h1v1h-1z"/>
+      <use xlink:href="#star" x="175" y="12"/>
+      <use xlink:href="#star" x="247" y="10"/>
+      <use xlink:href="#star" x="210" y="15" opacity=".65"/>
+      <!-- Sunlit cloud shelves -->
+      <path fill="#9ea8bc" opacity=".35" d="M139 26v-6h10v-4h6v-2h13v3h7v3h16v2h9v2h-31v2zM251 20v-3h8v-2h9v-2h9v-2h23v10h-38v-1z"/>
+      <path fill="#ffc099" opacity=".78" d="M145 26h31v-1h9v-1h15v1h-8v1h-12v1h-35zM201 26h6v1h-6zM240 23h10v-1h7v-2h16v2h-10v1h-9v1h-14zM231 28h9v1h-9zM169 31h30v1h-30zM245 31h30v2h-30z"/>
+      <path fill="#fff5bb" d="M213 33h16v16h-16z"/>
+      <path fill="#ffd28c" d="M201 40h16v1h-16zM225 44h18v1h-18z"/>
+      <!-- Distant ridges, with the bright faces turned toward the sun -->
+      <path fill="#bf7478" d="M156 54V38h20v-4h10v-3h6v3h4v4h5v5h4v2h5v3h6v3h10v-3h6v-3h4v-3h3v-4h5v-3h5v3h7v4h20v17H156z"/>
+      <path fill="#ed967a" d="M192 31v3h4v4h5v5h4v2h5v3h6v3h-7v-2h-6v-2h-3v-5h-4v-2h-2v-3h-2v-2h-3v-4zM249 35v4h-5v4h-3v2h-4v4h-6v4h-9v-2h4v-3h6v-3h4v-3h3v-4h5v-3z"/>
+      <path fill="#765e79" d="M97 60V32h39v-7h14v5h9v4h6v-3h5v-4h7v4h3v4h4v6h6v2h5v3h4v4h7v3h5v2h5v5zM229 60v-6h5v-3h6v-3h7v-7h4v-5h5v-6h5v-4h6v4h6v4h6v-4h21v30z"/>
+      <path fill="#d47a72" d="M177 27v4h3v4h4v6h6v2h5v3h4v4h7v3h-10v-3h-5v-2h-6v-3h-4v-6h-3v-3h-2v-4h-3v-5zM261 26h4v4h-3v5h-4v6h-4v3h-3v4h-4v-7h4v-5h5v-6h5z"/>
+      <path fill="#ffb98d" d="M170 27h7v4h3v4h-3v-2h-3v-2h-4zM256 30h5v-4h6v4h-4v-1h-2v4h-5z"/>
+      <!-- Lake and broken reflection -->
+      <path fill="url(#water)" d="M136 56h164v34H136z"/>
+      <path fill="#fff0a5" d="M214 56h15v2h-15zM217 59h11v1h-11zM212 61h14v1h-14zM220 63h10v1h-10zM215 66h11v1h-11zM218 69h6v1h-6zM212 72h9v1h-9zM222 75h7v1h-7z"/>
+      <path fill="#ffbc8f" d="M204 58h8v1h-8zM231 58h6v1h-6zM228 61h6v1h-6zM204 64h12v1h-12zM227 67h12v1h-12zM207 69h6v1h-6zM223 72h5v1h-5zM214 77h6v1h-6zM222 80h4v1h-4z"/>
+      <path fill="#83bace" opacity=".65" d="M181 67h17v1h-17zM243 67h12v1h-12zM199 73h9v1h-9zM230 71h8v1h-8zM211 81h7v1h-7zM197 77h10v1h-10zM224 85h10v1h-10zM233 78h12v1h-12zM216 88h11v1h-11z"/>
+      <!-- Backlit islands -->
+      <g fill="#364768">
+        <path d="M112 58V31h30v4h11v4h10v4h10v3h10v4h8v3h9v2h7v3zM234 58v-2h7v-3h8v-2h9v-5h8v-5h7v-4h27v21z"/>
+        <use xlink:href="#grove" transform="translate(173 47) scale(.55 .5)"/>
+        <use xlink:href="#grove" transform="translate(184 54) scale(.54 .44)"/>
+        <use xlink:href="#grove" transform="translate(195 56) scale(.4 .32)"/>
+        <use xlink:href="#grove" transform="translate(252 54) scale(-.58 .49)"/>
+        <use xlink:href="#grove" transform="translate(266 48) scale(-.7 .52)"/>
+      </g>
+      <g fill="#173b52">
+        <path d="M105 64V42h40v3h8v4h10v4h8v2h7v3h9v3h9v3zM247 63v-3h9v-4h8v-4h7v-8h29v19z"/>
+        <use xlink:href="#grove" transform="translate(154 53) scale(.91 .93)"/>
+        <use xlink:href="#grove" transform="translate(170 59) scale(.77 .74)"/>
+        <use xlink:href="#grove" transform="translate(264 59) scale(-.66 .79)"/>
+      </g>
+      <path fill="#305575" d="M163 64h40v1h-40zM175 66h11v1h-11zM238 63h36v1h-36zM243 65h18v1h-18z"/>
+      <!-- Foreground banks and pines -->
+      <g fill="#0b2736">
+        <path d="M0 90V42h145v16h10v4h10v3h8v4h8v3h12v3h-5v3h-7v4h-9v8zM237 90v-5h6v-3h6v-7h-5v-3h7v-3h8v-4h7v-6h13v-4h21v35z"/>
+        <use xlink:href="#pine" transform="translate(148 62) scale(1.45 1.7)"/>
+        <use xlink:href="#pine" transform="translate(163 69) scale(1.07 1.23)"/>
+        <use xlink:href="#pine" transform="translate(172 70) scale(.75 .91)"/>
+        <use xlink:href="#pine" transform="translate(263 68) scale(.87 .97)"/>
+        <use xlink:href="#pine" transform="translate(274 62) scale(1.4 1.68)"/>
+      </g>
+      <path fill="#317677" d="M160 66h13v3h8v3h12v2h-13v-1h-7v-2h-5v-2h-8zM244 72h7v-3h8v-4h7v-2h12v3h-11v2h-6v4h-9v2h-8z"/>
+      <path fill="#59ada0" d="M173 69h8v1h-8zM181 72h12v1h-12zM244 72h7v1h-7zM251 69h8v1h-8zM259 65h7v1h-7z"/>
+      <g fill="#071924">
+        <path d="M0 90V56h140v7h9v3h7v5h11v4h9v4h9v4h13v3h9v4zM222 90v-2h10v-3h10v-3h7v-3h6v-4h12v-6h10v-7h23v28z"/>
+        <use xlink:href="#pine" transform="translate(139 74) scale(1.85 2.26)"/>
+        <use xlink:href="#pine" transform="translate(155 77) scale(.87 1.27)"/>
+        <use xlink:href="#pine" transform="translate(289 73) scale(2.15 2.26)"/>
+        <use xlink:href="#pine" transform="translate(272 83) scale(1.08 1.54)"/>
+        <use xlink:href="#pine" transform="translate(253 85) scale(.64 .81)"/>
+      </g>
+    </g>
+    <path fill="url(#fade)" d="M0 0h1200v360H0z"/>
+    <!-- Viewfinder and title lockup -->
+    <path d="M56 30H30v26m1114-26h26v26M30 304v26h26m1114-26v26h-26" fill="none" stroke="#cef9ff" stroke-width="2.5" opacity=".7"/>
+    <g transform="translate(82 112) scale(4)">
+      <path fill="#4fcfd4" d="M2 5 8 2h15l-5 7H7v2h8l-3 4H7v5l-5 2.5Z"/>
+      <path fill="#d5fff6" d="M2 5 8 2h15l-2.15 3Z"/>
+      <path fill="#ff9975" d="M16 12.5 24 17.25 16 22Z"/>
+    </g>
+    <text fill="#f3fafa" x="198" y="189" font-family="Inter, Helvetica Neue, Arial, sans-serif" font-size="78" font-weight="700" letter-spacing="-3">Frameport</text>
+    <text fill="#77dce5" x="92" y="243" font-family="SFMono-Regular, Consolas, monospace" font-size="20" font-weight="500" letter-spacing="6.8">MINECRAFT REPLAY RENDERER</text>
+  </g>
+</svg>

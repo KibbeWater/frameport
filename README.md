@@ -1,95 +1,113 @@
-# Frameport
+<p align="center">
+  <img src="docs/assets/frameport.svg" width="100%" alt="Frameport · Minecraft replay renderer">
+</p>
 
-Frameport renders shots from Minecraft [Flashback](https://modrinth.com/mod/flashback) replays in the background, on this computer or on another one that you own.
+<p align="center">
+  <a href="https://github.com/KibbeWater/frameport/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/KibbeWater/frameport?style=flat-square&amp;color=2ba8b5&amp;labelColor=132b3a"></a>
+  <a href="https://github.com/KibbeWater/frameport/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/KibbeWater/frameport/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/KibbeWater/frameport/actions/workflows/game.yml"><img alt="Minecraft render tests" src="https://github.com/KibbeWater/frameport/actions/workflows/game.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-ff9975?style=flat-square&amp;labelColor=132b3a"></a>
+</p>
 
-You describe a shot in a small JSON file and submit it. Frameport queues it, sends it to a worker, renders it, checks the finished video and puts it next to your project. The render continues when your terminal, script or AI agent goes away.
+<p align="center">
+  <strong>Queue a shot on your laptop. Render it on your PC. Get the footage back in your project.</strong>
+</p>
 
-For an edit that needs more than a finished picture, a shot can also be a ProRes master, a cut-out with alpha or a depth pass, and it can bring the camera of every frame. A Fabric mod of your own can stage [scenes](docs/scenes.md) with people, props and sets that the replay does not have.
+<p align="center">
+  <a href="https://github.com/KibbeWater/frameport/releases/latest"><strong>Download Frameport</strong></a> &nbsp;·&nbsp;
+  <a href="docs/quickstart.md">Quick start</a> &nbsp;·&nbsp;
+  <a href="docs/pairing.md">Pair devices</a> &nbsp;·&nbsp;
+  <a href="docs/agents.md">Agent guide</a> &nbsp;·&nbsp;
+  <a href="docs/command-reference.md">CLI reference</a>
+</p>
 
-```text
-$ frameport submit example/shot.json --worker desktop --output ./renders
-Submitted
-JOB               EXTERNAL ID          STATE   ATTEMPT  WORKER
-job_c8tgyvnajcqr  example-shot-001-v1  queued  1        peer_b0d532d8…
-Follow it with `frameport watch job_c8tgyvnajcqr`.
-```
+Frameport turns Minecraft [Flashback](https://modrinth.com/mod/flashback) replays into video clips. Give it a replay, its saved editor state and a tick range. It renders locally or on a paired machine over your LAN, then checks the video and delivers it alongside a report and log.
+
+Close your terminal or let your agent work on the next cut. The queue keeps running. You can follow each shot from the desktop app, the system tray or a single `watch` command.
 
 ## Install
 
-Download the installer from the [latest release](https://github.com/KibbeWater/frameport/releases/latest):
+Download the [latest release](https://github.com/KibbeWater/frameport/releases/latest) on each computer you want to use. The same app can send jobs, render them or do both.
 
-- **macOS 13 or newer, Apple silicon:** open the `.dmg` and drag Frameport to Applications.
-- **Windows 10 (1809) or newer, x64:** run the `-setup.exe`.
+| Platform | Installer | Setup |
+| --- | --- | --- |
+| macOS 13+ · Apple silicon | `.dmg` | Drag Frameport to Applications and [link the CLI](docs/quickstart.md#1-get-frameport). |
+| Windows 10 version 1809+ · x64 | `-setup.exe` | Run the installer and add `frameport` to your PATH. |
 
-Apple and Microsoft do not know the project, so both systems warn once at the first start. The release notes say how to continue. After that, Frameport updates itself. [Updates](docs/updates.md) explains how those are checked.
+The release notes cover first-launch warnings. Frameport [verifies updates](docs/updates.md) automatically.
 
-## Status
+For real footage, the **rendering computer** needs Minecraft 26.3, Java 25, Fabric Loader 0.19.5+, Fabric API and Flashback 0.43.6–0.50.0. Frameport reads your launcher installation and renders in a separate copy.
 
-| Part | State |
-| --- | --- |
-| Queue, idempotent submission, events, delivery | Tested with the simulated renderer, on macOS and Windows |
-| Pairing, remote rendering, approvals | Tested between two services on one computer, and by hand from a Mac to a Windows computer |
-| Flashback renderer and bridge mod | An automated test renders in the real game on Windows and measures the pictures |
-| Scenes, ProRes, transparency, depth, camera tracks | Tested in the same way, without a graphics card |
-| Desktop app | Has automated tests on macOS and Windows |
-| Installers and automatic updates | Tested by automated installations and test feeds |
+[Set up Flashback](docs/quickstart.md#real-footage) · [Check compatibility and test coverage](docs/compatibility.md)
 
-[Compatibility](docs/compatibility.md) says exactly what was tested.
+## Try a shot without Minecraft
 
-## Quick start from source
+With the CLI on your PATH, run these commands from the repository root. The [simulated renderer](docs/simulated-worker.md) makes a four-second test pattern using the same queue, validation and delivery steps as a real shot.
 
-You need [Rust](https://rustup.rs) and a C compiler. You do not need Minecraft for this. The simulated renderer draws a test pattern.
+```sh
+frameport settings set simulated_renderer true
+frameport profiles save examples/profile.json
+frameport submit examples/shot.json --worker local --output ./renders
+```
+
+Run the `frameport watch` command printed by `submit`. If the job has already finished, you get the result immediately.
+
+![Frameport watch streams a shot through rendering and validation, then reports the completed MP4 in the renders directory.](docs/assets/watch.svg)
+
+Open **`renders/shot-001-v1.mp4`**. The report and log are already beside it. Frameport writes the video last, so a script watching the folder can open it as soon as it appears.
+
+<details>
+<summary><strong>Build the CLI from source</strong></summary>
+
+Install [Rust](https://rustup.rs) and a C/C++ toolchain. In a POSIX shell, run the following before the example above.
 
 ```sh
 git clone https://github.com/KibbeWater/frameport.git
 cd frameport
 cargo build --release -p frameport-cli
 export PATH="$PWD/target/release:$PATH"
-
-cd examples
-frameport settings set simulated_renderer true
-frameport profiles save profile.json
-frameport submit shot.json --worker local --output ./renders
-frameport watch JOB_ID
 ```
 
-Take `JOB_ID` from the output of `submit`. [The quick start](docs/quickstart.md) explains each step and continues with real footage.
+For real footage, source builds also need the [Fabric bridge](bridge/README.md). Both installers include it.
 
-## For AI agents
+</details>
+
+## From replay to timeline
+
+| What you want to do | How Frameport handles it |
+| --- | --- |
+| **Offload a render** | [Pair a worker](docs/pairing.md) once. It caches shared assets and returns each finished shot directly to your project. |
+| **Keep a batch consistent** | Save mods, shaders, resource packs and export settings in a [profile](docs/profiles.md). Queued shots keep their revision even if you change the look later. |
+| **Cut a sequence** | Describe [shots and batches](docs/manifest.md) in JSON. Start editing the first clip while the rest render. Resubmitting the same request returns the existing job. |
+| **Composite a shot** | Export H.264 in MP4 or ProRes in MOV. Request [alpha or depth passes](docs/manifest.md#passes-for-compositing) and the [camera pose for every frame](docs/manifest.md#camera-track). |
+| **Stage a scene** | Add actors, props and sets with your own [Fabric scene mod](docs/scenes.md) while keeping the original replay intact. |
+
+## For agents and scripts
+
+Run this in your **editing project** to install the bundled [skill](skills/frameport/SKILL.md) for Codex and Claude Code.
 
 ```sh
 frameport skills install
 ```
 
-This installs a skill for Codex and Claude Code into the current project. An agent can then submit shots, work on something else and use each video when it is ready. There is also an [MCP server](docs/agents.md#mcp).
+The skill includes examples, command references and recovery instructions. An agent can submit a batch, leave and reconnect to the event stream without polling. Each `job.completed` event means the files are checked and ready to use.
 
-## Documentation
+```sh
+frameport watch --batch BATCH_ID --terminal-only --jsonl
+```
 
-| Page | Content |
+Replace `BATCH_ID` with the ID from `submit --json`. The [batch example](examples/agent.sh) saves a cursor after each shot so it can pick up where it left off.
+
+[Agent guide](docs/agents.md) · [MCP server](docs/agents.md#mcp) · [Python client](python/README.md) · [Local API](docs/local-api.md) · [JSON schemas](schemas/)
+
+## Project guides
+
+| Task | Resources |
 | --- | --- |
-| [Quick start](docs/quickstart.md) | To the first video |
-| [Command line](docs/cli.md) | How the commands fit together. [Every command and flag](docs/command-reference.md) |
-| [Agents](docs/agents.md) | Skill, MCP, scripts and Python |
-| [Manifest](docs/manifest.md) | Shots, batches, ticks and frames |
-| [Scenes](docs/scenes.md) | Add people, props and sets with a mod of your own |
-| [Extensions](docs/extensions.md) | Extra data for a renderer |
-| [Jobs and errors](docs/jobs.md) | States, retries, error codes |
-| [Profiles](docs/profiles.md) | Mods, shaders, game settings and export settings |
-| [Pairing](docs/pairing.md) | Use another computer as a worker |
-| [Security and privacy](docs/privacy.md) | What is sent, to whom and when |
-| [Simulated worker](docs/simulated-worker.md) | Test without Minecraft |
-| [Troubleshooting](docs/troubleshooting.md) | Common problems |
-| [Compatibility](docs/compatibility.md) | Versions and what was tested |
-| [Local API](docs/local-api.md) | For programs that talk to the service directly |
-| [Architecture](docs/architecture.md) | How the code is organized |
-| [Bridge protocol](docs/bridge-protocol.md), [updates](docs/updates.md) | Design details |
+| **Use Frameport** | [Examples](examples/) · [CLI guide](docs/cli.md) · [Jobs and errors](docs/jobs.md) · [Troubleshooting](docs/troubleshooting.md) |
+| **Extend it** | [Architecture](docs/architecture.md) · [Extensions](docs/extensions.md) · [Bridge protocol](docs/bridge-protocol.md) |
+| **Contribute** | [Build and test](CONTRIBUTING.md) · [Privacy](docs/privacy.md) · [Report a vulnerability privately](SECURITY.md) |
 
-## Contributing and security
+[MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-[CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test. Report a vulnerability as [SECURITY.md](SECURITY.md) describes, not in a public issue.
-
-## Licence
-
-[MIT](LICENSE). [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists the packages in the programs.
-
-Frameport is not affiliated with Mojang, Microsoft or the authors of Flashback. It contains neither Minecraft nor Flashback. You need your own copies.
+Frameport is an independent project with no affiliation to Mojang, Microsoft or the authors of Flashback. Minecraft and Flashback are separate downloads.

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="250" viewBox="0 0 840 250" role="img" aria-labelledby="title description">
+  <title id="title">Watching a simulated Frameport shot</title>
+  <desc id="description">The watch command streams preparing, rendering, validating, returning and completed. The finished file is renders/shot-001-v1.mp4.</desc>
+  <style>
+    text { font: 20px "SFMono-Regular", Consolas, "Liberation Mono", monospace; fill: #eff8fa }
+    .events { fill: #8facba }
+    .tick { fill: #66e4ce }
+    .file { fill: #ffb389 }
+    @media (prefers-reduced-motion: no-preference) {
+      @keyframes reveal { from { opacity: .46 } to { opacity: 1 } }
+      .events { animation: reveal .15s backwards }
+      .events:nth-child(1) { animation-delay: .35s }
+      .events:nth-child(2) { animation-delay: .7s }
+      .events:nth-child(3) { animation-delay: 1.65s }
+      .events:nth-child(4) { animation-delay: 2s }
+      .events:nth-child(5) { animation-delay: 2.45s }
+    }
+  </style>
+  <rect width="840" height="250" rx="14" fill="#0b1c29"/>
+  <rect y="64" width="840" height="1" fill="#243947"/>
+  <g transform="translate(30 32)" fill="#ff9975">
+    <circle r="6"/><circle cx="20" r="6" fill="#ffcf96"/><circle cx="40" r="6" fill="#61ddcb"/>
+  </g>
+  <text x="112" y="39"><tspan class="tick">$</tspan> frameport watch job_fqc8j8psav21</text>
+  <g xml:space="preserve">
+    <text class="events" x="30" y="100">evt_3  job_fqc8j8psav21  <tspan fill="#d4e5e9">preparing</tspan> (attempt 1)</text>
+    <text class="events" x="30" y="131">evt_4  job_fqc8j8psav21  <tspan fill="#d4e5e9">rendering</tspan> (attempt 1)</text>
+    <text class="events" x="30" y="162">evt_5  job_fqc8j8psav21  <tspan fill="#d4e5e9">validating</tspan> (attempt 1)</text>
+    <text class="events" x="30" y="193">evt_6  job_fqc8j8psav21  <tspan fill="#d4e5e9">returning</tspan> (attempt 1)</text>
+    <text class="events" x="30" y="224">evt_7  job_fqc8j8psav21  <tspan class="tick">completed</tspan> <tspan class="file">renders/shot-001-v1.mp4</tspan></text>
+  </g>
+</svg>
