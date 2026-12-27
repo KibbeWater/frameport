@@ -1,0 +1,425 @@
+//! Results as text for people. Programs should use `--json`.
+
+use crate::{output::describe, service::ServiceState};
+use frameport_core::{
+    Error,
+    api::{
+        AttemptLog, CacheInfo, Capabilities, CatalogProject, Discovery, ImportResult, PairingSession, Status,
+        Submitted, WorkerEntry,
+    },
+    event::{Event, EventBody},
+    job::{Artifacts, Job, Progress, WorkerTarget},
+    manifest::ValidationReport,
+    peer::{Approval, PeerRecord},
+    profile::{ContentSource, DiffReport, ModEntry, PackContent, ProfileRevision},
+};
+use serde::Serialize;
+use serde_json::Value;
+
+/// The wire spelling of a plain enum.
+fn word(value: &impl Serialize) -> String {
+    match serde_json::to_value(value) {
+        Ok(Value::String(s)) => s,
+        other => other.unwrap_or_default().to_string(),
+    }
+}
+
+pub fn json(value: &impl Serialize) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_default()
+}
+
+pub fn table<const N: usize>(header: [&str; N], rows: impl IntoIterator<Item = [String; N]>) -> String {
+    let rows: Vec<[String; N]> = std::iter::once(header.map(str::to_owned)).chain(rows).collect();
+    if rows.len() == 1 {
+        return "None.".into();
+    }
+    let widths: [usize; N] =
+        std::array::from_fn(|i| rows.iter().map(|r| r[i].chars().count()).max().unwrap_or(0));
+    let line = |row: &[String; N]| {
+        let cells: Vec<String> = row.iter().zip(widths).map(|(cell, w)| format!("{cell:<w$}")).collect();
+        cells.join("  ").trim_end().to_owned()
+    };
+    rows.iter().map(line).collect::<Vec<_>>().join("\n")
+}
+
+/// Joins the lines that have something to say.
+fn lines(parts: impl IntoIterator<Item = String>) -> String {
+    parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join("\n")
+}
+
+fn list(title: &str, items: impl IntoIterator<Item = String>) -> String {
+    let items: Vec<String> = items.into_iter().map(|i| format!("  {}", i.replace('\n', "\n  "))).collect();
+    if items.is_empty() { String::new() } else { format!("{title}:\n{}", items.join("\n")) }
+}
+
+fn errors(title: &str, errors: &[Error]) -> String {
+    list(title, errors.iter().map(describe))
+}
+
+fn bytes(n: u64) -> String {
+    const UNITS: [&str; 4] = ["KiB", "MiB", "GiB", "TiB"];
+    if n < 1024 {
+        return format!("{n} B");
+    }
+    let mut value = n as f64 / 1024.0;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    format!("{value:.1} {}", UNITS[unit])
+}
+
+fn yes(value: bool) -> String {
+    if value { "yes" } else { "no" }.into()
+}
+
+pub fn status(s: &Status) -> String {
+    let roles = [(s.roles.controller, "controller"), (s.roles.worker, "worker")];
+    let roles: Vec<&str> = roles.iter().filter(|(on, _)| *on).map(|(_, name)| *name).collect();
+    lines([
+        format!("Frameport {} is {}", s.app_version, word(&s.state)),
+        format!("Roles: {}", if roles.is_empty() { "none".into() } else { roles.join(", ") }),
+        format!("Queued: {}{}", s.queued, if s.queue_paused { ", queue paused" } else { "" }),
+        list("Active", s.active.iter().map(|id| id.to_string())),
+        if s.pending_approvals > 0 {
+            format!("Approvals waiting: {}. See `frameport approvals list`.", s.pending_approvals)
+        } else {
+            String::new()
+        },
+        errors("Problems", &s.problems),
+    ])
+}
+
+pub fn service(s: &ServiceState) -> String {
+    match &s.status {
+        Some(status) if s.stopping => format!("Stopping. Active jobs: {}.", status.active.len()),
+        Some(status) => self::status(status),
+        None => "The service is not running.".into(),
+    }
+}
+
+pub fn workers(workers: &[WorkerEntry]) -> String {
+    let renderers = |w: &WorkerEntry| {
+        let renderers = w.info.iter().flat_map(|i| &i.renderers);
+        let names: Vec<String> = renderers
+            .map(|r| format!("{} {}{}", r.id, r.version, if r.available { "" } else { " (unavailable)" }))
+            .collect();
+        names.join(", ")
+    };
+    table(
+        ["NAME", "CONNECTED", "ACCEPTING", "PLATFORM", "FREE", "RENDERERS"],
+        workers.iter().map(|w| {
+            let info = w.info.as_ref();
+            [
+                w.name.clone(),
+                yes(w.connected),
+                info.map_or("?".into(), |i| i.unavailable_reason.clone().unwrap_or(yes(i.accepting_jobs))),
+                info.map_or("?".into(), |i| i.platform.clone()),
+                info.map_or("?".into(), |i| bytes(i.free_bytes)),
+                renderers(w),
+            ]
+        }),
+    )
+}
+
+pub fn capabilities(c: &Capabilities) -> String {
+    lines([
+        format!("Frameport {}, API {}, events {}", c.app_version, c.api_version, c.event_version),
+        format!(
+            "Manifest versions: {}",
+            c.manifest_versions.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")
+        ),
+        list("Profiles", c.profiles.iter().cloned()),
+        workers(&c.workers),
+    ])
+}
+
+pub fn profiles(profiles: &[ProfileRevision]) -> String {
+    table(
+        ["NAME", "REVISION", "MINECRAFT", "MODS", "EXPORT"],
+        profiles.iter().map(|p| {
+            let (spec, export) = (&p.spec, &p.spec.export);
+            [
+                spec.name.clone(),
+                p.number.to_string(),
+                spec.runtime.minecraft.clone(),
+                spec.mods.iter().filter(|m| m.enabled).count().to_string(),
+                format!("{}x{} at {} fps", export.width, export.height, export.fps),
+            ]
+        }),
+    )
+}
+
+fn source(s: &ContentSource) -> String {
+    match s {
+        ContentSource::Modrinth { project_id, version_id } => format!("Modrinth {project_id}/{version_id}"),
+        ContentSource::Local { label } => format!("local file {label}"),
+        ContentSource::WorkerProvided { label } => format!("{label}, installed on the worker"),
+    }
+}
+
+pub fn diff(d: &DiffReport) -> String {
+    let ready = if d.ready { "Ready to render" } else { "Not ready" };
+    lines([
+        ready.into(),
+        format!(
+            "To transfer: {}. Needed on disk: {}. Free: {}.",
+            bytes(d.transfer_bytes),
+            bytes(d.required_bytes),
+            bytes(d.free_bytes)
+        ),
+        errors("Problems", &d.problems),
+        list(
+            "Needs approval on the worker",
+            d.approvals
+                .iter()
+                .map(|a| format!("{} {}, {}, {}", a.label, a.version, source(&a.source), a.digest)),
+        ),
+        list("Missing", d.missing.iter().map(|m| format!("{}, {}", m.label, bytes(m.size)))),
+        list("Substitutions", d.substitutions.iter().cloned()),
+        match d.restart {
+            frameport_core::profile::RestartNeed::None => String::new(),
+            _ => format!("Afterwards: {}", word(&d.restart)),
+        },
+    ])
+}
+
+pub fn mods(mods: &[ModEntry]) -> String {
+    table(
+        ["ID", "VERSION", "FILE", "SIZE"],
+        mods.iter().map(|m| [m.id.clone(), m.version.clone(), m.asset.filename.clone(), bytes(m.asset.size)]),
+    )
+}
+
+pub fn imported(result: &ImportResult) -> String {
+    let (what, warnings) = match result {
+        ImportResult::Mod { entry, warnings } => {
+            (format!("Imported mod {} {}", entry.id, entry.version), warnings)
+        }
+        ImportResult::Pack { content, options, warnings, .. } => {
+            let name = match content {
+                PackContent::Zip { asset } => &asset.filename,
+                PackContent::Folder { name, .. } => name,
+            };
+            (format!("Imported pack {name} with {} options", options.len()), warnings)
+        }
+    };
+    lines([
+        what,
+        list("Warnings", warnings.iter().cloned()),
+        "Use --json to get the entry for a profile.".into(),
+    ])
+}
+
+pub fn catalog(projects: &[CatalogProject]) -> String {
+    table(
+        ["PROJECT", "TITLE", "LICENSE", "DOWNLOADS"],
+        projects.iter().map(|p| {
+            let license = p.license.clone().unwrap_or("?".into());
+            [p.project_id.clone(), p.title.clone(), license, p.downloads.to_string()]
+        }),
+    )
+}
+
+pub fn validation(r: &ValidationReport) -> String {
+    lines([
+        if r.valid { "Valid".into() } else { "Not valid".into() },
+        errors("Errors", &r.errors),
+        list("Warnings", r.warnings.iter().cloned()),
+        list("Not checked", r.unverified.iter().cloned()),
+        r.expected_frames.map_or(String::new(), |n| format!("Expected frames: {n}")),
+        r.transfer_bytes.map_or(String::new(), |n| format!("To transfer: {}", bytes(n))),
+    ])
+}
+
+pub fn submitted(s: &Submitted) -> String {
+    let watch = match (&s.batch_id, s.jobs.first()) {
+        (Some(batch), _) => format!("--batch {batch}"),
+        (None, Some(job)) => job.id.to_string(),
+        (None, None) => String::new(),
+    };
+    lines([
+        if s.existing { "Already submitted".into() } else { "Submitted".into() },
+        jobs(&s.jobs),
+        list("Warnings", s.warnings.iter().cloned()),
+        format!("Follow it with `frameport watch {watch}`."),
+    ])
+}
+
+fn progress(p: &Progress) -> String {
+    let ratio = |done: u64, total: u64| (total > 0).then(|| format!("{} of {}", bytes(done), bytes(total)));
+    let frames = p.frames_done.map(|done| match p.frames_total {
+        Some(total) => format!("frame {done} of {total}"),
+        None => format!("frame {done}"),
+    });
+    frames
+        .or_else(|| ratio(p.bytes_received, p.bytes_to_receive))
+        .or_else(|| ratio(p.bytes_sent, p.bytes_to_send))
+        .unwrap_or_default()
+}
+
+fn worker(target: &WorkerTarget) -> String {
+    match target {
+        WorkerTarget::Local => "local".into(),
+        WorkerTarget::Peer(id) => id.to_string(),
+    }
+}
+
+pub fn jobs(jobs: &[Job]) -> String {
+    table(
+        ["JOB", "EXTERNAL ID", "STATE", "ATTEMPT", "WORKER"],
+        jobs.iter().map(|j| {
+            [
+                j.id.to_string(),
+                j.external_id.clone(),
+                word(&j.state),
+                j.attempt.to_string(),
+                worker(&j.worker),
+            ]
+        }),
+    )
+}
+
+pub fn job(j: &Job) -> String {
+    let doing = progress(&j.progress);
+    lines([
+        format!("{} is {} (attempt {})", j.id, word(&j.state), j.attempt),
+        format!("External ID: {}", j.external_id),
+        j.batch_id.as_ref().map_or(String::new(), |b| format!("Batch: {b}")),
+        format!("Worker: {}{}", worker(&j.worker), if j.worker_connected { "" } else { ", not connected" }),
+        if j.state.is_terminal() || doing.is_empty() { String::new() } else { format!("Progress: {doing}") },
+        j.error.as_ref().map_or(String::new(), |e| format!("Error: {}", describe(e))),
+        j.artifacts.as_ref().map_or(String::new(), artifacts),
+    ])
+}
+
+pub fn artifacts(a: &Artifacts) -> String {
+    lines([
+        format!("Video: {}", a.video),
+        format!("Report: {}", a.report),
+        a.log.as_ref().map_or(String::new(), |l| format!("Log: {l}")),
+    ])
+}
+
+pub fn logs(logs: &[AttemptLog]) -> String {
+    if logs.is_empty() {
+        return "No logs yet.".into();
+    }
+    let text = |l: &AttemptLog| {
+        let truncated = if l.truncated { ", shortened" } else { "" };
+        format!("--- attempt {}{truncated} ---\n{}", l.attempt, l.text.trim_end())
+    };
+    logs.iter().map(text).collect::<Vec<_>>().join("\n")
+}
+
+pub fn devices(devices: &[PeerRecord]) -> String {
+    table(
+        ["DEVICE", "NAME", "CONNECTED", "LAST SEEN"],
+        devices.iter().map(|d| {
+            let state = if d.revoked { "revoked".into() } else { yes(d.connected) };
+            [
+                d.id.to_string(),
+                d.name.clone(),
+                state,
+                d.last_seen.as_ref().map_or("never".into(), |t| t.0.clone()),
+            ]
+        }),
+    )
+}
+
+pub fn permissions(device: &PeerRecord) -> String {
+    table(
+        ["PERMISSION", "DECISION"],
+        device.permissions.0.iter().map(|(permission, grant)| [word(permission), word(grant)]),
+    )
+}
+
+pub fn discovery(d: &Discovery) -> String {
+    let versions = |min, max| if min == max { format!("{min}") } else { format!("{min} to {max}") };
+    lines([
+        table(
+            ["ADDRESS", "PROTOCOL"],
+            d.peers.iter().map(|p| [p.addresses.join(", "), versions(p.protocol_min, p.protocol_max)]),
+        ),
+        errors("Problems", &d.problems),
+    ])
+}
+
+pub fn pairing(p: &PairingSession) -> String {
+    let address = p.addresses.first().map_or("<address>", |a| a);
+    lines([
+        format!("Code: {}", p.code),
+        format!("Expires: {}", p.expires_at.0),
+        list("Addresses", p.addresses.iter().cloned()),
+        format!("On the other device run `frameport devices pair {address} --code {}`.", p.code),
+    ])
+}
+
+pub fn approvals(list: &[Approval]) -> String {
+    table(
+        ["APPROVAL", "CONTENT", "VERSION", "SOURCE", "DIGEST", "DECISION"],
+        list.iter().map(|a| {
+            let decision = a.granted.map_or("waiting", |g| if g { "approved" } else { "denied" });
+            [
+                a.id.to_string(),
+                a.label.clone(),
+                a.version.clone(),
+                source(&a.source),
+                a.digest.to_string(),
+                decision.into(),
+            ]
+        }),
+    )
+}
+
+pub fn cache(c: &CacheInfo) -> String {
+    format!(
+        "{} objects, {} of {}. In use: {}.",
+        c.objects,
+        bytes(c.bytes),
+        bytes(c.limit_bytes),
+        bytes(c.pinned_bytes)
+    )
+}
+
+pub fn event(e: &Event) -> String {
+    use EventBody as B;
+    let what = match &e.body {
+        B::JobState { job_id, state, attempt, .. } => format!("{job_id} {} (attempt {attempt})", word(state)),
+        B::JobProgress { job_id, state, progress, .. } => {
+            format!("{job_id} {} {}", word(state), self::progress(progress))
+        }
+        B::JobCompleted { job_id, artifacts, .. } => format!("{job_id} completed {}", artifacts.video),
+        B::JobFailed { job_id, error, .. } => format!("{job_id} failed: {}", describe(error)),
+        B::JobCancelled { job_id, .. } => format!("{job_id} cancelled"),
+        B::BatchFinished { batch_id, summary: s } => format!(
+            "{batch_id} finished: {} completed, {} failed, {} cancelled",
+            s.completed.len(),
+            s.failed.len(),
+            s.cancelled.len()
+        ),
+        B::QueueChanged { paused } => format!("queue {}", if *paused { "paused" } else { "resumed" }),
+        B::WorkerConnection { peer_id, connected } => {
+            format!("{peer_id} {}", if *connected { "connected" } else { "disconnected" })
+        }
+        B::ApprovalRequested { approval_id, label } => format!("{approval_id} needs approval: {label}"),
+        B::ApprovalDecided { approval_id, granted } => {
+            format!("{approval_id} {}", if *granted { "approved" } else { "denied" })
+        }
+    };
+    format!("{}  {what}", e.cursor)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn columns_line_up() {
+        let rows = [["a".into(), "1".into()], ["längre".into(), "22".into()]];
+        assert_eq!(table(["ID", "N"], rows), "ID      N\na       1\nlängre  22");
+        assert_eq!(table(["ID"], []), "None.");
+        assert_eq!((bytes(12), bytes(1536)), ("12 B".into(), "1.5 KiB".into()));
+    }
+}
