@@ -1,7 +1,7 @@
 use crate::*;
 use frameport_core::{
     peer::Approval,
-    profile::{AssetFile, PackContent, PackEntry, ShaderSelection},
+    profile::{AssetFile, GameSettings, PackContent, PackEntry, ShaderSelection},
 };
 use tokio::io::AsyncWriteExt;
 
@@ -345,4 +345,52 @@ async fn parallel_uploads_share_the_free_space() {
     // What an ended upload did not use is free again.
     let result = w.worker.put_blob(&a, &two, size, 0, Box::pin(tokio::io::empty())).await;
     assert_eq!(code(result), ErrorCode::TransferInterrupted);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn activated_revisions_do_not_pile_up() {
+    let w = World::new().await;
+    let (a, b) = (w.peer("a"), w.peer("b"));
+    let kept = |n: u32| {
+        let game = GameSettings { render_distance: Some(2 + n), ..Default::default() };
+        revision(ProfileSpec { game, ..spec() })
+    };
+    // One revision has an unfinished job, another one belongs to someone else.
+    let blocker = w.job(&Caller::Local, "job_blocker", slow()).await;
+    w.worker.offer(&Caller::Local, &blocker).await.unwrap();
+    let (used, other) = (kept(0), kept(1));
+    w.worker.activate(&a, &used).await.unwrap();
+    for content in [REPLAY, CAMERA] {
+        w.send(&a, content).await.unwrap();
+    }
+    w.worker.offer(&a, &offer("job_a", &used, json!({}))).await.unwrap();
+    w.worker.activate(&b, &other).await.unwrap();
+    let mut last = None;
+    for n in 0..40 {
+        let text = [("config/demo.txt".to_owned(), n.to_string())].into();
+        let revision = revision(ProfileSpec { config_files: text, ..spec() });
+        w.worker.activate(&a, &revision).await.unwrap();
+        last = Some(revision);
+    }
+    let known = w.store.db.worker_revisions().unwrap();
+    assert!(known.len() < 30, "{} revisions are kept", known.len());
+    for revision in [used, other, last.unwrap()] {
+        assert!(w.store.db.worker_revision(&revision.digest).unwrap().is_some());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn configuration_text_counts_as_content() {
+    let files = |n: usize, bytes: usize| {
+        let file = |i| (format!("config/{i}.txt"), "x".repeat(bytes));
+        revision(ProfileSpec { config_files: (0..n).map(file).collect(), ..spec() })
+    };
+    let w = World::new().await;
+    let a = w.peer("a");
+    w.worker.activate(&a, &files(3, 1 << 20)).await.unwrap();
+    assert_eq!(code(w.worker.activate(&a, &files(5, 1 << 20)).await), ErrorCode::LimitExceeded);
+
+    let full = World::with(|c| c.quotas.reserve_bytes = u64::MAX).await;
+    let a = full.peer("a");
+    assert_eq!(code(full.worker.activate(&a, &files(1, 1)).await), ErrorCode::InsufficientDisk);
 }

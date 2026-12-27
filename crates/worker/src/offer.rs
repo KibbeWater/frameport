@@ -9,7 +9,7 @@ use frameport_core::{
     peer::{Caller, RendererInfo, WorkerJobStatus},
     profile::{DiffReport, EncoderPolicy, PackContent, ProfileRevision, ProfileSpec},
 };
-use frameport_profiles::{Activation, ActiveInstance, ObjectStore, WorkerState};
+use frameport_profiles::{Activation, ActiveInstance, ObjectStore, WorkerState, diff::config_bytes};
 use frameport_store::Objects;
 use serde_json::json;
 use std::{
@@ -91,7 +91,8 @@ impl Inner {
             PackContent::Zip { asset } => vec![asset.size],
             PackContent::Folder { files, .. } => files.iter().map(|f| f.size).collect(),
         });
-        let (mut total, mut count) = (0u64, 0);
+        // `check_structure` limits the text.
+        let (mut total, mut count) = (config_bytes(spec), 0);
         for size in mods.chain(files) {
             if size > self.config.limits.max_file_bytes {
                 return Err(too_large("A file in the profile", self.config.limits.max_file_bytes, size));
@@ -143,8 +144,7 @@ impl Inner {
     ) -> Result<()> {
         self.require_ready(caller, revision, renderers)?;
         self.build_instance(caller, revision, false)?;
-        self.store.db.save_worker_revision(revision)?;
-        self.access.grant_revision(caller, &revision.digest)
+        self.store.db.save_worker_revision(caller, revision)
     }
 
     /// Makes the revision's game directory. Permissions are checked again

@@ -1,6 +1,7 @@
 use crate::fixture::*;
 use frameport_core::{
-    ErrorCode,
+    ErrorCode, PeerId,
+    peer::Caller,
     profile::{AssetRef, ContentSource, ModEntry, ProfileSpec},
 };
 use frameport_store::Change;
@@ -77,11 +78,24 @@ fn newest_revision_pins_its_assets() {
 #[test]
 fn worker_revisions_are_kept_by_activation_order() {
     let h = Home::new();
+    let peer = Caller::Peer(PeerId("peer_a".into()));
     let one = h.db.save_profile(&spec("one")).unwrap();
     let two = h.db.save_profile(&spec("two")).unwrap();
-    h.db.save_worker_revision(&one).unwrap();
+    h.db.save_worker_revision(&Caller::Local, &one).unwrap();
     assert_eq!(h.db.worker_revision(&two.digest).unwrap(), None);
-    h.db.save_worker_revision(&two).unwrap();
+    h.db.save_worker_revision(&peer, &two).unwrap();
     assert_eq!(h.db.worker_revision(&one.digest).unwrap(), Some(one.clone()));
-    assert_eq!(h.db.worker_revisions().unwrap(), [two, one]);
+    assert_eq!(h.db.worker_revisions().unwrap(), [two.clone(), one.clone()]);
+    assert!(h.db.has_worker_revision(&peer, &two.digest).unwrap());
+    assert!(!h.db.has_worker_revision(&peer, &one.digest).unwrap());
+
+    // Activating it again makes it the newest one. Only old ones go.
+    h.db.save_worker_revision(&peer, &one).unwrap();
+    for n in 0..15 {
+        let revision = h.db.save_profile(&spec(&format!("next {n}"))).unwrap();
+        h.db.save_worker_revision(&peer, &revision).unwrap();
+    }
+    assert!(!h.db.has_worker_revision(&peer, &two.digest).unwrap());
+    assert!(h.db.has_worker_revision(&peer, &one.digest).unwrap());
+    assert!(h.db.has_worker_revision(&Caller::Local, &one.digest).unwrap());
 }

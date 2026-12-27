@@ -2,6 +2,7 @@
 
 use crate::{
     Limits, PROFILE_SCHEMA_VERSION,
+    diff::config_bytes,
     mods::{self, ModMetadata},
     objects::{ObjectStore, is_worker_provided, pack_name, source},
     preflight, settings,
@@ -22,6 +23,8 @@ use std::{
 const TEXT_EXTENSIONS: &[&str] =
     &["cfg", "conf", "ini", "json", "json5", "jsonc", "properties", "toml", "txt", "yaml", "yml"];
 const MAX_CONFIG_BYTES: usize = 1 << 20;
+/// For all files together. A worker stores this text with every revision.
+const MAX_CONFIG_TOTAL: u64 = 4 << 20;
 
 /// What the profile's own files say about themselves.
 #[derive(Clone, Debug, Default)]
@@ -172,6 +175,12 @@ fn check_game(spec: &ProfileSpec, errors: &mut Vec<Error>) {
 }
 
 fn check_config_files(spec: &ProfileSpec, errors: &mut Vec<Error>) {
+    if config_bytes(spec) > MAX_CONFIG_TOTAL {
+        errors.push(
+            preflight(ErrorCode::LimitExceeded, "The profile's config files are too large together.")
+                .versions(format!("{MAX_CONFIG_TOTAL} bytes"), format!("{} bytes", config_bytes(spec))),
+        );
+    }
     let mut seen = HashSet::new();
     for (path, text) in &spec.config_files {
         if let Err(e) = paths::check_relative(path) {

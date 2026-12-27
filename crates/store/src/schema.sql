@@ -157,11 +157,15 @@ CREATE INDEX approvals_by_content ON approvals (caller, digest);
 
 -- Worker journal ------------------------------------------------------------
 
+-- Each device has its own list, so it cannot use a revision of another one.
 CREATE TABLE worker_revisions (
-    digest       TEXT PRIMARY KEY,
-    activated_at TEXT NOT NULL,
-    revision     TEXT NOT NULL
+    seq      INTEGER PRIMARY KEY AUTOINCREMENT,
+    caller   TEXT NOT NULL,
+    digest   TEXT NOT NULL,
+    revision TEXT NOT NULL,
+    UNIQUE (caller, digest)
 );
+CREATE INDEX worker_revisions_by_digest ON worker_revisions (digest);
 
 CREATE TABLE worker_jobs (
     job_id           TEXT NOT NULL,

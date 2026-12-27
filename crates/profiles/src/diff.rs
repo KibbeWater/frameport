@@ -57,6 +57,11 @@ pub fn transferable_assets(spec: &ProfileSpec) -> BTreeMap<Digest, u64> {
     out
 }
 
+/// Size of the text a profile puts into the instance.
+pub fn config_bytes(spec: &ProfileSpec) -> u64 {
+    spec.config_files.iter().map(|(path, text)| (path.len() + text.len()) as u64).sum()
+}
+
 struct Item<'a> {
     digest: &'a Digest,
     size: u64,
@@ -257,9 +262,10 @@ pub fn diff(revision: &ProfileRevision, worker: &WorkerState) -> DiffReport {
 
     let transfer_bytes = missing.iter().map(|m| m.size).sum();
     let unchanged = worker.active.as_ref().is_some_and(|a| a.digest == revision.digest);
-    // A new instance holds its own copy of everything the store holds.
-    let instance_bytes = if unchanged { 0 } else { items(spec).iter().map(|i| i.size).sum() };
-    let required_bytes = transfer_bytes + instance_bytes;
+    // A new instance holds its own copy of everything the store holds, and the
+    // worker keeps the revision with its text.
+    let instance_bytes: u64 = items(spec).iter().map(|i| i.size).sum::<u64>() + 2 * config_bytes(spec);
+    let required_bytes = transfer_bytes + if unchanged { 0 } else { instance_bytes };
     if worker.free_bytes < required_bytes {
         problems.push(
             problem(ErrorCode::InsufficientDisk, "The worker does not have enough free space.")

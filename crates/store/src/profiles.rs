@@ -2,12 +2,17 @@ use crate::{
     Db,
     db::{json, tag, to_json},
     fault::Outcome,
+    peers::caller_key,
 };
 use frameport_core::{
     Digest, Error, ErrorCode, ProfileId, Result, Stage, Timestamp,
+    peer::Caller,
     profile::{ProfileRevision, ProfileSpec},
 };
 use rusqlite::{OptionalExtension, Row, Transaction, params};
+
+/// Activated revisions a worker remembers for each device.
+const KEPT_REVISIONS: u32 = 16;
 
 const SELECT: &str = "SELECT r.* FROM profile_revisions r JOIN profiles p ON p.id = r.profile_id";
 const NEWEST: &str = "r.number = (SELECT MAX(number) FROM profile_revisions WHERE profile_id = p.id)";
@@ -109,15 +114,25 @@ impl Db {
         })
     }
 
-    /// Worker side: remembers a revision that was staged and activated here.
-    pub fn save_worker_revision(&self, revision: &ProfileRevision) -> Result<()> {
+    /// Worker side: remembers a revision that `caller` activated here. Older
+    /// ones of this caller are forgotten unless a job still needs them.
+    pub fn save_worker_revision(&self, caller: &Caller, revision: &ProfileRevision) -> Result<()> {
         self.write(|tx| {
+            let caller = caller_key(caller);
             tx.execute(
-                "INSERT INTO worker_revisions (digest, activated_at, revision) VALUES (?1, ?2, ?3)
-                 ON CONFLICT (digest) DO UPDATE SET activated_at = excluded.activated_at",
-                params![revision.digest.as_str(), Timestamp::now().0, to_json(revision)?],
+                "INSERT OR REPLACE INTO worker_revisions (caller, digest, revision) VALUES (?1, ?2, ?3)",
+                params![caller, revision.digest.as_str(), to_json(revision)?],
             )?;
-            put_assets(tx, &revision.digest, &revision.spec)
+            put_assets(tx, &revision.digest, &revision.spec)?;
+            forget_worker_revisions(tx, caller, KEPT_REVISIONS)
+        })
+    }
+
+    /// Whether `caller` activated this revision and it is still remembered.
+    pub fn has_worker_revision(&self, caller: &Caller, digest: &Digest) -> Result<bool> {
+        self.read(|tx| {
+            let sql = "SELECT EXISTS (SELECT 1 FROM worker_revisions WHERE caller = ?1 AND digest = ?2)";
+            Ok(tx.prepare_cached(sql)?.query_row([caller_key(caller), digest.as_str()], |r| r.get(0))?)
         })
     }
 
@@ -130,14 +145,37 @@ impl Db {
         })
     }
 
-    /// Worker side: every activated revision, most recently activated first.
+    /// Worker side: every remembered revision, most recently activated first.
     pub fn worker_revisions(&self) -> Result<Vec<ProfileRevision>> {
         self.read(|tx| {
-            tx.prepare_cached("SELECT revision FROM worker_revisions ORDER BY activated_at DESC, rowid DESC")?
+            tx.prepare_cached("SELECT revision FROM worker_revisions ORDER BY seq DESC")?
                 .query_and_then([], |r| json(r, "revision"))?
                 .collect()
         })
     }
+}
+
+/// Deletes what `caller` activated, except for its `keep` newest revisions and
+/// those of attempts whose result was not acknowledged.
+pub(crate) fn forget_worker_revisions(tx: &Transaction<'_>, caller: &str, keep: u32) -> Outcome<()> {
+    let forgotten = tx
+        .prepare_cached(
+            "DELETE FROM worker_revisions WHERE caller = ?1
+                 AND seq NOT IN (SELECT seq FROM worker_revisions WHERE caller = ?1 ORDER BY seq DESC LIMIT ?2)
+                 AND digest NOT IN (SELECT profile_revision FROM worker_jobs WHERE acknowledged = 0)
+             RETURNING digest",
+        )?
+        .query_map(params![caller, keep], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    for digest in forgotten {
+        tx.execute(
+            "DELETE FROM revision_assets WHERE revision = ?1
+                 AND NOT EXISTS (SELECT 1 FROM worker_revisions WHERE digest = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM profile_revisions WHERE digest = ?1)",
+            [digest],
+        )?;
+    }
+    Ok(())
 }
 
 fn find(tx: &Transaction<'_>, condition: &str, value: &str) -> Outcome<Option<ProfileRevision>> {

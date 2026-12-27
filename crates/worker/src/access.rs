@@ -92,12 +92,7 @@ impl Access {
 
     /// Whether the caller activated this revision itself.
     pub fn may_use_revision(&self, caller: &Caller, revision: &Digest) -> Result<bool> {
-        let Some(key) = revision_key(caller, revision) else { return Ok(true) };
-        Ok(self.db.value(&key)?.unwrap_or(false))
-    }
-
-    pub fn grant_revision(&self, caller: &Caller, revision: &Digest) -> Result<()> {
-        revision_key(caller, revision).map_or(Ok(()), |key| self.db.set_value(&key, &true))
+        Ok(*caller == Caller::Local || self.db.has_worker_revision(caller, revision)?)
     }
 
     /// Content of `spec` that needs approval and has it.
@@ -191,12 +186,5 @@ fn object_key(caller: &Caller, digest: &Digest) -> Option<String> {
     match caller {
         Caller::Local => None,
         Caller::Peer(id) => Some(format!("worker.object.{id}.{}", digest.hex())),
-    }
-}
-
-fn revision_key(caller: &Caller, digest: &Digest) -> Option<String> {
-    match caller {
-        Caller::Local => None,
-        Caller::Peer(id) => Some(format!("worker.revision.{id}.{}", digest.hex())),
     }
 }

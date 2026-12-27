@@ -3,6 +3,7 @@ use crate::{
     db::{json, tag, to_json},
     events::append,
     fault::Outcome,
+    profiles::forget_worker_revisions,
 };
 use frameport_core::{
     ApprovalId, Digest, Error, PeerId, Result, Timestamp,
@@ -91,13 +92,14 @@ impl Db {
         })
     }
 
-    /// Marks the peer revoked, disconnects it, and removes its approvals.
-    /// Pairing again starts from nothing.
+    /// Marks the peer revoked, disconnects it, and removes its approvals and
+    /// activated revisions. Pairing again starts from nothing.
     pub fn revoke_peer(&self, id: &PeerId) -> Result<Vec<Event>> {
         self.write(|tx| {
             peer(tx, id)?;
             let mut events = Vec::from_iter(set_connected(tx, id, false)?);
             tx.execute("UPDATE peers SET revoked = 1 WHERE id = ?1", [id.as_str()])?;
+            forget_worker_revisions(tx, id.as_str(), 0)?;
             let pending = tx
                 .prepare("SELECT id FROM approvals WHERE caller = ?1 AND granted IS NULL ORDER BY seq")?
                 .query_map([id.as_str()], |r| r.get(0))?
