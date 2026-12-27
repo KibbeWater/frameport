@@ -241,6 +241,32 @@ async fn maintain(inner: Arc<Inner>) {
     }
 }
 
+/// Work for other computers has no jobs here, so nothing else announces it.
+async fn announce_hosted(inner: Arc<Inner>) {
+    let (mut work, mut events) = (inner.store.db.worker_seq_updates(), inner.store.db.cursor_updates());
+    let mut announced = 0;
+    loop {
+        work.borrow_and_update();
+        // Includes connections, which decide whether a result is on its way.
+        events.borrow_and_update();
+        match inner.hosted().await {
+            Ok(hosted) if hosted != announced => {
+                let written = inner.with_store(move |s| s.db.hosted_changed(hosted)).await;
+                if let Err(e) = written {
+                    tracing::warn!(code = ?e.code, "a change for other computers was not announced: {e}");
+                }
+                announced = hosted;
+            }
+            Ok(_) => {}
+            Err(e) => tracing::warn!(code = ?e.code, "the work for other computers is unknown: {e}"),
+        }
+        tokio::select! {
+            changed = work.changed() => if changed.is_err() { return },
+            changed = events.changed() => if changed.is_err() { return },
+        }
+    }
+}
+
 /// Asks a service to stop.
 #[derive(Clone)]
 pub struct Stopper(Arc<Inner>);
@@ -356,6 +382,7 @@ impl Service {
         // The credential store may ask the user first, so nothing waits for it.
         let network = inner.clone();
         inner.spawn(async move { network.apply_network(false).await });
+        inner.spawn(announce_hosted(inner.clone()));
         inner.spawn(maintain(inner.clone()));
         Ok(())
     }

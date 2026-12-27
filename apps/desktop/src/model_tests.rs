@@ -1,5 +1,8 @@
 use super::*;
-use crate::profile_edit::Preset;
+use crate::{
+    profile_edit::Preset,
+    quit::{QuitFlow, Step, Work},
+};
 use frameport_core::{
     Digest, ErrorCode, Stage,
     api::{StopMode, WatchSnapshot},
@@ -338,4 +341,22 @@ fn a_downloaded_update_is_announced_once() {
         matches!(&effects[..], [Effect::Notify(n)] if n.tag == UPDATE_NOTICE && n.title.contains("1.2.0"))
     );
     assert!(update(UpdateState::Ready(offer)).is_empty());
+}
+
+#[test]
+fn work_for_another_computer_is_shown_and_asked_about() {
+    let mut model = online(vec![]);
+    let status = serde_json::json!({
+        "app_version": "1.0.0", "api_version": 1, "state": "ready",
+        "roles": {"controller": false, "worker": true}, "queue_paused": false, "queued": 0,
+        "active": [], "pending_approvals": 0, "cursor": "evt_10", "problems": []
+    });
+    let status = serde_json::from_value(status).unwrap();
+    model.apply(reply(Op::Load(Topic::Status), Request::Status, Reply::Status(status)));
+    assert_eq!(model.overall(), OverallState::Ready);
+    let effects = model.apply(event(11, EventBody::HostedChanged { hosted: 1 }));
+    assert_eq!(methods(&effects), ["status"]);
+    assert_eq!((model.hosted(), model.overall()), (1, OverallState::Active));
+    let asked = QuitFlow::default().request(true, Work::of(&model));
+    assert!(matches!(asked, Step::Ask(_)));
 }

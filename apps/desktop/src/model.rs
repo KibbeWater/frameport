@@ -390,8 +390,7 @@ impl AppModel {
     }
     /// Renders this service runs for another computer. They are not in its queue.
     pub fn hosted(&self) -> usize {
-        let known = |id: &JobId| self.jobs.iter().any(|j| j.id == *id);
-        self.status.as_ref().map_or(0, |s| s.active.iter().filter(|id| !known(id)).count())
+        self.status.as_ref().map_or(0, |s| s.hosted as usize)
     }
     pub fn tally(&self, batch: &BatchId) -> Tally {
         let mut tally = Tally::default();
@@ -582,6 +581,12 @@ impl AppModel {
             }
             EventBody::QueueChanged { paused } => {
                 self.paused = paused;
+                effects.push(Topic::Status.load());
+            }
+            EventBody::HostedChanged { hosted } => {
+                if let Some(status) = &mut self.status {
+                    status.hosted = hosted;
+                }
                 effects.push(Topic::Status.load());
             }
             EventBody::WorkerConnection { peer_id, connected } => {

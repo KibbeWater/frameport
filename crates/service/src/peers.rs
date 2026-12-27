@@ -91,6 +91,10 @@ impl Network {
         lock(&self.remotes).values().any(|r| r.is_connected())
     }
 
+    pub fn is_connected(&self, peer: &PeerId) -> bool {
+        lock(&self.node).as_ref().is_some_and(|node| node.is_connected(peer))
+    }
+
     /// Whether `peer` refuses this device for good.
     pub fn rejected_by(&self, peer: &PeerId) -> Option<Error> {
         self.error(peer).filter(|e| e.code == ErrorCode::PeerRevoked)

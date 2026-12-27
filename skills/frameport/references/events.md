@@ -23,6 +23,7 @@ Each line is one JSON object with `schema_version`, `cursor`, `at` and `type`. T
 | `job.state` | The job moved to a new `state` | no |
 | `job.progress` | Transfer or render progress. Needs `--progress` | no |
 | `queue.changed` | The queue was paused or resumed | no |
+| `hosted.changed` | This computer has more or less work for other computers | no |
 | `worker.connection` | A worker connected or disconnected | no |
 | `device.paired` | A device was paired, on either side | no |
 | `approval.requested`, `approval.decided` | The owner of a worker was asked, or has answered | no |

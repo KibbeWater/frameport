@@ -226,6 +226,7 @@ impl State {
             queued: self.jobs.iter().filter(|j| !j.state.is_active() && !j.state.is_terminal()).count()
                 as u32,
             active,
+            hosted: 0,
             pending_approvals: 0,
             cursor: Cursor(self.last),
             problems: Vec::new(),

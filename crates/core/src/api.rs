@@ -197,7 +197,11 @@ pub struct Status {
     pub roles: Roles,
     pub queue_paused: bool,
     pub queued: u32,
+    /// Jobs of this computer that a worker has. See `hosted` for the others.
     pub active: Vec<JobId>,
+    /// Unfinished work for other computers. Its jobs are known only there.
+    #[serde(default)]
+    pub hosted: u32,
     pub pending_approvals: u32,
     pub cursor: Cursor,
     pub problems: Vec<Error>,

@@ -135,6 +135,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "active": {
+      "description": "Jobs of this computer that a worker has. See `hosted` for the others.",
       "items": {
         "$ref": "#/$defs/JobId"
       },
@@ -150,6 +151,13 @@
     },
     "cursor": {
       "$ref": "#/$defs/Cursor"
+    },
+    "hosted": {
+      "default": 0,
+      "description": "Unfinished work for other computers. Its jobs are known only there.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
     },
     "pending_approvals": {
       "format": "uint32",

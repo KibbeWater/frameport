@@ -68,6 +68,9 @@ pub enum EventBody {
     BatchFinished { batch_id: BatchId, summary: BatchSummary },
     #[serde(rename = "queue.changed")]
     QueueChanged { paused: bool },
+    /// The amount of unfinished work for other computers.
+    #[serde(rename = "hosted.changed")]
+    HostedChanged { hosted: u32 },
     #[serde(rename = "worker.connection")]
     WorkerConnection { peer_id: PeerId, connected: bool },
     /// A device was paired, no matter which side showed the code. Repeats if a

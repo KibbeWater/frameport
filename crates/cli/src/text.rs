@@ -82,6 +82,7 @@ pub fn status(s: &Status) -> String {
         format!("Roles: {}", if roles.is_empty() { "none".into() } else { roles.join(", ") }),
         format!("Queued: {}{}", s.queued, if s.queue_paused { ", queue paused" } else { "" }),
         list("Active", s.active.iter().map(|id| id.to_string())),
+        if s.hosted > 0 { format!("Active for other computers: {}", s.hosted) } else { String::new() },
         if s.pending_approvals > 0 {
             format!("Approvals waiting: {}. See `frameport approvals list`.", s.pending_approvals)
         } else {
@@ -93,7 +94,9 @@ pub fn status(s: &Status) -> String {
 
 pub fn service(s: &ServiceState) -> String {
     match &s.status {
-        Some(status) if s.stopping => format!("Stopping. Active jobs: {}.", status.active.len()),
+        Some(status) if s.stopping => {
+            format!("Stopping. Active jobs: {}.", status.active.len() + status.hosted as usize)
+        }
         Some(status) => self::status(status),
         None => "The service is not running.".into(),
     }
@@ -402,6 +405,7 @@ pub fn event(e: &Event) -> String {
             s.cancelled.len()
         ),
         B::QueueChanged { paused } => format!("queue {}", if *paused { "paused" } else { "resumed" }),
+        B::HostedChanged { hosted } => format!("{hosted} active for other computers"),
         B::WorkerConnection { peer_id, connected } => {
             format!("{peer_id} {}", if *connected { "connected" } else { "disconnected" })
         }

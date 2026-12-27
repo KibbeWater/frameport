@@ -1,6 +1,6 @@
 use super::*;
 use frameport_core::{
-    api::{PairingSession, Status, WorkerEntry},
+    api::{OverallState, PairingSession, Status, WorkerEntry},
     peer::PeerRecord,
 };
 use std::{
@@ -139,6 +139,37 @@ async fn a_paired_device_renders_and_the_result_comes_back() {
     assert_eq!(pair.desk.delivered(), three("intro"));
     assert!(pair.studio.delivered().is_empty());
     pair.desk.settles().await;
+}
+
+/// The desk's jobs are not in the studio's queue, but they keep it busy.
+#[tokio::test]
+async fn a_worker_reports_what_it_does_for_others() {
+    let pair = Pair::new().await;
+    let status = || pair.studio.call::<Status>(Request::Status);
+    assert_eq!(status().await.hosted, 0);
+    let (_, mut events) = pair.studio.client.watch(watch_all()).await.unwrap();
+    let mut announced = async |wanted: u32| {
+        soon(async {
+            loop {
+                if let EventBody::HostedChanged { hosted } = events.next().await.unwrap().unwrap().body {
+                    return assert_eq!(hosted, wanted);
+                }
+            }
+        })
+        .await;
+    };
+
+    let job = pair.submit(endless("intro")).await;
+    pair.desk.reaches(&job.id, JobState::Rendering).await;
+    announced(1).await;
+    let busy = status().await;
+    assert_eq!((busy.state, busy.hosted, busy.active.len()), (OverallState::Active, 1, 0));
+    let desk: Status = pair.desk.call(Request::Status).await;
+    assert_eq!((desk.hosted, desk.active), (0, vec![job.id.clone()]));
+
+    let _: Job = pair.desk.call(Request::JobsCancel { job_id: job.id }).await;
+    announced(0).await;
+    assert_eq!(status().await.hosted, 0);
 }
 
 #[tokio::test]

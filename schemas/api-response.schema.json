@@ -380,6 +380,25 @@
           "type": "object"
         },
         {
+          "description": "The amount of unfinished work for other computers.",
+          "properties": {
+            "hosted": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "hosted.changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "hosted"
+          ],
+          "type": "object"
+        },
+        {
           "properties": {
             "connected": {
               "type": "boolean"

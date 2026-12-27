@@ -78,6 +78,7 @@ STATUS = frame(
         "queue_paused": False,
         "queued": 0,
         "active": [],
+        "hosted": 0,
         "pending_approvals": 0,
         "cursor": "evt_1",
         "problems": [],

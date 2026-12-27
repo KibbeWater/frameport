@@ -4,9 +4,9 @@ use crate::{SELF, lock, service::Inner};
 use frameport_core::{
     Error, ErrorCode, PeerId, Result, Stage,
     api::{FlashbackSetup, Settings, StopMode, WorkerEntry},
-    job::WorkerTarget,
+    job::{JobState, WorkerTarget},
     manifest::ShotManifest,
-    peer::{PeerRecord, WorkerInfo},
+    peer::{Caller, PeerRecord, WorkerInfo},
     traits::{Renderer, WorkerEndpoint},
 };
 use frameport_render::{FlashbackConfig, FlashbackRenderer, SimulatedRenderer};
@@ -77,6 +77,18 @@ impl LocalWorker {
 }
 
 impl Inner {
+    /// Attempts for other computers that would suffer from a stop now.
+    pub async fn hosted(&self) -> Result<u32> {
+        let open = self.with_store(|s| s.db.unacknowledged_worker_jobs()).await?;
+        let hosted = open.iter().filter(|w| match &w.caller {
+            Caller::Local => false,
+            // Nobody knows when a device that is away fetches its result.
+            Caller::Peer(peer) if w.status.state == JobState::Returning => self.network.is_connected(peer),
+            Caller::Peer(_) => !w.status.state.is_terminal(),
+        });
+        Ok(hosted.count() as u32)
+    }
+
     /// Brings the local worker in line with the settings. Accepted renders
     /// finish first.
     pub async fn apply_local_worker(&self) {

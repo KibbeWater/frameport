@@ -374,6 +374,7 @@ mod tests {
             queue_paused: false,
             queued: 0,
             active: vec![],
+            hosted: 0,
             pending_approvals: 0,
             cursor: Cursor(0),
             problems: vec![Error::new(ErrorCode::RendererUnavailable, Stage::Render, "é".repeat(80))],

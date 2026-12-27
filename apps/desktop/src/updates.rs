@@ -226,7 +226,8 @@ impl IdleGate for Gate {
             Err(e) => return Err(e),
         };
         if let Some(client) = &client {
-            let active = client.call::<Status>(Request::Status).await?.active.len() as u32;
+            let status = client.call::<Status>(Request::Status).await?;
+            let active = status.active.len() as u32 + status.hosted;
             if active > 0 {
                 return Ok(Err(Activity { renders: active, ..Activity::default() }));
             }
@@ -317,7 +318,15 @@ mod tests {
         assert_eq!(busy.renders, 1);
         assert!(service.may_start());
 
+        // Nor is it idle while it renders for another computer.
         handler.put_job(job("a", JobState::Completed));
+        let mut hosting: Status =
+            Client::connect(&layout).await.unwrap().call(Request::Status).await.unwrap();
+        hosting.hosted = 1;
+        handler.respond_once("status", Ok(hosting));
+        assert_eq!(gate.try_idle().await.unwrap().err().unwrap().renders, 1);
+        assert!(!handler.requests().iter().any(|r| matches!(r, Request::ServiceStop { .. })));
+
         let watcher = handler.clone();
         tokio::spawn(async move {
             while !watcher.requests().iter().any(|r| matches!(r, Request::ServiceStop { .. })) {

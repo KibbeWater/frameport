@@ -151,6 +151,7 @@ impl Inner {
             })
             .await?;
         let (active, waiting): (Vec<_>, Vec<_>) = jobs.into_iter().partition(|j| j.state.is_active());
+        let hosted = self.hosted().await?;
         let settings = self.settings();
         let mut problems = self.problems();
         problems.extend(self.network.problems());
@@ -163,7 +164,7 @@ impl Inner {
         let reachable = !here.is_empty() || self.network.any_connected();
         let state = if !problems.is_empty() || approvals > 0 {
             OverallState::Attention
-        } else if !active.is_empty() || self.local.outstanding() > 0 {
+        } else if !active.is_empty() || hosted > 0 || self.local.outstanding() > 0 {
             OverallState::Active
         } else if queue_paused {
             OverallState::Paused
@@ -180,6 +181,7 @@ impl Inner {
             queue_paused,
             queued: waiting.len() as u32,
             active: active.into_iter().map(|j| j.id).collect(),
+            hosted,
             pending_approvals: approvals as u32,
             cursor,
             problems,

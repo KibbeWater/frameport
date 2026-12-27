@@ -168,6 +168,11 @@ impl Db {
             append(tx, EventBody::QueueChanged { paused }).map(Some)
         })
     }
+
+    /// Tells watchers how much work this worker has for other computers.
+    pub fn hosted_changed(&self, hosted: u32) -> Result<Event> {
+        self.write(|tx| append(tx, EventBody::HostedChanged { hosted }))
+    }
 }
 
 fn outcome(job: &Job) -> Option<Event> {

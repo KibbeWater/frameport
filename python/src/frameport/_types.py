@@ -153,6 +153,8 @@ class Status:
     queue_paused: bool
     queued: int
     active: list[str]
+    hosted: int = 0
+    """Unfinished work for other computers."""
     pending_approvals: int
     cursor: str
     problems: list[ErrorInfo]
@@ -365,6 +367,11 @@ class QueueChanged(Event):
 
 
 @dataclass(frozen=True, kw_only=True)
+class HostedChanged(Event):
+    hosted: int
+
+
+@dataclass(frozen=True, kw_only=True)
 class WorkerConnection(Event):
     peer_id: str
     connected: bool
@@ -407,6 +414,7 @@ _EVENTS: dict[str, type[Event]] = {
     "job.cancelled": JobCancelled,
     "batch.finished": BatchFinished,
     "queue.changed": QueueChanged,
+    "hosted.changed": HostedChanged,
     "worker.connection": WorkerConnection,
     "device.paired": DevicePaired,
     "approval.requested": ApprovalRequested,
