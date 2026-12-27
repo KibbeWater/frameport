@@ -92,6 +92,8 @@ jobs:
   build:
     needs: [validate, bridge]
     strategy:
+      # One run shows the problems of both systems.
+      fail-fast: false
       matrix:
         include:
           - { os: macos-15, name: macos }
