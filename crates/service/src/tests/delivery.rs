@@ -189,7 +189,7 @@ impl MediaVerifier for Vanishing {
 #[tokio::test]
 async fn a_received_file_that_vanished_does_not_condemn_the_export() {
     let Device { dir, mut options, service, .. } = Device::new().await;
-    service.crash().await;
+    service.abandon().await;
     options.verifier = Arc::new(Vanishing(Default::default()));
     let desk = Device::open(dir, options).await;
     let job = desk.submit(shot("a")).await;
