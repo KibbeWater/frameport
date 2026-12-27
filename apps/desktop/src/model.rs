@@ -590,6 +590,11 @@ impl AppModel {
                 }
                 effects.extend([Topic::Workers, Topic::Devices, Topic::Status].map(Topic::load));
             }
+            EventBody::DevicePaired { peer_id, .. } => {
+                self.pairing = None;
+                self.paired = Some(peer_id);
+                effects.extend([Topic::Workers, Topic::Devices, Topic::Status].map(Topic::load));
+            }
             EventBody::ApprovalRequested { approval_id, label } => {
                 effects.push(Effect::Notify(Notice {
                     tag: format!("approval:{approval_id}"),
@@ -748,7 +753,7 @@ impl AppModel {
                 self.logs.insert(job_id, logs);
             }
             (Reply::Devices(devices), _) => {
-                // No event reports that a code was used. A new device does.
+                // The event about a used code may have been missed. A new device says the same.
                 let joined = devices.iter().find(|d| !self.devices.iter().any(|known| known.id == d.id));
                 if self.pairing.is_some()
                     && let Some(device) = joined

@@ -54,6 +54,20 @@ fn connection_changes_are_journaled_and_reset_on_restart() {
 }
 
 #[test]
+fn every_pairing_is_announced() {
+    let h = Home::new();
+    let p = peer("peer_one");
+    for _ in 0..2 {
+        let before = h.db.latest_cursor().unwrap();
+        let (saved, event) = h.db.pair_peer(&p).unwrap();
+        assert!(!saved.revoked);
+        assert_eq!(event.body, EventBody::DevicePaired { peer_id: p.id.clone(), name: p.name.clone() });
+        assert_eq!(h.db.events_after(before, &Default::default(), 10).unwrap().events, [event]);
+        h.db.revoke_peer(&p.id).unwrap();
+    }
+}
+
+#[test]
 fn approvals_authorize_one_caller() {
     let h = Home::new();
     let (one, two) = (peer("peer_one"), peer("peer_two"));

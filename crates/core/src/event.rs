@@ -70,6 +70,10 @@ pub enum EventBody {
     QueueChanged { paused: bool },
     #[serde(rename = "worker.connection")]
     WorkerConnection { peer_id: PeerId, connected: bool },
+    /// A device was paired, no matter which side showed the code. Repeats if a
+    /// known device is paired again.
+    #[serde(rename = "device.paired")]
+    DevicePaired { peer_id: PeerId, name: String },
     #[serde(rename = "approval.requested")]
     ApprovalRequested { approval_id: ApprovalId, label: String },
     #[serde(rename = "approval.decided")]

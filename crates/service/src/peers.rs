@@ -307,11 +307,7 @@ impl Inner {
         };
         // Held so that `apply_network` cannot bring back an older answer.
         let _unchanged = self.network.transport.lock().await;
-        let saved = self.with_store(move |s| {
-            s.db.save_peer(&record)?;
-            s.db.peer(&record.id)
-        });
-        let saved = saved.await?;
+        let (saved, _) = self.with_store(move |s| s.db.pair_peer(&record)).await?;
         self.network.directory.set(id, PeerStatus::Trusted);
         Ok(saved)
     }

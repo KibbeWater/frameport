@@ -403,6 +403,7 @@ pub fn event(e: &Event) -> String {
         B::WorkerConnection { peer_id, connected } => {
             format!("{peer_id} {}", if *connected { "connected" } else { "disconnected" })
         }
+        B::DevicePaired { peer_id, name } => format!("{peer_id} paired: {name}"),
         B::ApprovalRequested { approval_id, label } => format!("{approval_id} needs approval: {label}"),
         B::ApprovalDecided { approval_id, granted } => {
             format!("{approval_id} {}", if *granted { "approved" } else { "denied" })

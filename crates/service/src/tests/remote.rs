@@ -314,3 +314,31 @@ async fn a_worker_that_was_revoked_here_is_no_problem_any_more() {
     network.worker_changed(&studio, false, Some(error));
     assert_eq!(network.problems(), []);
 }
+
+#[tokio::test]
+async fn both_sides_announce_a_pairing() {
+    let pair = Pair::new().await;
+    pair.part().await;
+    let sides = [(&pair.studio, "Desk"), (&pair.desk, "Studio")];
+    let mut streams = Vec::new();
+    for (device, _) in sides {
+        streams.push(soon(device.client.watch(watch_all())).await.unwrap().1);
+    }
+    let session: PairingSession = pair.studio.call(Request::DevicesPairListen).await;
+    let address = pair.cable.address.to_string();
+    let _: PeerRecord = pair.desk.call(Request::DevicesPairConnect { address, code: session.code }).await;
+    for ((device, other), mut events) in sides.into_iter().zip(streams) {
+        let paired = soon(async {
+            loop {
+                if let EventBody::DevicePaired { peer_id, name } = events.next().await.unwrap().unwrap().body
+                {
+                    return (peer_id, name);
+                }
+            }
+        })
+        .await;
+        let known: Vec<PeerRecord> = device.call(Request::DevicesList).await;
+        assert!(!known[0].revoked);
+        assert_eq!(paired, (known[0].id.clone(), other.to_owned()));
+    }
+}

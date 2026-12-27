@@ -39,25 +39,15 @@ impl Db {
     /// Adds or replaces a pairing. `connected` is ignored: only
     /// `set_peer_connected` changes it.
     pub fn save_peer(&self, peer: &PeerRecord) -> Result<()> {
+        self.write(|tx| save(tx, peer))
+    }
+
+    /// Saves a new pairing and announces it.
+    pub fn pair_peer(&self, new: &PeerRecord) -> Result<(PeerRecord, Event)> {
         self.write(|tx| {
-            tx.execute(
-                "INSERT INTO peers (id, name, paired_at, last_seen, addresses, permissions, roles, revoked)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-                 ON CONFLICT (id) DO UPDATE SET name = excluded.name, paired_at = excluded.paired_at,
-                     last_seen = excluded.last_seen, addresses = excluded.addresses,
-                     permissions = excluded.permissions, roles = excluded.roles, revoked = excluded.revoked",
-                params![
-                    peer.id.as_str(),
-                    peer.name,
-                    peer.paired_at.0,
-                    peer.last_seen.as_ref().map(|t| &t.0),
-                    to_json(&peer.addresses)?,
-                    to_json(&peer.permissions)?,
-                    to_json(&peer.roles)?,
-                    peer.revoked
-                ],
-            )?;
-            Ok(())
+            save(tx, new)?;
+            let paired = EventBody::DevicePaired { peer_id: new.id.clone(), name: new.name.clone() };
+            Ok((peer(tx, &new.id)?, append(tx, paired)?))
         })
     }
 
@@ -239,6 +229,27 @@ impl Db {
             Ok(out)
         })
     }
+}
+
+fn save(tx: &Transaction<'_>, peer: &PeerRecord) -> Outcome<()> {
+    tx.execute(
+        "INSERT INTO peers (id, name, paired_at, last_seen, addresses, permissions, roles, revoked)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, paired_at = excluded.paired_at,
+             last_seen = excluded.last_seen, addresses = excluded.addresses,
+             permissions = excluded.permissions, roles = excluded.roles, revoked = excluded.revoked",
+        params![
+            peer.id.as_str(),
+            peer.name,
+            peer.paired_at.0,
+            peer.last_seen.as_ref().map(|t| &t.0),
+            to_json(&peer.addresses)?,
+            to_json(&peer.permissions)?,
+            to_json(&peer.roles)?,
+            peer.revoked
+        ],
+    )?;
+    Ok(())
 }
 
 fn set_connected(tx: &Transaction<'_>, id: &PeerId, connected: bool) -> Outcome<Option<Event>> {

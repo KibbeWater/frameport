@@ -371,6 +371,14 @@ class WorkerConnection(Event):
 
 
 @dataclass(frozen=True, kw_only=True)
+class DevicePaired(Event):
+    """Repeats if a known device is paired again."""
+
+    peer_id: str
+    name: str
+
+
+@dataclass(frozen=True, kw_only=True)
 class ApprovalRequested(Event):
     approval_id: str
     label: str
@@ -400,6 +408,7 @@ _EVENTS: dict[str, type[Event]] = {
     "batch.finished": BatchFinished,
     "queue.changed": QueueChanged,
     "worker.connection": WorkerConnection,
+    "device.paired": DevicePaired,
     "approval.requested": ApprovalRequested,
     "approval.decided": ApprovalDecided,
 }

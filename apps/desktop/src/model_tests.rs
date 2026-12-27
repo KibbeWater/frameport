@@ -209,6 +209,22 @@ fn a_new_device_ends_the_pairing_code() {
 }
 
 #[test]
+fn a_known_device_that_pairs_again_ends_the_pairing_code() {
+    let device = crate::demo::devices().remove(0);
+    let mut model = online(vec![]);
+    model.devices = vec![device.clone()];
+    model.pairing = Some(PairingSession {
+        code: "12-34".into(),
+        expires_at: Timestamp::from_unix_millis(0),
+        addresses: vec![],
+    });
+    let paired = EventBody::DevicePaired { peer_id: device.id.clone(), name: device.name };
+    let effects = model.apply(event(11, paired));
+    assert_eq!((&model.pairing, &model.paired), (&None, &Some(device.id)));
+    assert!(methods(&effects).contains(&"devices.list".to_owned()));
+}
+
+#[test]
 fn an_import_from_the_library_saves_the_chosen_profile() {
     let mut model = online(vec![]);
     let spec = Preset::Preview.spec("draft".into());

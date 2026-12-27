@@ -57,6 +57,7 @@ If a finished video could not be delivered, for example because your disk is ful
 | `batch.finished` | The last job of a batch ends |
 | `queue.changed` | The queue is paused or resumed |
 | `worker.connection` | A worker connects or disconnects |
+| `device.paired` | A device was paired, on either side |
 | `approval.requested`, `approval.decided` | Someone has to approve something, or has decided |
 
 ```json

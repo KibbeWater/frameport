@@ -501,6 +501,27 @@
       "type": "object"
     },
     {
+      "description": "A device was paired, no matter which side showed the code. Repeats if a\nknown device is paired again.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "peer_id": {
+          "$ref": "#/$defs/PeerId"
+        },
+        "type": {
+          "const": "device.paired",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "peer_id",
+        "name"
+      ],
+      "type": "object"
+    },
+    {
       "properties": {
         "approval_id": {
           "$ref": "#/$defs/ApprovalId"
