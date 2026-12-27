@@ -1,0 +1,92 @@
+# Jobs and errors
+
+## States
+
+| State | Meaning |
+| --- | --- |
+| `queued` | Recorded. Its turn has not come |
+| `waiting_for_worker` | The chosen worker is not connected. The job starts when it returns |
+| `paused` | The queue is paused |
+| `transferring` | Inputs and profile content go to the worker |
+| `preparing` | The worker sets up the game |
+| `rendering` | The export runs |
+| `validating` | The worker checks the video |
+| `returning` | The video comes back and is checked again |
+| `cancelling` | The worker has been asked to stop |
+| `completed` | The files are in place. Final |
+| `failed` | Final, until you retry it |
+| `cancelled` | Final, until you retry it |
+
+A job is `completed` only after the video, report and log are complete, checked and in the output directory. The video appears last.
+
+## Files
+
+For `shot-001-v1.mp4` you get:
+
+- `shot-001-v1.mp4`, the video
+- `shot-001-v1.json`, the report: the manifest, measured media values, replaced settings and timing. `frameport schema report` prints its schema
+- `shot-001-v1.log`, the log of the attempt
+
+Existing files are never replaced. `DESTINATION_EXISTS` tells you what is in the way.
+
+## What is checked
+
+The video is decoded completely. Its size, frame rate, duration, frame count, codec and audio track are compared with the request. [The rule for frames](manifest.md#ticks-and-frames) allows 2 frames of difference. A video that does not match is not delivered.
+
+The check does not judge the picture. It cannot see a wrong camera or a missing shader.
+
+## Retries
+
+Failures that may go away, such as a crash or a lost connection, are repeated automatically. The setting `max_retries` limits this. It is 2 by default. The first pause is about 5 seconds and grows up to 5 minutes. Such an attempt shows up as a return to `queued`, not as `job.failed`.
+
+If a worker cannot say how an attempt ended, the job fails with `OUTCOME_UNKNOWN`. Frameport does not repeat it by itself, because the first attempt might still be running.
+
+`frameport jobs retry JOB_ID` starts a new attempt with the same inputs and the same profile revision. To change something, submit a new shot.
+
+If a finished video could not be written to your disk, the worker keeps it for 7 days. `retry` or `jobs fetch` then delivers it without rendering again.
+
+## Events
+
+`frameport watch` and the [local API](local-api.md) report changes as events. `frameport schema event` prints the schema.
+
+| Type | Sent when |
+| --- | --- |
+| `job.state` | A job changes its state |
+| `job.progress` | Bytes or frames advance. At most twice per second. Not stored |
+| `job.completed`, `job.failed`, `job.cancelled` | A job ends |
+| `batch.finished` | The last job of a batch ends |
+| `queue.changed` | The queue is paused or resumed |
+| `worker.connection` | A worker connects or disconnects |
+| `approval.requested`, `approval.decided` | Someone has to approve something, or has decided |
+
+```json
+{"schema_version":1,"cursor":"evt_7","at":"2026-12-27T03:03:46.045Z","type":"job.completed","job_id":"job_1smmnb2j2tw7","attempt":1,"artifacts":{"video":"renders/shot-001-v1.mp4","report":"renders/shot-001-v1.json","log":"renders/shot-001-v1.log"}}
+```
+
+A `cursor` marks a place in the history. Pass it as `--after` to continue there. The history goes back 30 days. An older or unknown cursor gives `CURSOR_EXPIRED`. Then watch without a cursor. You first get every outcome that exists.
+
+`job.progress` repeats the cursor of an earlier event. Do not store it.
+
+## Errors
+
+Every error has a stable `code`, the `stage` in which it happened, a `message` for people and `retryable`. Some have `required` and `available`, or `details`.
+
+```json
+{"error":{"code":"NOT_FOUND","stage":"request","message":"Job job_missing was not found.","retryable":false}}
+```
+
+[The command reference](command-reference.md#error-codes) lists all codes and [exit codes](command-reference.md#exit-codes). These need an explanation:
+
+| Code | What to do |
+| --- | --- |
+| `EXTERNAL_ID_CONFLICT` | You changed a shot but kept its ID. Give it a new ID and filename |
+| `DESTINATION_EXISTS` | Move the file away, or choose a new filename |
+| `AUTHORIZATION_REQUIRED` | Approve the content [on the worker](pairing.md#approvals), then retry |
+| `PERMISSION_DENIED` | The worker's owner declined |
+| `RENDERER_UNAVAILABLE` | Look at `problems` in `frameport capabilities --json` |
+| `PROFILE_MISMATCH`, `DEPENDENCY_MISSING` | Run `frameport profiles diff` |
+| `OUTPUT_INVALID` | Read the differences in `details` and the log |
+| `OUTCOME_UNKNOWN` | Check the worker, then decide whether to retry |
+| `TIMEOUT` | Your own limit was reached. The render continues |
+
+`watch` and `jobs wait` translate the outcome into an exit code: 0 for completed, 7 for cancelled, 9 for failed and 10 for a mixed batch. A failed job always gives 9. The reason is in `error.code`.

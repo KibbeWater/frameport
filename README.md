@@ -1,7 +1,86 @@
 # Frameport
 
-Frameport renders Minecraft Flashback shots on a paired computer and returns verified footage to the machine you edit on. Agents and scripts drive it through a local CLI. A desktop app handles pairing, profiles and the queue.
+Frameport renders shots from Minecraft [Flashback](https://modrinth.com/mod/flashback) replays in the background, on this computer or on another one that you own.
 
-**Status:** early development. There are no installers yet.
+You describe a shot in a small JSON file and submit it. Frameport queues it, sends it to a worker, renders it, checks the finished video and puts the MP4 next to your project. The render continues when your terminal, script or AI agent goes away.
 
-See [the architecture overview](docs/architecture.md).
+```text
+$ frameport submit example/shot.json --worker desktop --output ./renders
+Submitted
+JOB               EXTERNAL ID          STATE   ATTEMPT  WORKER
+job_c8tgyvnajcqr  example-shot-001-v1  queued  1        peer_b0d532d8…
+Follow it with `frameport watch job_c8tgyvnajcqr`.
+```
+
+## Status
+
+Early development. There are no releases and no installers yet, so you build it from source.
+
+| Part | State |
+| --- | --- |
+| Queue, idempotent submission, events, delivery | Work with the simulated renderer, on macOS |
+| Pairing, remote rendering, approvals | Tested between two services on one Mac. Not yet between two computers |
+| Flashback renderer and bridge mod | Written. The launch and the protocol have tests. No automated test renders a real video |
+| Same frames as an export made by hand in Flashback | Not verified |
+| Windows | Written. Not tested yet |
+| Desktop app | Written. Runs from source |
+| Installers and automatic updates | Not available |
+
+[Compatibility](docs/compatibility.md) says exactly what was tested.
+
+## Quick start
+
+You need [Rust](https://rustup.rs) and a C compiler. You do not need Minecraft for this. The simulated renderer draws a test pattern.
+
+```sh
+git clone https://github.com/KibbeWater/frameport.git
+cd frameport
+cargo build --release -p frameport-cli
+export PATH="$PWD/target/release:$PATH"
+
+cd examples
+frameport settings set simulated_renderer true
+frameport profiles save profile.json
+frameport submit shot.json --worker local --output ./renders
+frameport watch JOB_ID
+```
+
+Take `JOB_ID` from the output of `submit`. [The quick start](docs/quickstart.md) explains each step and continues with real footage.
+
+## For AI agents
+
+```sh
+frameport skills install
+```
+
+This installs a skill for Codex and Claude Code into the current project. An agent can then submit shots, work on something else and use each video when it is ready. There is also an [MCP server](docs/agents.md#mcp).
+
+## Documentation
+
+| Page | Content |
+| --- | --- |
+| [Quick start](docs/quickstart.md) | From source to the first video |
+| [Command line](docs/cli.md) | How the commands fit together. [Every command and flag](docs/command-reference.md) |
+| [Agents](docs/agents.md) | Skill, MCP, scripts and Python |
+| [Manifest](docs/manifest.md) | Shots, batches, ticks and frames |
+| [Extensions](docs/extensions.md) | Extra data for a renderer |
+| [Jobs and errors](docs/jobs.md) | States, retries, error codes |
+| [Profiles](docs/profiles.md) | Mods, shaders, game settings and export settings |
+| [Pairing](docs/pairing.md) | Use another computer as a worker |
+| [Security and privacy](docs/privacy.md) | What is sent, to whom and when |
+| [Simulated worker](docs/simulated-worker.md) | Test without Minecraft |
+| [Troubleshooting](docs/troubleshooting.md) | Common problems |
+| [Compatibility](docs/compatibility.md) | Versions and what was tested |
+| [Local API](docs/local-api.md) | For programs that talk to the service directly |
+| [Architecture](docs/architecture.md) | How the code is organized |
+| [Bridge protocol](docs/bridge-protocol.md), [updates](docs/updates.md) | Design details |
+
+## Contributing and security
+
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test. Report a vulnerability as [SECURITY.md](SECURITY.md) describes, not in a public issue.
+
+## Licence
+
+[MIT](LICENSE). [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists the packages in the programs.
+
+Frameport is not affiliated with Mojang, Microsoft or the authors of Flashback. It contains neither Minecraft nor Flashback. You need your own copies.

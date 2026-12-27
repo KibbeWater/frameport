@@ -1,0 +1,114 @@
+# Profiles
+
+A profile says how the game looks and how the video is exported: Minecraft version, mods, shader, resource packs, game settings and export settings. Shots name a profile. Workers get exactly what it says.
+
+## Revisions
+
+Each change to a profile makes a new revision with its own digest. A submitted job keeps the revision it started with. Later changes do not affect it.
+
+```sh
+frameport profiles list
+frameport profiles show example --json
+```
+
+```text
+NAME     REVISION  MINECRAFT  MODS  EXPORT
+example  1         26.3       0     540x960 at 15 fps
+preview  1         26.3       0     540x960 at 15 fps
+teaser   1         26.3       0     1080x1920 at 60 fps
+```
+
+## Create one
+
+```sh
+frameport profiles create --preset preview
+frameport profiles create --preset cinematic teaser
+```
+
+| Preset | Size | Rate | Bitrate |
+| --- | --- | --- | --- |
+| `preview` | 540 by 960 | 15 fps | 8 Mbit/s |
+| `cinematic` | 1080 by 1920 | 60 fps | 32 Mbit/s |
+
+To edit a profile as a file, take `spec` from `profiles show`, change it and save it:
+
+```sh
+frameport profiles show teaser --json | jq .spec > teaser.json
+frameport profiles save teaser.json
+```
+
+A saved file with the same name becomes the next revision. Unchanged content does not. `frameport schema profile` prints the schema.
+
+`frameport profiles delete NAME` deletes a profile that no unfinished job uses.
+
+## Content
+
+| Part | Notes |
+| --- | --- |
+| `runtime` | Minecraft, Fabric Loader and Java versions, and memory in MiB |
+| `mods` | Fabric mods, each with its exact file |
+| `shader` | An Iris shader pack, a preset of the pack and changed options |
+| `resource_packs` | The first one has the highest priority |
+| `game` | Render distance, graphics, clouds, particles and similar settings. An absent value keeps the game's default |
+| `export` | Size, rate, bitrate, codec, encoder, audio, warm-up frames, supersampling |
+| `config_files` | Text files below `config/`, and `.txt` files in `shaderpacks/` |
+
+The shot decides about size, rate and audio. The profile's values are defaults for tools that write shots.
+
+### Local files
+
+```sh
+frameport assets import my-mod.jar --kind mod --json
+frameport assets import my-shader.zip --kind shader --json
+frameport assets import my-pack --kind resource_pack --json
+```
+
+A JAR, a ZIP or an unpacked folder is checked and copied into Frameport's store. For a mod, the output has an `entry` that you put into `mods`.
+
+### Modrinth
+
+```sh
+frameport catalog search sodium --kind mod --minecraft 26.3
+frameport catalog resolve AANobbMI --minecraft 26.3 --json
+```
+
+`search` lists projects with their licence. `resolve` downloads one release with the mods it depends on, pins them by digest and prints entries for `mods`. These two commands are the only ones that [contact Modrinth](privacy.md#modrinth).
+
+Your licence to use a mod or shader is between you and its author. Sending a file to your own worker is still a copy.
+
+### Flashback
+
+Flashback is never sent, because its licence reserves all rights. It must be installed on the worker. The worker takes it from the installation in its `flashback` setting.
+
+## Compare and send
+
+```sh
+frameport profiles diff example --worker desktop
+frameport profiles sync example --worker desktop
+```
+
+```text
+Ready to render
+To transfer: 0 B. Needed on disk: 0 B. Free: 71.6 GiB.
+Substitutions:
+  simulated-h264 is used because the worker has no software encoder.
+```
+
+`diff` changes nothing. It lists missing files, needed approvals, other versions on the worker and replacements. `sync` sends what is missing and asks for approvals.
+
+You do not have to run `sync` before a render. A job sends what it needs. But with mods it helps, because the owner of the worker can approve them before the first job.
+
+With content that needs approval, `sync` ends with exit code 4:
+
+```text
+Not ready
+To transfer: 247 B. Needed on disk: 494 B. Free: 73.6 GiB.
+Needs approval on the worker:
+  examplemod 1.0.0, local file example-mod.jar, b3:ddb7bdc2b2296e4774944a85476da50d2c05d7309d923c7570804ce46623aac6
+```
+
+[Approvals](pairing.md#approvals) says how to go on.
+
+## Isolation
+
+The worker builds a separate game directory for each revision. It never writes to your normal Minecraft installation, and it does not copy your worlds, server list or account.

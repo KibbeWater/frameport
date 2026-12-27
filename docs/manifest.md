@@ -1,0 +1,118 @@
+# Manifest
+
+A manifest describes one shot or one batch. It is a JSON file. `frameport schema shot` and `frameport schema batch` print the exact schemas. They are also in [schemas/](../schemas).
+
+Frameport makes no creative choices. The camera, the tick range and the look come from you, or from the tool that writes the manifest.
+
+## Shot
+
+```json
+{
+  "schema_version": 1,
+  "external_id": "intro-shot-003-v2",
+  "renderer": "minecraft.flashback",
+  "profile": "cinematic",
+  "inputs": {
+    "replay": "replay.zip",
+    "editor_state": "shot-003.json"
+  },
+  "settings": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 60,
+    "start_tick": 400,
+    "end_tick": 520,
+    "audio": true
+  },
+  "output": {
+    "filename": "intro-shot-003-v2.mp4",
+    "format": "mp4"
+  }
+}
+```
+
+| Field | Rule |
+| --- | --- |
+| `schema_version` | 1 |
+| `external_id` | 1 to 200 printable characters. Your name for the shot |
+| `renderer` | `minecraft.flashback` or `frameport.simulated`. The same as in the profile |
+| `profile` | Name or ID of a saved [profile](profiles.md) |
+| `inputs.replay` | Flashback replay |
+| `inputs.editor_state` | Flashback editor state. It holds the camera work |
+| `settings.width`, `settings.height` | Even, 2 to 16384. A renderer may allow less |
+| `settings.fps` | 1 to 1000 |
+| `settings.start_tick`, `settings.end_tick` | The end is larger than the start |
+| `settings.audio` | `true` or `false` |
+| `settings.bitrate` | Optional. Bits per second. Otherwise the profile's value |
+| `settings.encoder` | Optional. An exact encoder name. It is never replaced silently |
+| `settings.initial_camera` | Optional. `x`, `y`, `z`, `yaw`, `pitch` before the first camera keyframe |
+| `output.filename` | A plain file name that ends in `.mp4` and is valid on macOS and Windows |
+| `output.format` | `mp4` |
+| `extensions` | Optional. See [extensions](extensions.md) |
+
+An unknown field inside `settings`, `inputs` or `output` is an error. An unknown field at the top level is ignored with a warning. A manifest can be up to 8 MiB.
+
+## Ticks and frames
+
+Minecraft runs at 20 ticks per second.
+
+- The start tick is included. The end tick is the boundary at which the shot stops.
+- Duration in seconds is `(end_tick - start_tick) / 20`.
+- The frame count is `duration × fps`, rounded to the nearest whole number.
+
+| Ticks | Rate | Duration | Frames |
+| --- | --- | --- | --- |
+| 40 to 120 | 60 fps | 4 s | 240 |
+| 40 to 120 | 15 fps | 4 s | 60 |
+| 400 to 520 | 60 fps | 6 s | 360 |
+
+The finished video is measured against this rule. It may differ by up to 2 frames. A larger difference fails the job with `OUTPUT_INVALID`.
+
+This is Frameport's own rule. The code is in `crates/core/src/manifest.rs`. **Whether it matches Flashback's own export frame for frame has not been verified.** In particular, Flashback may treat the end tick differently by a frame. The tolerance would hide that. If you need an exact cut, check the first and last frame.
+
+The end tick has to exist in the replay. `validate` does not open the replay, so it lists this under `unverified`. The bridge checks it before the export starts.
+
+## Input files
+
+Relative paths start at the directory of the manifest. They must stay inside it, also after following links. An absolute path may point anywhere.
+
+Frameport copies all inputs into its own store when you submit. You can change or delete the originals afterwards.
+
+## Identity
+
+`external_id` makes a submission safe to repeat. It counts within a project. The project is the directory of the manifest, or the value of `--project`.
+
+| You submit | Result |
+| --- | --- |
+| A new ID | A new job |
+| The same ID and the same content | The existing job, with `existing` set to `true` |
+| The same ID and other content | `EXTERNAL_ID_CONFLICT`, exit code 13 |
+
+The content is the manifest, the bytes of the input files and the revision of the profile. The paths of the inputs do not matter.
+
+Put a version in the ID and in the filename, such as `-v2`. Count it up when you change something. An existing file is never overwritten.
+
+## Batch
+
+```json
+{
+  "schema_version": 1,
+  "external_id": "intro-sequence-v2",
+  "shots": [ … ]
+}
+```
+
+`shots` holds at least one complete shot. All shots use the same profile. Every `external_id` and every `filename` occurs once. Upper and lower case count as equal in filenames.
+
+A batch is accepted completely or not at all. After that, each shot succeeds or fails by itself. [examples/batch.json](../examples/batch.json) is a complete batch.
+
+## Validate
+
+```sh
+frameport validate shot.json
+frameport validate shot.json --worker desktop --output ./renders
+```
+
+The first form needs no service. It checks the manifest and the input files. The second form also checks the profile, the worker, free space, permissions and files that are in the way.
+
+All problems are reported at once. `unverified` names what could not be checked.
