@@ -198,7 +198,7 @@ def main() -> None:
     print(json.dumps(frameport("capabilities"), indent=1), flush=True)
 
     def mod(path: Path) -> dict:
-        return frameport("assets", "import", path, "--kind", "mod")["entry"]
+        return frameport("assets", "import", path.resolve(), "--kind", "mod")["entry"]
 
     provider = mod(args.provider)
     profile = {
@@ -262,7 +262,7 @@ def main() -> None:
     if (out / "depth.mp4").is_file():
         depth(frames(out / "depth.mp4"))
 
-    shader = frameport("assets", "import", Path(__file__).parent / "shaders", "--kind", "shader")
+    shader = frameport("assets", "import", Path(__file__).resolve().parent / "shaders", "--kind", "shader")
     mods = [mod(path) for path in sorted((args.game / "profile-mods").glob("*.jar"))]
     content = shader.get("content", shader)
     save(
