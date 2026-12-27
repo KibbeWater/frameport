@@ -22,6 +22,7 @@ import argparse
 import json
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -81,20 +82,28 @@ def stage(
     """Collects one shot below ``root`` and returns its manifest.
 
     The paths in it are relative to ``root``. Pass that as ``base_dir``, also
-    for a batch of several shots. Files that do not exist may be left out.
+    for a batch of several shots. Files that do not exist may be left out. An
+    earlier directory of the same shot is replaced once everything was read.
     """
-    directory = root / name
-    scene = directory / "scene"
-    if directory.exists():
-        shutil.rmtree(directory)
-    scene.mkdir(parents=True)
-    shutil.copyfile(editor_state, directory / "camera.json")
-
-    assets = snapshot_cast(cast, scene) if cast else {}
-    for asset, path in (("set", blocks), ("actors", actors)):
-        if path and path.exists():
-            shutil.copyfile(path, scene / asset)
-            assets[asset] = asset
+    if not name or name in (".", "..") or any(c in name for c in "/\\:"):
+        raise ValueError("the name of a shot cannot be a path")
+    root.mkdir(parents=True, exist_ok=True)
+    target = root / name
+    if target.exists() and not {p.name for p in target.iterdir()} <= {"camera.json", "scene"}:
+        raise ValueError(f"{target} holds other files, so choose another name or --stage")
+    with tempfile.TemporaryDirectory(prefix=".staging-", dir=root) as building:
+        directory = Path(building) / name
+        scene = directory / "scene"
+        scene.mkdir(parents=True)
+        shutil.copyfile(editor_state, directory / "camera.json")
+        assets = snapshot_cast(cast, scene) if cast else {}
+        for asset, path in (("set", blocks), ("actors", actors)):
+            if path and path.exists():
+                shutil.copyfile(path, scene / asset)
+                assets[asset] = asset
+        if target.exists():
+            shutil.rmtree(target)
+        directory.replace(target)
     options = dict(options or {})
     if retain:
         # Only whether this file exists has a meaning.

@@ -141,6 +141,20 @@ def test_a_staged_shot_needs_nothing_from_this_computer(tool: Any, tmp_path: Pat
     assert (root / scene["assets"]["cast"]).read_bytes() == copied
     assert set(other["extensions"]["dev.frameport.scene"]["assets"]) == {"cast", "skin_0"}
 
+    # Staging again replaces a shot, but never a directory with other files.
+    stage("shot-002")
+    assert not (root / "shot-002/scene/cast.tsv").exists()
+    (root / "mine").mkdir()
+    (root / "mine/cast.tsv").write_text("precious")
+    for name in ("mine", "../wörk dir", str(work), ".."):
+        with pytest.raises(ValueError):
+            stage(name)
+    with pytest.raises(FileNotFoundError):
+        stage("shot-001", cast=work / "missing.tsv")
+    assert (root / "mine/cast.tsv").exists() and cast.exists()
+    assert (root / scene["assets"]["cast"]).read_bytes() == copied
+    assert not list(root.glob(".staging-*"))
+
 
 def test_a_broken_cast_is_explained(tool: Any, tmp_path: Path) -> None:
     (tmp_path / "scene").mkdir()
