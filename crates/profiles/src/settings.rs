@@ -10,7 +10,7 @@ use crate::{
     version::{self, Version},
 };
 use frameport_core::{
-    ErrorCode, Result,
+    ErrorCode, RENDERER_FLASHBACK, Result,
     profile::{GameSettings, ProfileSpec},
 };
 use serde_json::Value;
@@ -84,18 +84,11 @@ pub fn write_options(
     game: &GameSettings,
     minecraft: &str,
     packs: &[&str],
-) -> Result<(String, Vec<String>)> {
+) -> Result<String> {
     let minecraft = known_minecraft(minecraft)?;
     let mut out = Options::parse(base.options.as_deref().unwrap_or(""));
-    let mut warnings = Vec::new();
-
-    if out.get("version").is_none() {
-        match base.data_version {
-            Some(v) => out.0.insert(0, format!("version:{v}")),
-            None => warnings.push(
-                "The Minecraft data version is unknown, so the game may reset some options on its first start.".into(),
-            ),
-        }
+    if let Some(v) = base.data_version.filter(|_| out.get("version").is_none()) {
+        out.0.insert(0, format!("version:{v}"));
     }
     // Remembering a server serves no purpose in a rendering instance.
     out.remove("lastServer");
@@ -159,7 +152,7 @@ pub fn write_options(
         out.strings("incompatibleResourcePacks").into_iter().filter(|p| enabled.contains(p)).collect();
     out.set("resourcePacks", Value::from(enabled));
     out.set("incompatibleResourcePacks", Value::from(accepted));
-    Ok((out.0.join("\n") + "\n", warnings))
+    Ok(out.0.join("\n") + "\n")
 }
 
 fn pick<'a>(setting: &str, value: &str, table: &[(&str, &'a str)]) -> Result<&'a str> {
@@ -227,7 +220,15 @@ pub(crate) fn instance_files(
     let mut files = spec.config_files.clone();
     let packs: Vec<&str> =
         spec.resource_packs.iter().filter(|p| p.enabled).map(|p| pack_name(&p.content)).collect();
-    let (options, mut warnings) = write_options(base, &spec.game, &spec.runtime.minecraft, &packs)?;
+    let options = write_options(base, &spec.game, &spec.runtime.minecraft, &packs)?;
+    let mut warnings = Vec::new();
+    // The simulated renderer starts no game that could reset anything.
+    if spec.renderer == RENDERER_FLASHBACK && Options::parse(&options).get("version").is_none() {
+        warnings.push(
+            "The Minecraft data version is unknown, so the game may reset some options on its first start."
+                .into(),
+        );
+    }
     files.insert(OPTIONS_FILE.into(), options);
 
     if let Some(sodium) = base.sodium.as_deref().filter(|_| !files.contains_key(SODIUM_FILE)) {
@@ -276,8 +277,7 @@ mod tests {
             ),
             ..Default::default()
         };
-        let (text, warnings) = write_options(&base, &game(), "26.3", &["top.zip", "b.zip"]).unwrap();
-        assert!(warnings.is_empty());
+        let text = write_options(&base, &game(), "26.3", &["top.zip", "b.zip"]).unwrap();
         assert_eq!(
             text.lines().collect::<Vec<_>>(),
             [
@@ -303,7 +303,7 @@ mod tests {
     #[test]
     fn graphics_mode_depends_on_the_release() {
         let base = BaseConfig { data_version: Some(3463), ..Default::default() };
-        let (text, _) = write_options(&base, &game(), "1.20.1", &[]).unwrap();
+        let text = write_options(&base, &game(), "1.20.1", &[]).unwrap();
         assert!(text.starts_with("version:3463\n"));
         assert!(text.contains("\ngraphicsMode:2\n") && !text.contains("graphicsPreset"));
         let e = write_options(&base, &game(), "25w41a", &[]).unwrap_err();

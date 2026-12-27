@@ -1,5 +1,5 @@
 use crate::*;
-use frameport_core::profile::ContentSource;
+use frameport_core::{RENDERER_SIMULATED, profile::ContentSource};
 use frameport_profiles::{
     Activation, ActiveInstance, InstalledContent, activate, active, prune, scan_installed,
     settings::BaseConfig,
@@ -56,6 +56,16 @@ impl Bench {
         let dirs = fs::read_dir(self.instances()).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir());
         dirs.filter(|p| !known.contains(&p.as_path())).count()
     }
+}
+
+#[test]
+fn only_a_game_needs_the_data_version() {
+    let mut bench = Bench::new();
+    bench.base.data_version = None;
+    let mut spec = starter(Starter::Preview);
+    assert_eq!(bench.run(&revision(spec.clone())).unwrap().warnings.len(), 1);
+    spec.renderer = RENDERER_SIMULATED.into();
+    assert_eq!(bench.run(&revision(spec)).unwrap().warnings, [] as [&str; 0]);
 }
 
 #[test]
