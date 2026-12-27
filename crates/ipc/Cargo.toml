@@ -5,15 +5,43 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [lints]
 workspace = true
 
+[features]
+# `testing::FakeHandler` for clients that need a service without running one.
+testing = []
+
 [dependencies]
 frameport-core.workspace = true
 async-trait.workspace = true
+directories.workspace = true
 futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 tracing.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.7", features = ["process"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+frameport-ipc = { path = ".", features = ["testing"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[[test]]
+name = "start"
+# Re-executes itself as the service, so it needs its own `main`.
+harness = false

@@ -1,0 +1,3 @@
+# core::Error carries its details inline. It is 152 bytes when gpui switches on
+# serde_json's insertion order. Errors are rare, so the size does not matter.
+large-error-threshold = 192

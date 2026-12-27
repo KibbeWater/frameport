@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [[bin]]
 name = "frameport"
@@ -16,11 +17,27 @@ workspace = true
 [dependencies]
 frameport-core.workspace = true
 frameport-ipc.workspace = true
+frameport-profiles.workspace = true
+frameport-net.workspace = true
 frameport-service.workspace = true
-anyhow.workspace = true
+async-trait.workspace = true
 clap.workspace = true
+include_dir = "0.7.4"
+rmcp = { version = "3.17.0", default-features = false, features = ["base64", "macros", "server", "transport-io"] }
+schemars.workspace = true
+semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
+zeroize = "1.9.2"
+
+[dev-dependencies]
+frameport-ipc = { workspace = true, features = ["testing"] }
+frameport-store.workspace = true
+futures.workspace = true
+jsonschema = { version = "0.67.0", default-features = false }
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "1.1.7", features = ["process"] }

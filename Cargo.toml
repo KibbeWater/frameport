@@ -10,6 +10,7 @@ edition = "2024"
 rust-version = "1.101"
 repository = "https://github.com/KibbeWater/frameport"
 publish = false
+license = "MIT"
 
 [workspace.dependencies]
 frameport-core = { path = "crates/core" }
@@ -41,7 +42,6 @@ time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"
 tokio = { version = "1.55", features = ["full"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 tokio-util = { version = "0.7", features = ["io", "codec", "rt"] }
-toml = "0.9"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
