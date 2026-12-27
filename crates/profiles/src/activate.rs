@@ -13,7 +13,7 @@
 use crate::{
     Limits,
     archive::{self, Kind},
-    diff::installed_mod,
+    diff::{installed_mod, own_mods},
     mods,
     objects::{InstalledContent, ObjectStore, hash_file, is_worker_provided, locate, pack_name, source},
     settings::{BaseConfig, instance_files},
@@ -171,6 +171,11 @@ fn plan(spec: &ProfileSpec, store: &dyn ObjectStore, installed: &[InstalledConte
         } else {
             Copy { to, from: find(&m.asset.digest, &m.id)?, digest: m.asset.digest.clone() }
         });
+    }
+    for own in own_mods(spec, installed) {
+        let own = own?;
+        let to = format!("mods/worker-{}.jar", own.id);
+        out.push(Copy { to, from: own.path.clone(), digest: own.digest.clone() });
     }
     for (folder, content) in enabled_packs(spec) {
         let name = pack_name(content);

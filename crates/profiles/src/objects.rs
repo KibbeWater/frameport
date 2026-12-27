@@ -105,6 +105,8 @@ pub fn pack_digest(content: &PackContent) -> Digest {
     }
 }
 
+pub(crate) const FLASHBACK_ID: &str = "flashback";
+
 pub(crate) fn is_worker_provided(asset: &AssetRef) -> bool {
     matches!(asset.source, ContentSource::WorkerProvided { .. })
 }

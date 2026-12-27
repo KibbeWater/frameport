@@ -34,7 +34,7 @@ use tokio::sync::{Mutex, mpsc, watch};
 
 /// The versions the bridge is built against.
 const MINECRAFT: &str = "26.3";
-const FLASHBACK: &str = "0.43.6";
+const FLASHBACK: &str = frameport_core::FLASHBACK_VERSION;
 const MIN_LOADER: &str = "0.19.5";
 const FLASHBACK_ID: &str = "flashback";
 /// Largest texture any supported GPU offers. Lowered once the game reports.

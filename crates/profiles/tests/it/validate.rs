@@ -152,6 +152,17 @@ fn worker_provided_mods_are_reported_as_unverified() {
     flashback.asset.source = ContentSource::WorkerProvided { label: "Flashback".into() };
     spec.mods.push(flashback);
     let report = check(&world, &spec);
-    assert!(report.valid && report.warnings.is_empty(), "{report:?}");
+    assert!(report.valid, "{report:?}");
+    // The profile does not name this one, so the worker takes its own copy.
+    assert_eq!(
+        report.warnings,
+        ["Fabric API is not in this profile. The worker's installed version will be used."]
+    );
     assert_eq!(report.unverified, ["What flashback requires can only be checked on the worker."]);
+
+    spec.mods.push(world.add_mod("helper", "1", r#","depends":{"fabric-api":">=0.1"}"#));
+    let report = check(&world, &spec);
+    assert!(report.valid && report.unverified[1].contains("helper needs fabric-api"), "{report:?}");
+    spec.renderer = RENDERER_SIMULATED.into();
+    assert_eq!(messages(&check(&world, &spec)), ["helper needs fabric-api. Add it to the profile's mods."]);
 }

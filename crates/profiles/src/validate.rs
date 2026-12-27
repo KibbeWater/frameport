@@ -2,7 +2,7 @@
 
 use crate::{
     Limits, PROFILE_SCHEMA_VERSION,
-    diff::config_bytes,
+    diff::{config_bytes, left_to_worker},
     mods::{self, ModMetadata},
     objects::{ObjectStore, is_worker_provided, pack_name, source},
     preflight, settings,
@@ -10,7 +10,7 @@ use crate::{
     version::{self, Predicate, Version},
 };
 use frameport_core::{
-    Digest, Error, ErrorCode, RENDERER_FLASHBACK, Result,
+    Digest, Error, ErrorCode, Result,
     manifest::ValidationReport,
     paths,
     profile::{ContentSource, EncoderPolicy, ModEntry, PackContent, ProfileSpec},
@@ -361,10 +361,10 @@ fn check_mods(spec: &ProfileSpec, facts: &Facts, report: &mut ValidationReport) 
         }
     }
     let enabled: Vec<&ModEntry> = spec.mods.iter().filter(|m| m.enabled).collect();
-    if spec.renderer == RENDERER_FLASHBACK && !enabled.iter().any(|m| m.id == "flashback") {
+    for (_, name) in left_to_worker(spec) {
         report
             .warnings
-            .push("Flashback is not in this profile. The worker's installed version will be used.".into());
+            .push(format!("{name} is not in this profile. The worker's installed version will be used."));
     }
 
     let mut available = Available::new();
@@ -455,6 +455,15 @@ fn check_dependency(
         // Fabric Loader bundles this one, in a version the profile cannot know.
         if id == "mixinextras" || id == "minecraft" {
             report.unverified.push(format!("{} needs {id} {wanted}, which was not checked.", m.id));
+            return;
+        }
+        // Fabric API is also known under its old ID.
+        let own_id = if id == "fabric" { "fabric-api" } else { id };
+        if left_to_worker(spec).any(|(own, _)| own == own_id) {
+            report.unverified.push(format!(
+                "{} needs {id} {wanted}. The worker's installed version was not checked.",
+                m.id
+            ));
             return;
         }
         let disabled = spec.mods.iter().any(|other| other.id == id);

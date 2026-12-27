@@ -1,8 +1,8 @@
 //! Compares a revision with what a worker has. Pure: nothing is read or changed.
 
-use crate::objects::{InstalledContent, is_worker_provided, pack_digest, pack_name, source};
+use crate::objects::{FLASHBACK_ID, InstalledContent, is_worker_provided, pack_digest, pack_name, source};
 use frameport_core::{
-    Digest, Error, ErrorCode, Result, Stage,
+    Digest, Error, ErrorCode, FLASHBACK_VERSION, RENDERER_FLASHBACK, Result, Stage,
     peer::{Grant, Permission, Permissions, RendererInfo},
     profile::{
         ApprovalNeed, AssetRef, ContentSource, DiffReport, EncoderPolicy, MissingAsset, ModEntry,
@@ -207,6 +207,41 @@ pub(crate) fn installed_mod<'a>(
     })
 }
 
+/// Mods every Flashback render needs, with their names.
+pub(crate) const RENDERER_MODS: [(&str, &str); 2] =
+    [(FLASHBACK_ID, "Flashback"), ("fabric-api", "Fabric API")];
+
+/// The mods from `RENDERER_MODS` that the profile leaves to the worker.
+pub(crate) fn left_to_worker(spec: &ProfileSpec) -> impl Iterator<Item = (&'static str, &'static str)> {
+    let needed = if spec.renderer == RENDERER_FLASHBACK { &RENDERER_MODS[..] } else { &[] };
+    needed.iter().copied().filter(|(id, _)| !mods(spec).any(|m| m.id == *id))
+}
+
+/// The worker's own copies of the mods that the profile leaves to it.
+pub(crate) fn own_mods<'a>(
+    spec: &ProfileSpec,
+    installed: &'a [InstalledContent],
+) -> impl Iterator<Item = Result<&'a InstalledContent>> {
+    left_to_worker(spec).map(|(id, name)| {
+        let Some(found) = installed.iter().find(|i| i.id == id) else {
+            return Err(problem(
+                ErrorCode::DependencyMissing,
+                format!("Install {name} in the Minecraft instance that the worker uses."),
+            ));
+        };
+        // Like the renderer, this ignores build metadata.
+        let core = found.version.split('+').next();
+        if id == FLASHBACK_ID && core != Some(FLASHBACK_VERSION) {
+            return Err(problem(
+                ErrorCode::ProfileMismatch,
+                format!("Install Flashback {FLASHBACK_VERSION} on the worker. It has another version."),
+            )
+            .versions(FLASHBACK_VERSION, &found.version));
+        }
+        Ok(found)
+    })
+}
+
 /// Reports what the worker needs before it can activate `revision`.
 pub fn diff(revision: &ProfileRevision, worker: &WorkerState) -> DiffReport {
     let spec = &revision.spec;
@@ -257,6 +292,17 @@ pub fn diff(revision: &ProfileRevision, worker: &WorkerState) -> DiffReport {
         }
     }
 
+    let mut own_bytes = 0;
+    // A renderer that is not ready explains by itself what its instance lacks.
+    if worker.renderers.iter().any(|r| r.id == spec.renderer && r.available) {
+        for own in own_mods(spec, &worker.installed) {
+            match own {
+                Ok(found) => own_bytes += found.size,
+                Err(e) => problems.push(e),
+            }
+        }
+    }
+
     check_runtime(spec, worker, &mut problems);
     check_export(spec, worker, &mut problems, &mut substitutions);
 
@@ -264,7 +310,8 @@ pub fn diff(revision: &ProfileRevision, worker: &WorkerState) -> DiffReport {
     let unchanged = worker.active.as_ref().is_some_and(|a| a.digest == revision.digest);
     // A new instance holds its own copy of everything the store holds, and the
     // worker keeps the revision with its text.
-    let instance_bytes: u64 = items(spec).iter().map(|i| i.size).sum::<u64>() + 2 * config_bytes(spec);
+    let instance_bytes: u64 =
+        items(spec).iter().map(|i| i.size).sum::<u64>() + own_bytes + 2 * config_bytes(spec);
     let required_bytes = transfer_bytes + if unchanged { 0 } else { instance_bytes };
     if worker.free_bytes < required_bytes {
         problems.push(

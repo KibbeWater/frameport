@@ -204,7 +204,7 @@ fn mods(spec: &ProfileSpec, model: &AppModel, cx: &App) -> Vec<AnyElement> {
         .collect();
     let import = Op::Import(Some(spec.name.clone()));
     let mut list = vec![if entries.is_empty() {
-        dim("No mods yet. Rendering needs at least Fabric API and Flashback.", cx)
+        dim("No mods yet. Flashback and Fabric API come from the worker's own installation.", cx)
     } else {
         rows(entries, cx)
     }];

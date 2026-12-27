@@ -10,12 +10,24 @@ struct Bench {
     world: World,
     home: TempDir,
     base: BaseConfig,
+    /// What every Flashback render takes from the worker's installation.
+    own: Vec<InstalledContent>,
 }
 
 impl Bench {
     fn new() -> Self {
         let base = BaseConfig { data_version: Some(4800), ..Default::default() };
-        Self { world: World::new(), home: tempfile::tempdir().unwrap(), base }
+        let home = tempfile::tempdir().unwrap();
+        let mods = home.path().join("source/mods");
+        write_tree(
+            &mods,
+            &[
+                ("Flashback-0.43.6.jar", &jar("flashback", "0.43.6", "")),
+                ("fabric-api.jar", &jar("fabric-api", "0.170.0+26.3", "")),
+            ],
+        );
+        let own = scan_installed(&mods, &Limits::default()).unwrap();
+        Self { world: World::new(), home, base, own }
     }
     fn instances(&self) -> PathBuf {
         self.home.path().join("instances")
@@ -33,7 +45,7 @@ impl Bench {
             revision,
             instances: &self.instances(),
             store: &self.world.store,
-            installed,
+            installed: &[installed, &self.own].concat(),
             base: &self.base,
             limits: &Limits::default(),
             authorize,
@@ -68,7 +80,7 @@ fn builds_a_complete_instance() {
     let mut mods: Vec<_> =
         fs::read_dir(instance.dir.join("mods")).unwrap().map(|e| e.unwrap().file_name()).collect();
     mods.sort();
-    assert_eq!(mods, ["iris.jar", "sodium.jar"]);
+    assert_eq!(mods, ["iris.jar", "sodium.jar", "worker-fabric-api.jar", "worker-flashback.jar"]);
     assert_eq!(read("config/demo.toml"), "a = 1\n");
     assert_eq!(
         read("config/iris.properties"),
@@ -195,6 +207,29 @@ fn worker_provided_mods_come_from_the_installation() {
     fs::write(copy, "changed").unwrap();
     assert_eq!(fs::read(source.path().join("flashback.jar")).unwrap(), data);
     assert_eq!(fs::read_dir(source.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn a_starter_profile_gets_the_installed_flashback() {
+    let mut bench = Bench::new();
+    let revision = revision(starter(Starter::Cinematic));
+    let instance = bench.run(&revision).unwrap();
+    let copy = instance.dir.join("mods/worker-flashback.jar");
+    assert_eq!(fs::read(&copy).unwrap(), jar("flashback", "0.43.6", ""));
+    assert!(instance.dir.join("mods/worker-fabric-api.jar").is_file());
+    assert_eq!(bench.run(&revision).unwrap(), instance);
+
+    // An update on the worker, or a lost file, needs a new instance.
+    fs::remove_file(&copy).unwrap();
+    let rebuilt = bench.run(&revision).unwrap();
+    assert_ne!(rebuilt.dir, instance.dir);
+    let newer = bench.home.path().join("source/mods/fabric-api.jar");
+    fs::write(newer, jar("fabric-api", "0.171.0+26.3", "")).unwrap();
+    bench.own = scan_installed(&bench.home.path().join("source/mods"), &Limits::default()).unwrap();
+    assert_ne!(bench.run(&revision).unwrap().dir, rebuilt.dir);
+
+    bench.own.retain(|i| i.id != "flashback");
+    assert_eq!(bench.run(&revision).unwrap_err().code, ErrorCode::DependencyMissing);
 }
 
 #[test]

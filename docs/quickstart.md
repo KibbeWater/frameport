@@ -90,7 +90,7 @@ evt_7  job_8nxk1ggk9kn3 completed renders/shot-001-v1.mp4
 
 This path has not been tested from start to finish yet. [Compatibility](compatibility.md) has the details.
 
-You need Minecraft 26.3 with Fabric Loader 0.19.5 or newer and Flashback 0.43.6, installed in Prism Launcher or the official launcher. Start this installation once in its launcher, so that all files are there. Frameport only reads it. It renders in its own copy.
+You need Minecraft 26.3 with Fabric Loader 0.19.5 or newer, Flashback 0.43.6 and Fabric API, installed in Prism Launcher or the official launcher. Start this installation once in its launcher, so that all files are there. Frameport only reads it. It renders in its own copy.
 
 1. Build the bridge mod from your own copy of Flashback. [bridge/README.md](../bridge/README.md) explains how. Put the result next to the `frameport` program, under the name `frameport-bridge.jar`.
 
@@ -108,6 +108,8 @@ You need Minecraft 26.3 with Fabric Loader 0.19.5 or newer and Flashback 0.43.6,
    ```sh
    frameport profiles create --preset cinematic
    ```
+
+   It does not need any mods. Frameport takes Flashback and Fabric API from the installation of step 2. `validate` says so in a warning.
 
 4. Write a manifest with the renderer `minecraft.flashback`, your replay and the editor state that Flashback saved. [Manifest](manifest.md) explains the fields.
 

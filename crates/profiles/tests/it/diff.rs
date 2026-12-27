@@ -9,9 +9,15 @@ use frameport_profiles::{
     transferable_assets,
 };
 
+fn own(id: &str, version: &str) -> InstalledContent {
+    let (digest, path) = (Digest::of(id.as_bytes()), PathBuf::new());
+    InstalledContent { id: id.into(), version: version.into(), digest, size: 10, path }
+}
+
 fn worker(spec: &ProfileSpec) -> WorkerState {
     let runtime = &spec.runtime;
     WorkerState {
+        installed: vec![own("flashback", "0.43.6"), own("fabric-api", "0.170.0+26.3")],
         free_bytes: 1 << 30,
         runtime: Some(InstalledRuntime {
             minecraft: [runtime.minecraft.clone()].into(),
@@ -49,7 +55,7 @@ fn from_empty_to_ready() {
     assert_eq!(report.missing.len(), 7);
     let wanted = transferable_assets(&revision.spec);
     assert_eq!(report.transfer_bytes, wanted.values().sum::<u64>());
-    assert_eq!(report.required_bytes, 2 * report.transfer_bytes);
+    assert_eq!(report.required_bytes, 2 * report.transfer_bytes + 20);
     assert_eq!(report.approvals.iter().map(|a| a.label.as_str()).collect::<Vec<_>>(), ["iris", "sodium"]);
     assert_eq!(report.problems, []);
 
@@ -122,6 +128,7 @@ fn worker_provided_content_is_never_transferred() {
                 size: 1,
                 path: PathBuf::new(),
             })
+            .chain([own("fabric-api", "1")])
             .collect();
         diff(&revision, &state)
     };
@@ -141,6 +148,25 @@ fn worker_provided_content_is_never_transferred() {
 }
 
 #[test]
+fn a_starter_profile_needs_an_installed_flashback() {
+    let revision = revision(starter(Starter::Cinematic));
+    let mut state = worker(&revision.spec);
+    assert!(diff(&revision, &state).ready);
+
+    state.installed = vec![own("flashback", "0.43.5")];
+    let report = diff(&revision, &state);
+    assert_eq!(codes(&report), [ErrorCode::ProfileMismatch, ErrorCode::DependencyMissing]);
+    assert_eq!(report.problems[0].available.as_deref(), Some("0.43.5"));
+
+    // A renderer that is not ready has said so already.
+    state.installed.clear();
+    state.renderers[0].available = false;
+    state.renderers[0].problems =
+        vec![Error::new(ErrorCode::DependencyMissing, Stage::Preflight, "No Flashback.")];
+    assert_eq!(codes(&diff(&revision, &state)).len(), 1);
+}
+
+#[test]
 fn incompatible_workers() {
     let mut spec = starter(Starter::Cinematic);
     let good = worker(&spec);
@@ -149,7 +175,7 @@ fn incompatible_workers() {
     spec.runtime.memory_mb = 16_384;
     spec.runtime.minecraft = "26.4".into();
     spec.runtime.java_major = 26;
-    let mut state = WorkerState { free_bytes: 0, ..good.clone() };
+    let mut state = WorkerState { free_bytes: 20, ..good.clone() };
     let report = diff(&revision(spec.clone()), &state);
     use ErrorCode::*;
     assert_eq!(
