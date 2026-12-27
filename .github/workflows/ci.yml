@@ -112,17 +112,24 @@ jobs:
         with:
           cache: rust-${{ matrix.os }}
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked --no-fail-fast
-      - run: cargo xtask schemas --check
-      - run: cargo xtask docs --check
+      # Later steps run even if one fails, so that one run shows every problem.
+      - if: ${{ !cancelled() }}
+        run: cargo test --locked --no-fail-fast
+      - if: ${{ !cancelled() }}
+        run: cargo xtask schemas --check
+      - if: ${{ !cancelled() }}
+        run: cargo xtask docs --check
       - name: Install the skill and render the documented example
+        if: ${{ !cancelled() }}
         run: |
           cargo build --locked -p frameport-cli
           packaging/smoke.sh target/debug/frameport${{ runner.os == 'Windows' && '.exe' || '' }}
       # In the same job, so that dependencies are built once. The crates it
       # uses were linted above, with their own features.
-      - run: cargo clippy --locked -p frameport-desktop --all-targets --no-deps -- -D warnings
-      - run: cargo test --locked -p frameport-desktop
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --locked -p frameport-desktop --all-targets --no-deps -- -D warnings
+      - if: ${{ !cancelled() }}
+        run: cargo test --locked -p frameport-desktop
 
   python:
     name: python (${{ matrix.os }}, ${{ matrix.python }})
