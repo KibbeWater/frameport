@@ -1,0 +1,149 @@
+use crate::*;
+use frameport_core::{RENDERER_SIMULATED, manifest::ValidationReport, profile::ContentSource};
+use frameport_profiles::{Facts, presets::default_runtime, validate};
+
+fn check(world: &World, spec: &ProfileSpec) -> ValidationReport {
+    validate(spec, &Facts::load(spec, &world.store, &Limits::default()).unwrap())
+}
+
+fn messages(report: &ValidationReport) -> Vec<&str> {
+    report.errors.iter().map(|e| e.message.as_str()).collect()
+}
+
+#[test]
+fn starters_are_valid_and_match_the_plan() {
+    for (kind, size, fps) in [(Starter::Preview, (540, 960), 15.0), (Starter::Cinematic, (1080, 1920), 60.0)]
+    {
+        let spec = starter(kind);
+        let report = validate(&spec, &Facts::default());
+        assert!(report.valid, "{report:?}");
+        assert_eq!(((spec.export.width, spec.export.height), spec.export.fps), (size, fps));
+    }
+}
+
+#[test]
+fn a_complete_profile_is_valid() {
+    let world = World::new();
+    let report = check(&world, &world.spec());
+    assert!(report.valid, "{report:?}");
+}
+
+#[test]
+fn names_ranges_and_paths() {
+    let mut spec = starter(Starter::Preview);
+    for bad in ["", " x", "a/b", "x.", "prof_abc", &"x".repeat(65), "a\nb"] {
+        spec.name = bad.into();
+        assert!(!validate(&spec, &Facts::default()).valid, "{bad:?}");
+    }
+    spec.name = "Café 2.0 final".into();
+    assert!(validate(&spec, &Facts::default()).valid);
+
+    spec.schema_version = 2;
+    spec.runtime.minecraft = "25w41a".into();
+    spec.runtime.fabric_loader = "latest".into();
+    spec.runtime.memory_mb = 10;
+    spec.game.render_distance = Some(64);
+    spec.game.entity_distance = Some(f64::NAN);
+    spec.game.graphics = Some("ultra".into());
+    spec.export.width = 541;
+    spec.export.fps = 0.0;
+    assert_eq!(validate(&spec, &Facts::default()).errors.len(), 9);
+
+    let mut spec = starter(Starter::Preview);
+    let text = String::new;
+    spec.config_files = [
+        ("config/ok/mod.toml".to_owned(), text()),
+        ("shaderpacks/Demo.zip.txt".to_owned(), text()),
+        ("options.txt".to_owned(), text()),
+        ("config/../mods/a.json".to_owned(), text()),
+        ("config/run.sh".to_owned(), text()),
+        ("shaderpacks/a/b.txt".to_owned(), text()),
+        ("mods/evil.jar".to_owned(), text()),
+        ("config/fabric_loader_dependencies.json".to_owned(), text()),
+        ("config/OK/mod.toml".to_owned(), text()),
+    ]
+    .into();
+    assert_eq!(validate(&spec, &Facts::default()).errors.len(), 7);
+}
+
+#[test]
+fn dependencies() {
+    let world = World::new();
+    let mut spec = starter(Starter::Preview);
+    spec.renderer = RENDERER_SIMULATED.into();
+    spec.runtime = default_runtime();
+    spec.mods = vec![
+        world.add_mod(
+            "top",
+            "1.0",
+            r#","depends":{"lib":["^1.0","^3.0"],"fabricloader":">=0.19","java":">=25","mixinextras":"*",
+                "alias":"*","minecraft":">=26.3- <26.4"}"#,
+        ),
+        world.add_mod("lib", "3.2+build", r#","provides":["alias"],"breaks":{"old":"<2"}"#),
+        world.add_mod("old", "2.0", ""),
+    ];
+    let report = check(&world, &spec);
+    assert!(report.valid, "{report:?}");
+    assert_eq!(report.unverified.len(), 1);
+
+    let mut broken = spec.clone();
+    broken.mods[1] = world.add_mod("lib", "2.0", r#","breaks":{"old":"2.x"}"#);
+    broken.runtime.java_major = 21;
+    let report = check(&world, &broken);
+    assert_eq!(
+        messages(&report),
+        [
+            "top needs alias. Add it to the profile's mods.",
+            "top needs a different version of java.",
+            "top needs a different version of lib.",
+            "lib does not work with old 2.0.",
+        ]
+    );
+    assert_eq!(report.errors[2].required.as_deref(), Some("^1.0 or ^3.0"));
+    assert_eq!(report.errors[2].available.as_deref(), Some("2.0"));
+
+    broken = spec.clone();
+    broken.mods[1].enabled = false;
+    broken.mods.push(broken.mods[2].clone());
+    let report = check(&world, &broken);
+    assert!(messages(&report).contains(&"old is listed more than once."));
+    assert!(messages(&report).contains(&"top needs lib, which is disabled in this profile."));
+    assert!(messages(&report).iter().any(|m| m.contains("Two files in mods")));
+
+    let mut lying = spec.clone();
+    lying.mods[2].id = "other".into();
+    assert!(messages(&check(&world, &lying)).contains(&"The JAR listed as other is a different mod."));
+}
+
+#[test]
+fn shader_selection() {
+    let world = World::new();
+    let mut spec = world.spec();
+    let shader = spec.shader.as_mut().unwrap();
+    shader.preset = Some("ULTRA".into());
+    shader.options.insert("QUALITY".into(), "9".into());
+    spec.mods[0].enabled = false;
+    let report = check(&world, &spec);
+    assert_eq!(
+        messages(&report),
+        [
+            "The shader pack needs Iris, which is disabled in this profile.",
+            "The shader pack has no preset called 'ULTRA'.",
+            "Shader option 'QUALITY' does not accept '9'.",
+        ]
+    );
+    spec.shader.as_mut().unwrap().enabled = false;
+    assert!(check(&world, &spec).valid);
+}
+
+#[test]
+fn worker_provided_mods_are_reported_as_unverified() {
+    let world = World::new();
+    let mut spec = world.spec();
+    let mut flashback = world.add_mod("flashback", "0.43.6", "");
+    flashback.asset.source = ContentSource::WorkerProvided { label: "Flashback".into() };
+    spec.mods.push(flashback);
+    let report = check(&world, &spec);
+    assert!(report.valid && report.warnings.is_empty(), "{report:?}");
+    assert_eq!(report.unverified, ["What flashback requires can only be checked on the worker."]);
+}
