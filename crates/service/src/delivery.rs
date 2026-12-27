@@ -20,13 +20,13 @@ use frameport_core::{
 };
 use frameport_store::{Change, Delivery, JobRecord, LogRole, Store, ensure_space};
 use std::{
-    io::ErrorKind,
+    io::{ErrorKind, SeekFrom},
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
     time::timeout,
 };
 
@@ -173,7 +173,8 @@ impl Shipment {
         for _ in 0..DOWNLOADS {
             let mut file = tokio::fs::File::options()
                 .create(true)
-                .append(true)
+                .write(true)
+                .truncate(false)
                 .open(temp)
                 .await
                 .map_err(|e| failed(&e))?;
@@ -182,6 +183,8 @@ impl Shipment {
                 file.set_len(0).await.map_err(|e| failed(&e))?;
                 have = 0;
             }
+            // Not opened for appending: Windows cannot shorten such a file.
+            file.seek(SeekFrom::Start(have)).await.map_err(|e| failed(&e))?;
             let report = |have| {
                 inner.progress.update(&job.id, job.attempt, |p| {
                     (p.bytes_received, p.bytes_to_receive) = (have, info.bytes);

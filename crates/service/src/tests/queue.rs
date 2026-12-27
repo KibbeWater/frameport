@@ -8,11 +8,9 @@ async fn a_submitted_shot_is_rendered_and_delivered() {
     let id = &submitted.jobs[0].id;
     let job = desk.completes(id).await;
 
-    let artifacts = Artifacts {
-        video: "renders/intro.mp4".into(),
-        report: "renders/intro.json".into(),
-        log: Some("renders/intro.log".into()),
-    };
+    let path = |name| Path::new("renders").join(name).to_str().unwrap().to_owned();
+    let artifacts =
+        Artifacts { video: path("intro.mp4"), report: path("intro.json"), log: Some(path("intro.log")) };
     assert_eq!(job.artifacts, Some(artifacts));
     assert_eq!(desk.delivered(), three("intro"));
     use JobState::*;
