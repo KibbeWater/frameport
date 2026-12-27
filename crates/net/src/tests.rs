@@ -19,7 +19,10 @@ use std::{
     collections::{HashMap, HashSet},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     pin::Pin,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering::SeqCst},
+    },
     task::{Context, Poll},
     time::Duration,
 };
@@ -239,6 +242,11 @@ fn card(name: &str, worker: bool) -> DeviceCard {
     DeviceCard { name: name.into(), roles: Roles { controller: !worker, worker } }
 }
 
+/// Stores nothing, for tests that only need the result.
+async fn kept(peer: PairedPeer) -> Result<PairedPeer> {
+    Ok(peer)
+}
+
 fn wrong(code: &str) -> String {
     let first = if code.starts_with('0') { '1' } else { '0' };
     format!("{first}{}", &code[1..])
@@ -251,8 +259,8 @@ async fn pairing_gives_both_sides_the_other_identity() {
     let (a, b) = (device(), device());
     let pending = b.node.pair_listen(card("Studio\u{202e} PC\n", true)).unwrap();
     let (code, address) = (pending.code.replace('-', " "), pending.addresses[0].clone());
-    let waiting = tokio::spawn(pending.wait());
-    let seen_by_a = soon(a.node.pair_connect(&address, &code, &card("Laptop", false))).await.unwrap();
+    let waiting = tokio::spawn(pending.wait(kept));
+    let seen_by_a = soon(a.node.pair_connect(&address, &code, &card("Laptop", false), kept)).await.unwrap();
     let seen_by_b = soon(waiting).await.unwrap().unwrap();
     assert_eq!(seen_by_a.id, *b.node.peer_id());
     assert_eq!((seen_by_a.name.as_str(), seen_by_a.roles.worker), ("Studio PC", true));
@@ -262,8 +270,51 @@ async fn pairing_gives_both_sides_the_other_identity() {
     assert_eq!(seen_by_b.address, a.address());
 
     // The code worked once.
-    let e = soon(a.node.pair_connect(&address, &code, &card("Laptop", false))).await.unwrap_err();
+    let e = soon(a.node.pair_connect(&address, &code, &card("Laptop", false), kept)).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::PairingFailed);
+}
+
+/// Slow enough for the other side to run ahead if nothing holds it back.
+async fn stored(peer: PairedPeer, done: &AtomicBool) -> Result<PairedPeer> {
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    done.store(true, SeqCst);
+    Ok(peer)
+}
+
+#[tokio::test]
+async fn both_sides_wait_until_the_other_one_stored_the_pairing() {
+    let (a, b) = (device(), device());
+    let pending = b.node.pair_listen(card("PC", true)).unwrap();
+    let (code, address) = (pending.code.clone(), pending.addresses[0].clone());
+    let (by_a, by_b) = (AtomicBool::new(false), AtomicBool::new(false));
+    let listen = async {
+        pending.wait(|peer| stored(peer, &by_b)).await.unwrap();
+        assert!(by_a.load(SeqCst), "the listening device must not call yet");
+    };
+    let connect = async {
+        let store = |peer| {
+            assert!(by_b.load(SeqCst), "the connecting device must not call yet");
+            stored(peer, &by_a)
+        };
+        a.node.pair_connect(&address, &code, &card("Laptop", false), store).await.unwrap();
+    };
+    soon(async { tokio::join!(listen, connect) }).await;
+}
+
+#[tokio::test]
+async fn a_pairing_that_cannot_be_saved_fails_on_both_sides() {
+    let (a, b) = (device(), device());
+    let pending = b.node.pair_listen(card("PC", true)).unwrap();
+    let (code, address) = (pending.code.clone(), pending.addresses[0].clone());
+    let full = || Error::new(ErrorCode::InsufficientDisk, Stage::Preflight, "The disk is full.");
+    let listen = pending.wait(|_| async { Err::<(), _>(full()) });
+    let laptop = card("Laptop", false);
+    let connect = a.node.pair_connect(&address, &code, &laptop, kept);
+    let (listened, connected) = soon(async { tokio::join!(listen, connect) }).await;
+    assert_eq!(listened.unwrap_err(), full());
+    let e = connected.unwrap_err();
+    assert_eq!(e.code, ErrorCode::PairingFailed);
+    assert!(e.message.contains("could not save"), "{}", e.message);
 }
 
 #[tokio::test]
@@ -271,14 +322,16 @@ async fn three_wrong_codes_end_the_session() {
     let (a, b) = (device(), device());
     let pending = b.node.pair_listen(card("PC", true)).unwrap();
     let (code, address) = (pending.code.clone(), pending.addresses[0].clone());
-    let waiting = tokio::spawn(pending.wait());
+    let waiting = tokio::spawn(pending.wait(kept));
     for left in ["2 attempts", "One attempt", "new code"] {
-        let e = soon(a.node.pair_connect(&address, &wrong(&code), &card("Laptop", false))).await.unwrap_err();
+        let e = soon(a.node.pair_connect(&address, &wrong(&code), &card("Laptop", false), kept))
+            .await
+            .unwrap_err();
         assert_eq!(e.code, ErrorCode::PairingFailed);
         assert!(e.message.contains(left), "{}", e.message);
     }
     assert_eq!(soon(waiting).await.unwrap().unwrap_err().code, ErrorCode::PairingFailed);
-    let e = soon(a.node.pair_connect(&address, &code, &card("Laptop", false))).await.unwrap_err();
+    let e = soon(a.node.pair_connect(&address, &code, &card("Laptop", false), kept)).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::PairingFailed);
 }
 
@@ -287,7 +340,7 @@ async fn abandoned_guesses_count() {
     let (a, b) = (device(), device());
     let pending = b.node.pair_listen(card("PC", true)).unwrap();
     let address: SocketAddr = pending.addresses[0].parse().unwrap();
-    let waiting = tokio::spawn(pending.wait());
+    let waiting = tokio::spawn(pending.wait(kept));
     for _ in 0..3 {
         let tls = tls::client_config(&a.identity, Policy::AnyKey, ALPN_PAIR, &config()).unwrap();
         let connection = a.node.0.endpoint.connect_with(tls, address, "x.invalid").unwrap().await.unwrap();
@@ -313,18 +366,18 @@ async fn code_expires_and_can_be_cancelled() {
     let b = device();
     let pending = b.node.pair_listen(card("PC", true)).unwrap();
     let started = tokio::time::Instant::now();
-    let e = pending.wait().await.unwrap_err();
+    let e = pending.wait(kept).await.unwrap_err();
     assert!(e.message.contains("expired"));
     assert_eq!(started.elapsed().as_secs(), 120);
 
     let pending = b.node.pair_listen(card("PC", true)).unwrap();
     b.node.pair_cancel();
-    assert_eq!(pending.wait().await.unwrap_err().code, ErrorCode::Cancelled);
+    assert_eq!(pending.wait(kept).await.unwrap_err().code, ErrorCode::Cancelled);
 
     let first = b.node.pair_listen(card("PC", true)).unwrap();
     let second = b.node.pair_listen(card("PC", true)).unwrap();
     // Dropping the replaced code leaves the new one alone.
-    assert_eq!(first.wait().await.unwrap_err().code, ErrorCode::Cancelled);
+    assert_eq!(first.wait(kept).await.unwrap_err().code, ErrorCode::Cancelled);
     assert!(b.node.0.pairing.is_open());
     drop(second);
     assert!(!b.node.0.pairing.is_open());
@@ -354,32 +407,34 @@ async fn relay_with_the_right_code_fails() {
     let (a, b, mallory) = (device(), device(), device());
     let pending = b.node.pair_listen(card("PC", true)).unwrap();
     let (code, target) = (pending.code.clone(), pending.addresses[0].parse().unwrap());
-    let mut waiting = tokio::spawn(pending.wait());
+    let mut waiting = tokio::spawn(pending.wait(kept));
     let server = tls::server_config(&mallory.identity, Policy::AnyKey, &[ALPN_PAIR], &config()).unwrap();
     let listener = quinn::Endpoint::server(server, (Ipv4Addr::LOCALHOST, 0).into()).unwrap();
     let address = listener.local_addr().unwrap().to_string();
     tokio::spawn(relay(mallory.node.0.clone(), listener, target));
 
-    let e = soon(a.node.pair_connect(&address, &code, &card("Laptop", false))).await.unwrap_err();
+    let e = soon(a.node.pair_connect(&address, &code, &card("Laptop", false), kept)).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::PairingFailed);
     assert!(e.message.contains("The code is wrong"), "{}", e.message);
     assert!(timeout(Duration::from_millis(50), &mut waiting).await.is_err(), "listener must not pair");
 
     // The honest device can still pair directly.
-    soon(a.node.pair_connect(&target.to_string(), &code, &card("Laptop", false))).await.unwrap();
+    soon(a.node.pair_connect(&target.to_string(), &code, &card("Laptop", false), kept)).await.unwrap();
     assert_eq!(soon(waiting).await.unwrap().unwrap().id, *a.node.peer_id());
 }
 
 #[tokio::test]
 async fn pairing_needs_a_shown_code() {
     let (a, b) = (device(), device());
-    let e = soon(a.node.pair_connect(&b.address(), "1234-5678", &card("Laptop", false))).await.unwrap_err();
+    let e =
+        soon(a.node.pair_connect(&b.address(), "1234-5678", &card("Laptop", false), kept)).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::PairingFailed);
     assert!(e.message.contains("not showing"), "{}", e.message);
-    let e = a.node.pair_connect(&b.address(), "12", &card("Laptop", false)).await.unwrap_err();
+    let e = a.node.pair_connect(&b.address(), "12", &card("Laptop", false), kept).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidInput);
     let _pending = a.node.pair_listen(card("Laptop", false)).unwrap();
-    let e = soon(a.node.pair_connect(&a.address(), "1234-5678", &card("Laptop", false))).await.unwrap_err();
+    let e =
+        soon(a.node.pair_connect(&a.address(), "1234-5678", &card("Laptop", false), kept)).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidInput);
 }
 
@@ -632,7 +687,7 @@ async fn protocol_mismatch_names_both_versions() {
 
     let pending = b.node.pair_listen(card("PC", true)).unwrap();
     let (code, address) = (pending.code.clone(), pending.addresses[0].clone());
-    let e = soon(a.node.pair_connect(&address, &code, &card("Laptop", false))).await.unwrap_err();
+    let e = soon(a.node.pair_connect(&address, &code, &card("Laptop", false), kept)).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::ProtocolMismatch);
 }
 
@@ -719,8 +774,8 @@ async fn dual_stack_socket_shows_plain_ipv4() {
     let b = device();
     let pending = b.node.pair_listen(card("PC", true)).unwrap();
     let (code, address) = (pending.code.clone(), pending.addresses[0].clone());
-    let waiting = tokio::spawn(pending.wait());
-    let peer = soon(a.node.pair_connect(&address, &code, &card("Laptop", false))).await.unwrap();
+    let waiting = tokio::spawn(pending.wait(kept));
+    let peer = soon(a.node.pair_connect(&address, &code, &card("Laptop", false), kept)).await.unwrap();
     assert_eq!(peer.address, address);
     let expected = SocketAddr::from((Ipv4Addr::LOCALHOST, a.node.port().unwrap())).to_string();
     assert_eq!(soon(waiting).await.unwrap().unwrap().address, expected);
@@ -798,7 +853,7 @@ async fn pairing_works_over_ipv6_while_another_host_is_stuck() {
     let b = device_with(Identity::generate().unwrap(), any());
     let pending = b.node.pair_listen(card("PC", true)).unwrap();
     let code = pending.code.clone();
-    let waiting = tokio::spawn(pending.wait());
+    let waiting = tokio::spawn(pending.wait(kept));
     let at = |ip: IpAddr| SocketAddr::new(ip, b.node.port().unwrap()).to_string();
 
     // Finishes the handshake and then says nothing, as often as it may.
@@ -812,7 +867,7 @@ async fn pairing_works_over_ipv6_while_another_host_is_stuck() {
     assert_eq!(stuck.len(), 8);
 
     let address = at(Ipv6Addr::LOCALHOST.into());
-    let peer = soon(a.node.pair_connect(&address, &code, &card("Laptop", false))).await.unwrap();
+    let peer = soon(a.node.pair_connect(&address, &code, &card("Laptop", false), kept)).await.unwrap();
     assert_eq!((peer.id, peer.address), (b.node.peer_id().clone(), address));
     assert_eq!(soon(waiting).await.unwrap().unwrap().id, *a.node.peer_id());
 }

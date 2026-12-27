@@ -99,6 +99,14 @@ impl Pair {
         pair
     }
 
+    /// Revokes the pairing on both sides.
+    async fn part(&self) {
+        for device in [&self.desk, &self.studio] {
+            let known: Vec<PeerRecord> = device.call(Request::DevicesList).await;
+            let _: Empty = device.call(Request::DevicesRevoke { peer_id: known[0].id.clone() }).await;
+        }
+    }
+
     async fn connects(&self, wanted: bool) {
         soon(async {
             loop {
@@ -262,4 +270,21 @@ async fn the_inputs_of_the_next_shot_are_sent_during_a_render() {
     assert_eq!(pair.desk.job(&next.id).await.state, JobState::Queued);
     let _: Job = pair.desk.call(Request::JobsCancel { job_id: running.id }).await;
     pair.desk.completes(&next.id).await;
+}
+
+#[tokio::test]
+async fn a_shot_can_be_sent_as_soon_as_pairing_is_done() {
+    let pair = Pair::new().await;
+    pair.part().await;
+    let session: PairingSession = pair.studio.call(Request::DevicesPairListen).await;
+    let held = pair.studio.service.inner().network.hold().await;
+    let address = pair.cable.address.to_string();
+    let connect = pair.desk.call(Request::DevicesPairConnect { address, code: session.code });
+    tokio::pin!(connect);
+    let early = timeout(Duration::from_millis(500), &mut connect).await;
+    assert!(early.is_err(), "pairing is done before the worker trusts this device");
+    drop(held);
+    let _: PeerRecord = connect.await;
+    let job = pair.submit(shot("intro")).await;
+    pair.desk.completes(&job.id).await;
 }

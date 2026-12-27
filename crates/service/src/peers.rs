@@ -102,6 +102,12 @@ impl Network {
         errors.values().filter(|e| e.code != ErrorCode::WorkerUnavailable).cloned().collect()
     }
 
+    /// Holds back every change of the transport and of trust.
+    #[cfg(test)]
+    pub async fn hold(&self) -> impl Drop + '_ {
+        self.transport.lock().await
+    }
+
     pub async fn close(&self) {
         let mut transport = self.transport.lock().await;
         self.close_node(&mut transport).await;
@@ -260,8 +266,10 @@ impl Inner {
     }
 
     pub async fn pair_connect(self: &Arc<Self>, address: &str, code: &str) -> Result<PeerRecord> {
-        let paired = self.node().await?.pair_connect(address, code, &self.card()).await?;
-        self.trust(paired).await
+        let store = |paired| self.store_peer(paired);
+        let peer = self.node().await?.pair_connect(address, code, &self.card(), store).await?;
+        self.use_peer(&peer).await;
+        Ok(peer)
     }
 
     pub fn pair_cancel(&self) {
@@ -270,7 +278,8 @@ impl Inner {
         }
     }
 
-    async fn trust(self: &Arc<Self>, paired: PairedPeer) -> Result<PeerRecord> {
+    /// Saves a paired device and accepts its calls from now on.
+    async fn store_peer(&self, paired: PairedPeer) -> Result<PeerRecord> {
         let PairedPeer { id, name, roles, address } = paired;
         let known = self.devices().await?.into_iter().find(|p| p.id == id && !p.revoked);
         let record = PeerRecord {
@@ -279,25 +288,32 @@ impl Inner {
             name: if name.eq_ignore_ascii_case(LOCAL) { format!("{name} (paired)") } else { name },
             paired_at: Timestamp::now(),
             last_seen: Some(Timestamp::now()),
-            addresses: vec![address.clone()],
+            addresses: vec![address],
             permissions: known.map_or_else(Permissions::default, |k| k.permissions),
             revoked: false,
             connected: false,
             roles,
         };
+        // Held so that `apply_network` cannot bring back an older answer.
+        let _unchanged = self.network.transport.lock().await;
         let saved = self.with_store(move |s| {
             s.db.save_peer(&record)?;
             s.db.peer(&record.id)
         });
         let saved = saved.await?;
-        // Start afresh in case the other device refused this one before.
-        lock(&self.network.errors).remove(&id);
-        self.apply_network(true).await;
-        if let Some(remote) = self.network.remote(&id) {
-            remote.retry_now(Some(address));
-        }
-        self.start_lane(WorkerTarget::Peer(id));
+        self.network.directory.set(id, PeerStatus::Trusted);
         Ok(saved)
+    }
+
+    /// Starts to call a device that has stored the pairing too.
+    async fn use_peer(self: &Arc<Self>, peer: &PeerRecord) {
+        // Start afresh in case the other device refused this one before.
+        lock(&self.network.errors).remove(&peer.id);
+        self.apply_network(true).await;
+        if let Some(remote) = self.network.remote(&peer.id) {
+            remote.retry_now(peer.addresses.first().cloned());
+        }
+        self.start_lane(WorkerTarget::Peer(peer.id.clone()));
     }
 
     pub async fn revoke(self: &Arc<Self>, peer: PeerId) -> Result<()> {
@@ -348,12 +364,8 @@ impl Inner {
 }
 
 async fn finish_pairing(inner: Arc<Inner>, pending: PendingPairing) {
-    match pending.wait().await {
-        Ok(paired) => {
-            if let Err(e) = inner.trust(paired).await {
-                tracing::error!(code = ?e.code, "a paired device could not be saved: {e}");
-            }
-        }
+    match pending.wait(|paired| inner.store_peer(paired)).await {
+        Ok(peer) => inner.use_peer(&peer).await,
         Err(e) => tracing::info!(code = ?e.code, "pairing ended: {e}"),
     }
 }

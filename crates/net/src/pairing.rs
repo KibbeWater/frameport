@@ -14,9 +14,13 @@
 //!                       <-   Hello, share
 //! proof                 ->   checks proof, uses up the code
 //!                       <-   proof, name and roles
-//! name and roles        ->   paired
-//! paired                <-   end of stream
+//! name and roles        ->   stores the pairing
+//! stores the pairing    <-   end of stream, or an error
+//! closes the connection ->   paired
 //! ```
+//!
+//! Each side starts to call the other one only when that one has stored the
+//! pairing. An earlier call would be refused like one from a stranger.
 
 use crate::{
     node::{Inner, Node, remote_identity, show_address},
@@ -53,7 +57,7 @@ pub struct DeviceCard {
     pub roles: Roles,
 }
 
-/// A device that proved it knows the code. Store it as trusted.
+/// A device that proved it knows the code.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PairedPeer {
     pub id: PeerId,
@@ -78,7 +82,15 @@ struct Session {
     card: DeviceCard,
     attempts_left: u32,
     expires: Instant,
-    outcome: oneshot::Sender<Result<PairedPeer>>,
+    outcome: oneshot::Sender<Result<Confirmed>>,
+}
+
+/// The listening side of a successful exchange, before it is stored.
+struct Confirmed {
+    peer: PairedPeer,
+    connection: Connection,
+    /// Whether the peer was stored. The other device waits for this.
+    stored: oneshot::Sender<bool>,
 }
 
 struct Attempt {
@@ -139,14 +151,30 @@ pub struct PendingPairing {
     pub addresses: Vec<String>,
     id: u64,
     expires: Instant,
-    outcome: oneshot::Receiver<Result<PairedPeer>>,
+    outcome: oneshot::Receiver<Result<Confirmed>>,
     node: Arc<Inner>,
 }
 
 impl PendingPairing {
     /// Resolves when a device paired, the code expired, too many guesses
     /// failed, or pairing was cancelled.
-    pub async fn wait(mut self) -> Result<PairedPeer> {
+    ///
+    /// `store` has to make the device trusted, in the directory too. The other
+    /// device hears of success only after that. Its calls are accepted from
+    /// then on, and it accepts calls once this returns.
+    pub async fn wait<T, F: Future<Output = Result<T>>>(
+        mut self,
+        store: impl FnOnce(PairedPeer) -> F,
+    ) -> Result<T> {
+        let Confirmed { peer, connection, stored } = self.confirmed().await?;
+        let result = store(peer).await;
+        let _ = stored.send(result.is_ok());
+        // `respond` closes it if the other device does not.
+        connection.closed().await;
+        result
+    }
+
+    async fn confirmed(&mut self) -> Result<Confirmed> {
         tokio::select! {
             r = &mut self.outcome => return r.unwrap_or_else(|_| Err(lost_at_end())),
             () = tokio::time::sleep_until(self.expires) => {}
@@ -199,11 +227,19 @@ impl Node {
         self.0.pairing.cancel();
     }
 
-    /// Pairs with the device at `address` using the code it shows.
+    /// Pairs with the device at `address` using the code it shows. The other
+    /// device has stored this one when `store` is called, see
+    /// [`PendingPairing::wait`].
     ///
-    /// If the connection drops at the very end, the other device may already
-    /// have stored this one. Pairing again is safe.
-    pub async fn pair_connect(&self, address: &str, code: &str, card: &DeviceCard) -> Result<PairedPeer> {
+    /// If the connection drops at the very end, or `store` fails, the other
+    /// device may already have stored this one. Pairing again is safe.
+    pub async fn pair_connect<T, F: Future<Output = Result<T>>>(
+        &self,
+        address: &str,
+        code: &str,
+        card: &DeviceCard,
+        store: impl FnOnce(PairedPeer) -> F,
+    ) -> Result<T> {
         let code: String = code.chars().filter(|c| !matches!(c, '-' | ' ')).collect();
         if code.len() != CODE_DIGITS || !code.bytes().all(|b| b.is_ascii_digit()) {
             return Err(Error::invalid(format!("A pairing code has {CODE_DIGITS} digits.")));
@@ -213,6 +249,11 @@ impl Node {
         let result = timeout(EXCHANGE_TIMEOUT, self.initiate(&connection, &code, card))
             .await
             .unwrap_or_else(|_| Err(failed("The other device did not finish pairing in time.")));
+        let result = match result {
+            Ok(peer) => store(peer).await,
+            Err(e) => Err(e),
+        };
+        // Tells the other device that it can call this one.
         connection.close(wire::CLOSE_DONE, b"");
         result
     }
@@ -245,11 +286,11 @@ impl Node {
         }
         send.send(card, MAX_MESSAGE).await?;
         send.finish();
-        // The listening side ends the stream once it has accepted.
-        if wire::read_optional::<()>(&mut recv, MAX_MESSAGE).await?.is_some() {
-            return Err(failed("The pairing exchange was malformed."));
+        // The listening side ends the stream once it has stored this device.
+        match wire::read_optional::<Reply<()>>(&mut recv, MAX_MESSAGE).await? {
+            None => Ok(paired(id, theirs, connection)),
+            Some(reply) => Err(reply.err().unwrap_or_else(|| failed("The pairing exchange was malformed."))),
         }
-        Ok(paired(id, theirs, connection))
     }
 }
 
@@ -330,8 +371,13 @@ async fn verify_and_swap(
     // Dropping `session` on an error reports the lost connection.
     send.send(&Reply::Ok((*proofs.server.as_bytes(), &session.card)), MAX_MESSAGE).await?;
     let theirs: DeviceCard = wire::read(recv, MAX_MESSAGE).await?;
-    let _ = session.outcome.send(Ok(paired(peer, theirs, connection)));
-    Ok(())
+    let (stored, answer) = oneshot::channel();
+    let peer = paired(peer, theirs, connection);
+    let _ = session.outcome.send(Ok(Confirmed { peer, connection: connection.clone(), stored }));
+    match answer.await {
+        Ok(true) => Ok(()),
+        _ => Err(failed("The other device could not save the pairing. Show a new code there and try again.")),
+    }
 }
 
 fn lost_at_end() -> Error {
