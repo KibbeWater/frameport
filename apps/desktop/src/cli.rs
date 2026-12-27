@@ -24,8 +24,13 @@ fn find_near(app: &Path, explicit: Option<PathBuf>) -> Result<PathBuf> {
     ["", "../Helpers", "../Resources", "../Resources/bin"]
         .map(|place| folder.join(place).join(name))
         .into_iter()
-        .find(|path| path.is_file())
+        // On macOS `frameport` also opens `Frameport`, which is this app.
+        .find(|path| path.is_file() && !is_same(path, app))
         .ok_or_else(missing)
+}
+
+fn is_same(a: &Path, b: &Path) -> bool {
+    matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 fn missing() -> Error {
@@ -52,8 +57,11 @@ mod tests {
         let app = folder.join("Frameport");
         assert_eq!(find_near(&app, None).unwrap_err().code, ErrorCode::ServiceUnavailable);
 
+        fs::write(&app, "").unwrap();
+        assert!(find_near(&app, None).is_err(), "the app is not its own service");
         fs::write(helpers.join(name), "").unwrap();
         assert!(find_near(&app, None).unwrap().ends_with(Path::new("Helpers").join(name)));
+        let app = folder.join("frameport-desktop");
         fs::write(folder.join(name), "").unwrap();
         assert_eq!(find_near(&app, None).unwrap(), folder.join(name));
 
