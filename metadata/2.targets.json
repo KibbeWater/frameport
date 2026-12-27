@@ -1,0 +1,46 @@
+{
+  "signed": {
+    "_type": "targets",
+    "spec_version": "1.0.0",
+    "version": 2,
+    "expires": "2027-03-27T15:07:18.858513860Z",
+    "targets": {
+      "Frameport-1.0.1-macos-arm64.zip": {
+        "length": 23499169,
+        "hashes": {
+          "sha256": "4ac198dac90c9cfccf613dffe0eaca4dbb58d6a80fa633308b4061d4f73f0e00"
+        },
+        "custom": {
+          "arch": "aarch64",
+          "release_notes_url": "https://github.com/KibbeWater/frameport/releases/tag/v1.0.1",
+          "channel": "stable",
+          "os": "macos",
+          "version": "1.0.1"
+        }
+      },
+      "Frameport-1.0.1-windows-x64-setup.exe": {
+        "length": 20030149,
+        "hashes": {
+          "sha256": "632c805113746a7ac7aa46a5d537f7fee5355b4c30cbcb189120eda6bc8a7a6d"
+        },
+        "custom": {
+          "arch": "x86_64",
+          "version": "1.0.1",
+          "release_notes_url": "https://github.com/KibbeWater/frameport/releases/tag/v1.0.1",
+          "channel": "stable",
+          "os": "windows"
+        }
+      }
+    },
+    "delegations": {
+      "keys": {},
+      "roles": []
+    }
+  },
+  "signatures": [
+    {
+      "keyid": "51df4f39bff45b6937d6fc7efdd48a18a93794b8ad821ba3fbd1a684da632850",
+      "sig": "570092d9f2c62b1a1297a7ce1e0a7c95be1921e7ca315f3dd7de91b9c4686c2cf0641f99e349cda80a4a76ef59ae4fc7c376e8dfbdc24dbebc305bf88b50790e"
+    }
+  ]
+}
