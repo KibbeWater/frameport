@@ -1,0 +1,364 @@
+//! Drives `FlashbackRenderer` against a synthetic launcher whose "Java" is
+//! `examples/fake_bridge.rs`. No Minecraft files are involved.
+
+mod common;
+
+use common::{offer, revision};
+use frameport_core::{
+    Digest, Error, ErrorCode,
+    api::FlashbackSetup,
+    profile::EncoderPolicy,
+    traits::{RenderEvent, RenderOutcome, RenderRequest, Renderer},
+};
+use frameport_render::{FlashbackConfig, FlashbackRenderer, Timeouts};
+use std::{
+    collections::BTreeMap,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+use tokio::sync::{mpsc, watch};
+
+struct Rig {
+    dir: tempfile::TempDir,
+    renderer: Arc<FlashbackRenderer>,
+}
+
+fn write(path: &Path, content: impl AsRef<[u8]>) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
+}
+
+fn flashback_jar(path: &Path, version: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
+    // The raw line break is invalid JSON that Fabric accepts.
+    write!(zip, "{{\"id\":\"flashback\",\"version\":\"{version}\",\"description\":\"a\nb\"}}").unwrap();
+    zip.finish().unwrap();
+}
+
+fn launcher(root: &Path) {
+    let version = root.join("versions/26.3");
+    write(&version.join("26.3.jar"), "jar");
+    write(
+        &version.join("26.3.json"),
+        r#"{"id":"26.3","type":"release","mainClass":"net.minecraft.client.main.Main",
+            "javaVersion":{"component":"java-runtime-epsilon","majorVersion":25},
+            "assetIndex":{"id":"34"},
+            "libraries":[{"name":"org.example:game:1"}],
+            "arguments":{"game":["--gameDir","${game_directory}"],"jvm":["-cp","${classpath}"]}}"#,
+    );
+    write(
+        &root.join("versions/fabric/fabric.json"),
+        r#"{"id":"fabric","inheritsFrom":"26.3","mainClass":"net.fabricmc.loader.impl.launch.knot.KnotClient",
+            "libraries":[{"name":"net.fabricmc:fabric-loader:0.19.5"}]}"#,
+    );
+    write(&root.join("libraries/org/example/game/1/game-1.jar"), "jar");
+    write(&root.join("libraries/net/fabricmc/fabric-loader/0.19.5/fabric-loader-0.19.5.jar"), "jar");
+    write(&root.join("assets/indexes/34.json"), r#"{"objects":{"icon":{"hash":"abcd","size":1}}}"#);
+    write(&root.join("assets/objects/ab/abcd"), "x");
+    flashback_jar(&root.join("mods/flashback.jar"), "0.43.6");
+}
+
+fn fake_java(home: &Path) -> PathBuf {
+    let name = format!("examples/fake_bridge{}", std::env::consts::EXE_SUFFIX);
+    // Cargo's layout differs between versions, but examples stay in the profile directory.
+    let test = std::env::current_exe().unwrap();
+    let built = test.ancestors().map(|dir| dir.join(&name)).find(|path| path.is_file());
+    let built = built.expect("cargo builds examples unless a single test target is selected");
+    let java = home.join("bin").join(format!("java{}", std::env::consts::EXE_SUFFIX));
+    std::fs::create_dir_all(java.parent().unwrap()).unwrap();
+    std::fs::copy(built, &java).unwrap();
+    write(&home.join("release"), "JAVA_VERSION=\"25.0.1\"\n");
+    java
+}
+
+fn quick() -> Timeouts {
+    let short = Duration::from_millis(400);
+    Timeouts { cancel: short, shutdown: Duration::from_secs(5), ..Timeouts::default() }
+}
+
+impl Rig {
+    fn new(mode: &str, timeouts: Timeouts) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        launcher(&dir.path().join("launcher"));
+        flashback_jar(&dir.path().join("instance/mods/flashback.jar"), "0.43.6");
+        write(&dir.path().join("bridge.jar"), "jar");
+        write(&dir.path().join("replay.zip"), "replay");
+        write(&dir.path().join("editor.json"), "{}");
+        let setup = FlashbackSetup {
+            source_instance: dir.path().join("launcher").to_str().unwrap().into(),
+            java_executable: Some(fake_java(&dir.path().join("jdk")).to_str().unwrap().into()),
+            extra_jvm_args: vec![format!("-Dfake.mode={mode}")],
+        };
+        let mut config =
+            FlashbackConfig::new(setup, dir.path().join("bridge.jar"), dir.path().join("runtime"));
+        config.timeouts = timeouts;
+        config.prevent_sleep = false;
+        Self { dir, renderer: Arc::new(FlashbackRenderer::new(config)) }
+    }
+
+    fn request(&self, job: &str) -> RenderRequest {
+        RenderRequest {
+            offer: offer(job, b"replay"),
+            revision: revision("26.3"),
+            inputs: BTreeMap::from([
+                ("replay".into(), self.dir.path().join("replay.zip")),
+                ("editor_state".into(), self.dir.path().join("editor.json")),
+            ]),
+            instance_dir: self.dir.path().join("instance"),
+            job_dir: self.dir.path().to_owned(),
+            output: self.dir.path().join(format!("{job}.mp4")),
+        }
+    }
+
+    /// Runs a job and cancels it at the first progress event if asked to.
+    async fn run(
+        &self,
+        request: RenderRequest,
+        cancel_on_progress: bool,
+    ) -> (Result<RenderOutcome, Error>, Vec<RenderEvent>) {
+        let (tx, mut rx) = mpsc::channel(64);
+        let (stop, cancel) = watch::channel(false);
+        let renderer = self.renderer.clone();
+        let output = request.output.clone();
+        let task = tokio::spawn(async move { renderer.render(request, tx, cancel).await });
+        let mut events = Vec::new();
+        while let Some(event) = rx.recv().await {
+            if cancel_on_progress && matches!(event, RenderEvent::Progress(_)) {
+                stop.send_replace(true);
+            }
+            events.push(event);
+        }
+        let result = task.await.unwrap();
+        assert_eq!(output.exists(), result.is_ok(), "partial output must not survive");
+        let leftover = std::fs::read_dir(self.dir.path().join("runtime"))
+            .map(|d| d.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("bridge-")).count());
+        assert_eq!(leftover.unwrap_or(0), 0, "the token file must be removed");
+        (result, events)
+    }
+
+    fn notes(&self) -> Vec<String> {
+        let log = std::fs::read_to_string(self.dir.path().join("instance/fake.log")).unwrap_or_default();
+        log.lines().map(str::to_owned).collect()
+    }
+}
+
+fn logs(events: &[RenderEvent]) -> String {
+    let lines =
+        events.iter().filter_map(|e| if let RenderEvent::Log(l) = e { Some(l.as_str()) } else { None });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+#[tokio::test]
+async fn renders_and_stays_warm() {
+    let rig = Rig::new("ok", quick());
+    let info = rig.renderer.probe().await.unwrap();
+    assert!(info.available, "{:?}", info.problems);
+    assert_eq!(info.version, "0.43.6");
+    assert!(info.encoders.is_empty(), "unknown until the game has reported");
+
+    let (result, events) = rig.run(rig.request("job_a"), false).await;
+    let outcome = result.unwrap();
+    assert_eq!((outcome.encoder.as_str(), outcome.renderer_version.as_str()), ("libx264", "0.43.6"));
+    assert!(outcome.substitutions.is_empty());
+    assert!(outcome.timing.startup_ms.is_some());
+    assert_eq!(outcome.timing.export_ms, Some(3));
+    assert!(matches!(events[0], RenderEvent::Preparing));
+    assert_eq!(events.iter().filter(|e| matches!(e, RenderEvent::Rendering)).count(), 1);
+    let frames: Vec<_> = events
+        .iter()
+        .filter_map(|e| if let RenderEvent::Progress(p) = e { p.frames_done } else { None })
+        .collect();
+    assert_eq!(frames, [0, 5, 10, 10]);
+    let log = logs(&events);
+    assert!(log.contains("fake game starting") && log.contains("[bridge/info] Loading"), "{log}");
+
+    let (result, _) = rig.run(rig.request("job_b"), false).await;
+    assert_eq!(result.unwrap().timing.startup_ms, None);
+    let mut other_replay = rig.request("job_c");
+    other_replay.offer.inputs.get_mut("replay").unwrap().digest = Digest::of(b"another");
+    rig.run(other_replay, false).await.0.unwrap();
+    rig.renderer.shutdown().await.unwrap();
+    assert_eq!(
+        rig.notes(),
+        ["launch", "start job_a warmup=60", "start job_b warmup=0", "start job_c warmup=60", "shutdown"]
+    );
+    assert_eq!(rig.renderer.probe().await.unwrap().encoders, ["h264_fast", "libx264"]);
+}
+
+#[tokio::test]
+async fn a_new_revision_restarts_the_client() {
+    let rig = Rig::new("ok", quick());
+    rig.run(rig.request("job_a"), false).await.0.unwrap();
+    let mut changed = rig.request("job_b");
+    changed.revision.spec.export.encoder = EncoderPolicy::PreferHardware;
+    changed.revision.digest = changed.revision.spec.digest();
+    assert_eq!(rig.run(changed, false).await.0.unwrap().encoder, "h264_fast");
+    assert_eq!(
+        rig.notes(),
+        ["launch", "start job_a warmup=60", "shutdown", "launch", "start job_b warmup=60"]
+    );
+}
+
+#[tokio::test]
+async fn a_wrong_token_is_refused_and_does_not_block_the_bridge() {
+    let rig = Rig::new("wrong_token", quick());
+    rig.run(rig.request("job_a"), false).await.0.unwrap();
+    assert!(rig.notes().contains(&"intruder read 0".to_owned()), "{:?}", rig.notes());
+}
+
+#[tokio::test]
+async fn stale_messages_are_ignored() {
+    let rig = Rig::new("stale", quick());
+    let (result, events) = rig.run(rig.request("job_a"), false).await;
+    assert_eq!(result.unwrap().encoder, "libx264");
+    assert!(!events.iter().any(|e| matches!(e, RenderEvent::Progress(p) if p.frames_done == Some(99))));
+}
+
+#[tokio::test]
+async fn a_crash_after_acceptance_is_a_crash() {
+    let rig = Rig::new("crash", quick());
+    let (result, events) = rig.run(rig.request("job_a"), false).await;
+    let error = result.unwrap_err();
+    assert_eq!(error.code, ErrorCode::RendererCrashed);
+    assert!(error.retryable && error.message.contains("134"), "{error:?}");
+    assert!(logs(&events).contains("simulated crash"));
+    // The next attempt gets a fresh client.
+    rig.run(rig.request("job_a"), false).await.0.unwrap_err();
+    assert_eq!(rig.notes().iter().filter(|n| *n == "launch").count(), 2);
+}
+
+#[tokio::test]
+async fn completion_counts_even_if_the_game_exits_right_after() {
+    let rig = Rig::new("exit_after_completion", quick());
+    rig.run(rig.request("job_a"), false).await.0.unwrap();
+}
+
+#[tokio::test]
+async fn cancellation_keeps_a_client_that_confirms() {
+    let rig = Rig::new("wait_for_cancel", quick());
+    for job in ["job_a", "job_b"] {
+        let (result, _) = rig.run(rig.request(job), true).await;
+        assert_eq!(result.unwrap_err().code, ErrorCode::Cancelled);
+    }
+    assert_eq!(rig.notes().iter().filter(|n| *n == "launch").count(), 1);
+}
+
+#[tokio::test]
+async fn cancellation_kills_a_client_that_does_not_answer() {
+    let rig = Rig::new("ignore_cancel", quick());
+    let (result, _) = rig.run(rig.request("job_a"), true).await;
+    assert_eq!(result.unwrap_err().code, ErrorCode::Cancelled);
+    rig.run(rig.request("job_b"), true).await.0.unwrap_err();
+    assert_eq!(rig.notes().iter().filter(|n| *n == "launch").count(), 2);
+}
+
+#[tokio::test]
+async fn every_wait_has_a_limit() {
+    let short = Duration::from_millis(300);
+    for (mode, timeouts, message) in [
+        ("never_connects", Timeouts { startup: short, ..quick() }, "become ready"),
+        ("no_accept", Timeouts { accept: short, ..quick() }, "did not accept"),
+        ("stall", Timeouts { progress: short, ..quick() }, "no progress"),
+        ("silent", Timeouts { ping: short / 6, silence: short, ..quick() }, "stopped responding"),
+    ] {
+        let rig = Rig::new(mode, timeouts);
+        let error = rig.run(rig.request("job_a"), false).await.0.unwrap_err();
+        assert_eq!(error.code, ErrorCode::Timeout, "{mode}: {error:?}");
+        assert!(error.message.contains(message), "{mode}: {error:?}");
+    }
+}
+
+#[tokio::test]
+async fn startup_problems_are_specific() {
+    for (mode, code, versions) in [
+        ("exit_early", ErrorCode::RendererCrashed, None),
+        ("old_bridge", ErrorCode::ProtocolMismatch, Some(("1", "2"))),
+        ("old_flashback", ErrorCode::ProfileMismatch, Some(("0.43.6", "0.43.5"))),
+    ] {
+        let rig = Rig::new(mode, quick());
+        let error = rig.run(rig.request("job_a"), false).await.0.unwrap_err();
+        assert_eq!(error.code, code, "{mode}: {error:?}");
+        let found = error.required.as_deref().zip(error.available.as_deref());
+        assert_eq!(found, versions, "{mode}");
+    }
+}
+
+#[tokio::test]
+async fn failures_carry_codes_but_no_paths() {
+    let rig = Rig::new("fail", quick());
+    let (result, events) = rig.run(rig.request("job_a"), false).await;
+    let error = result.unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidInput);
+    assert!(!error.to_string().contains("/srv") && !error.retryable, "{error:?}");
+    assert!(logs(&events).contains("/srv/secret"), "the raw message belongs in the log");
+}
+
+#[tokio::test]
+async fn completion_without_a_file_is_not_success() {
+    let rig = Rig::new("lie", quick());
+    let error = rig.run(rig.request("job_a"), false).await.0.unwrap_err();
+    assert_eq!(error.code, ErrorCode::OutputInvalid);
+}
+
+#[tokio::test]
+async fn impossible_settings_keep_the_client() {
+    let rig = Rig::new("ok", quick());
+    let mut request = rig.request("job_a");
+    request.offer.manifest.settings.encoder = Some("h264_nvenc".into());
+    let error = rig.run(request, false).await.0.unwrap_err();
+    assert_eq!(error.code, ErrorCode::UnsupportedSetting);
+    assert_eq!(error.available.as_deref(), Some("h264_fast, libx264"));
+    let mut request = rig.request("job_b");
+    request.offer.manifest.settings.width = 8000;
+    assert_eq!(rig.run(request, false).await.0.unwrap_err().code, ErrorCode::UnsupportedSetting);
+    rig.run(rig.request("job_c"), false).await.0.unwrap();
+    assert_eq!(rig.notes(), ["launch", "start job_c warmup=60"]);
+}
+
+#[tokio::test]
+async fn an_existing_output_is_never_touched() {
+    let rig = Rig::new("ok", quick());
+    let request = rig.request("job_a");
+    write(&request.output, "earlier take");
+    let (tx, _rx) = mpsc::channel(64);
+    let (_stop, cancel) = watch::channel(false);
+    let output = request.output.clone();
+    let error = rig.renderer.render(request, tx, cancel).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::DestinationExists);
+    assert_eq!(std::fs::read(output).unwrap(), b"earlier take");
+}
+
+#[tokio::test]
+async fn probe_lists_exact_problems() {
+    let rig = Rig::new("ok", quick());
+    let root = rig.dir.path().join("launcher");
+    flashback_jar(&root.join("mods/flashback.jar"), "0.43.5");
+    std::fs::remove_file(root.join("assets/objects/ab/abcd")).unwrap();
+    std::fs::remove_file(root.join("libraries/org/example/game/1/game-1.jar")).unwrap();
+    write(&rig.dir.path().join("jdk/release"), "JAVA_VERSION=\"21.0.3\"\n");
+    std::fs::remove_file(rig.dir.path().join("bridge.jar")).unwrap();
+    let info = rig.renderer.probe().await.unwrap();
+    assert!(!info.available);
+    let found: Vec<_> =
+        info.problems.iter().map(|p| (p.code, p.required.as_deref(), p.available.as_deref())).collect();
+    assert_eq!(
+        found,
+        [
+            (ErrorCode::DependencyMissing, None, None), // bridge
+            (ErrorCode::DependencyMissing, None, None), // library
+            (ErrorCode::DependencyMissing, None, None), // asset
+            (ErrorCode::ProfileMismatch, Some("25"), Some("21")),
+            (ErrorCode::ProfileMismatch, Some("0.43.6"), Some("0.43.5")),
+        ]
+    );
+    std::fs::remove_file(root.join("mods/flashback.jar")).unwrap();
+    let info = rig.renderer.probe().await.unwrap();
+    assert_eq!(info.problems.last().unwrap().code, ErrorCode::DependencyMissing);
+    assert!(rig.notes().is_empty(), "probing must not launch anything");
+    let text = serde_json::to_string(&info).unwrap();
+    assert!(!text.contains(rig.dir.path().to_str().unwrap()), "{text}");
+}
