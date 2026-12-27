@@ -3,6 +3,7 @@ use frameport_core::{
     peer::Approval,
     profile::{AssetFile, PackContent, PackEntry, ShaderSelection},
 };
+use tokio::io::AsyncWriteExt;
 
 fn folder(name: &str, path: &str, bytes: &[u8]) -> PackContent {
     let files = vec![AssetFile { path: path.into(), digest: Digest::of(bytes), size: bytes.len() as u64 }];
@@ -315,4 +316,33 @@ async fn malformed_offers_are_refused() {
     altered.spec.export.bitrate += 1;
     assert_eq!(code(w.worker.activate(&a, &altered).await), ErrorCode::DigestMismatch);
     assert!(w.store.db.unacknowledged_worker_jobs().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn parallel_uploads_share_the_free_space() {
+    let w = World::with(|c| {
+        // An unlimited size, so that the disk decides.
+        c.quotas.max_input_bytes = u64::MAX;
+    })
+    .await;
+    let a = w.peer("a");
+    // Two of these do not fit. Nothing near this size is really written.
+    let size = w.worker.info(&a).await.unwrap().free_bytes / 3 * 2;
+    let (one, two) = (Digest::of(b"one"), Digest::of(b"two"));
+    let (mut sender, receiver) = tokio::io::duplex(1);
+    let first = w.worker.put_blob(&a, &one, size, 0, Box::pin(receiver));
+    let second = async {
+        // The buffer holds one byte, so this returns once the upload was admitted.
+        sender.write_all(b"xy").await.unwrap();
+        let result = w.worker.put_blob(&a, &two, size, 0, Box::pin(tokio::io::empty())).await;
+        assert_eq!(code(result), ErrorCode::InsufficientDisk);
+        assert!(w.worker.info(&a).await.unwrap().free_bytes < size);
+        drop(sender);
+    };
+    let (first, ()) = tokio::join!(first, second);
+    assert_eq!(code(first), ErrorCode::TransferInterrupted);
+
+    // What an ended upload did not use is free again.
+    let result = w.worker.put_blob(&a, &two, size, 0, Box::pin(tokio::io::empty())).await;
+    assert_eq!(code(result), ErrorCode::TransferInterrupted);
 }

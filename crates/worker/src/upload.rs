@@ -1,6 +1,6 @@
 //! Receives objects without telling one peer what another one has.
 
-use crate::{blocking, lock, runtime::Inner};
+use crate::{blocking, lock, offer::check_space, runtime::Inner};
 use frameport_core::{
     Digest, Error, ErrorCode, Result, Stage,
     peer::{BlobNeed, Caller},
@@ -17,14 +17,40 @@ fn transfer(code: ErrorCode, message: impl Into<String>) -> Error {
     Error::new(code, Stage::Transfer, message)
 }
 
-/// Uploads in progress, with whether a second one of the same object ran.
+/// Uploads in progress.
 #[derive(Default)]
-pub struct Uploads(HashMap<Digest, Upload>);
+pub struct Uploads {
+    writers: HashMap<Digest, Upload>,
+    /// Bytes that admitted uploads may still write.
+    pub reserved: u64,
+}
 
 #[derive(Default)]
 struct Upload {
     writers: usize,
+    /// A second upload of the same object ran at some point.
     shared: bool,
+}
+
+/// An upload's part of `Uploads::reserved`. Dropping it returns the rest.
+struct Reservation {
+    inner: Arc<Inner>,
+    left: u64,
+}
+
+impl Reservation {
+    /// `bytes` are on the disk now, where the free space shows them.
+    fn written(&mut self, bytes: u64) {
+        let bytes = bytes.min(self.left);
+        self.left -= bytes;
+        lock(&self.inner.uploads).reserved -= bytes;
+    }
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        self.written(self.left);
+    }
 }
 
 fn owner_key(digest: &Digest) -> String {
@@ -91,7 +117,8 @@ impl Inner {
             let (inner, caller, digest) = (self.clone(), caller.clone(), digest.clone());
             tokio::task::spawn_blocking(move || match plan {
                 Plan::Prove => inner.prove(&caller, &digest, size, rx),
-                _ => inner.write_upload(&caller, &digest, size, offset, rx),
+                Plan::Store(space) => inner.write_upload(&caller, &digest, size, offset, space, rx),
+                Plan::Nothing => Ok(()),
             })
         };
         loop {
@@ -115,7 +142,13 @@ impl Inner {
             .unwrap_or_else(|_| Err(transfer(ErrorCode::Internal, "The transfer stopped unexpectedly.")))
     }
 
-    fn plan_upload(&self, caller: &Caller, digest: &Digest, size: u64, offset: u64) -> Result<Plan> {
+    fn plan_upload(
+        self: &Arc<Self>,
+        caller: &Caller,
+        digest: &Digest,
+        size: u64,
+        offset: u64,
+    ) -> Result<Plan> {
         self.access.check_upload(caller)?;
         if offset > size {
             return Err(Error::invalid("The resume offset is past the end of the object."));
@@ -137,8 +170,11 @@ impl Inner {
         if offset > 0 && !self.owns_partial(caller, digest)? {
             return Err(restart());
         }
-        self.ensure_space(size - offset, Stage::Transfer)?;
-        Ok(Plan::Store)
+        let mut uploads = lock(&self.uploads);
+        let left = size - offset;
+        check_space(self.space_beside(&uploads)?, left, Stage::Transfer)?;
+        uploads.reserved += left;
+        Ok(Plan::Store(Reservation { inner: self.clone(), left }))
     }
 
     /// Checks that the caller really has an object that is already stored.
@@ -177,11 +213,12 @@ impl Inner {
         digest: &Digest,
         size: u64,
         offset: u64,
+        mut space: Reservation,
         mut rx: mpsc::Receiver<Vec<u8>>,
     ) -> Result<()> {
         let first = {
             let mut uploads = lock(&self.uploads);
-            let upload = uploads.0.entry(digest.clone()).or_default();
+            let upload = uploads.writers.entry(digest.clone()).or_default();
             upload.writers += 1;
             upload.shared |= upload.writers > 1;
             upload.writers == 1
@@ -193,16 +230,17 @@ impl Inner {
             let mut staged = self.store.objects.stage(digest, size, offset)?;
             while let Some(chunk) = rx.blocking_recv() {
                 staged.write(&chunk)?;
+                space.written(chunk.len() as u64);
             }
             staged.commit()
         })();
         let shared = {
             let mut uploads = lock(&self.uploads);
-            let upload = uploads.0.get_mut(digest).expect("this writer is registered");
+            let upload = uploads.writers.get_mut(digest).expect("this writer is registered");
             upload.writers -= 1;
             let shared = upload.shared;
             if upload.writers == 0 {
-                uploads.0.remove(digest);
+                uploads.writers.remove(digest);
             }
             shared
         };
@@ -224,7 +262,7 @@ enum Plan {
     Nothing,
     /// Stored by someone else. The caller has to show that it has the data.
     Prove,
-    Store,
+    Store(Reservation),
 }
 
 fn restart() -> Error {

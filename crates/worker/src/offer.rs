@@ -1,6 +1,6 @@
 //! Everything that is checked before an offer is accepted or a profile staged.
 
-use crate::{lock, preflight, runtime::Inner};
+use crate::{lock, preflight, runtime::Inner, upload::Uploads};
 use frameport_core::{
     Digest, Error, ErrorCode, RENDERER_FLASHBACK, Result, Stage,
     job::JobOffer,
@@ -184,23 +184,18 @@ impl Inner {
         lock(&self.instances_in_use).retain(|dir| Some(dir.as_path()) == current);
     }
 
-    /// Space above the reserve.
+    /// Space above the reserve that no running upload is going to fill.
     pub fn usable_space(&self) -> Result<u64> {
+        self.space_beside(&lock(&self.uploads))
+    }
+
+    pub fn space_beside(&self, uploads: &Uploads) -> Result<u64> {
         let free = frameport_store::available_space(&self.config.jobs_dir)?;
-        Ok(free.saturating_sub(self.config.quotas.reserve_bytes))
+        Ok(free.saturating_sub(self.config.quotas.reserve_bytes).saturating_sub(uploads.reserved))
     }
 
     pub fn ensure_space(&self, bytes: u64, stage: Stage) -> Result<()> {
-        let usable = self.usable_space()?;
-        if usable >= bytes {
-            return Ok(());
-        }
-        Err(Error::new(
-            ErrorCode::InsufficientDisk,
-            stage,
-            "The worker does not have enough free disk space.",
-        )
-        .versions(format!("{bytes} bytes"), format!("{usable} bytes")))
+        check_space(self.usable_space()?, bytes, stage)
     }
 
     /// Validates an offer and journals it. Nothing is journaled on failure.
@@ -287,6 +282,15 @@ impl Inner {
         lock(&self.checked_archives).insert(digest.clone());
         Ok(())
     }
+}
+
+pub fn check_space(usable: u64, bytes: u64, stage: Stage) -> Result<()> {
+    if usable >= bytes {
+        return Ok(());
+    }
+    let message = "The worker does not have enough free disk space.";
+    Err(Error::new(ErrorCode::InsufficientDisk, stage, message)
+        .versions(format!("{bytes} bytes"), format!("{usable} bytes")))
 }
 
 fn too_large(what: &str, limit: u64, size: u64) -> Error {
