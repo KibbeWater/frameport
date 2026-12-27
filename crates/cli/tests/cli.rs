@@ -453,6 +453,26 @@ async fn the_description_needs_no_service() {
 }
 
 #[tokio::test]
+async fn waiting_for_a_worker_ends_when_it_is_connected() {
+    let service = Service::start().await;
+    let entry = |id: &str, name: &str, connected: bool| json!({"target": {"peer": id}, "name": name, "connected": connected, "info": null});
+    let workers = |connected| json!([entry("p1", "studio", true), entry("p2", "desktop", connected)]);
+    service.fake.respond_once("workers.list", Ok(workers(false)));
+    service.fake.respond_once("workers.list", Ok(workers(true)));
+    service.fake.respond("workers.list", Ok(workers(false)));
+    let out = service.run(&["workers", "wait", "Desktop", "--json"]).await;
+    assert_eq!((out.code, out.json()), (0, json!([entry("p2", "desktop", true)])));
+    assert_eq!(service.fake.requests().len(), 2);
+
+    let out = service.run(&["workers", "wait", "p1", "--json"]).await;
+    assert_eq!((out.code, &out.json()[0]["name"]), (0, &json!("studio")));
+    let out = service.run(&["workers", "wait", "desktop", "--timeout", "1", "--json"]).await;
+    assert_eq!((out.code, &out.json()["error"]["code"]), (6, &json!("TIMEOUT")));
+    let out = service.run(&["workers", "wait", "laptop", "--json"]).await;
+    assert_eq!((out.code, &out.json()["error"]["code"]), (14, &json!("NOT_FOUND")));
+}
+
+#[tokio::test]
 async fn packs_are_resolved_by_kind() {
     let service = Service::start().await;
     let source = json!({"kind": "modrinth", "project_id": "GLOW", "version_id": "glow1"});

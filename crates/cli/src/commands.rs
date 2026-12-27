@@ -6,6 +6,7 @@ use crate::{
     output::Reply,
     session::Session,
     text,
+    watch::deadline,
 };
 use frameport_core::{
     Error, ErrorCode, ExitCode, Result, Stage,
@@ -14,7 +15,7 @@ use frameport_core::{
         JobFilter, PairingSession, Request, Settings, Status, SubmitBatch, SubmitShot, Submitted,
         SupportBundle, WorkerEntry,
     },
-    job::{Artifacts, Job},
+    job::{Artifacts, Job, WorkerTarget},
     manifest::ValidationReport,
     peer::{Approval, Grant, PeerRecord},
     profile::{DiffReport, ModEntry, ProfileRevision, ProfileSpec},
@@ -22,7 +23,8 @@ use frameport_core::{
 use frameport_ipc::Client;
 use frameport_profiles::{Starter, starter};
 use serde_json::Value;
-use std::path::Path;
+use std::{path::Path, time::Duration};
+use tokio::time::{sleep, timeout_at};
 
 pub async fn status(session: &Session) -> Result<Reply> {
     let status: Status = session.client().await?.call(Request::Status).await?;
@@ -34,9 +36,53 @@ pub async fn capabilities(session: &Session) -> Result<Reply> {
     Reply::new(&found, text::capabilities(&found))
 }
 
-pub async fn workers(session: &Session, args::Workers::List: args::Workers) -> Result<Reply> {
-    let workers: Vec<WorkerEntry> = session.client().await?.call(Request::WorkersList).await?;
+pub async fn workers(session: &Session, command: args::Workers) -> Result<Reply> {
+    let workers = match command {
+        args::Workers::List => session.client().await?.call(Request::WorkersList).await?,
+        args::Workers::Wait { worker, timeout } => {
+            let waiting = wait_for_worker(session, &worker);
+            let entry = match deadline(timeout) {
+                Some(deadline) => timeout_at(deadline, waiting).await.unwrap_or_else(|_| {
+                    let message = format!("The time limit was reached before '{worker}' was connected.");
+                    Err(Error::new(ErrorCode::Timeout, Stage::Request, message))
+                }),
+                None => waiting.await,
+            };
+            vec![entry?]
+        }
+    };
     Reply::new(&workers, text::workers(&workers))
+}
+
+/// Asks again instead of listening. A device that also connects from its side
+/// is reported once, maybe before it can be used as a worker.
+async fn wait_for_worker(session: &Session, name: &str) -> Result<WorkerEntry> {
+    let client = session.client().await?;
+    loop {
+        let workers: Vec<WorkerEntry> = client.call(Request::WorkersList).await?;
+        let entry = find_worker(workers, name)?;
+        if entry.connected {
+            return Ok(entry);
+        }
+        sleep(Duration::from_millis(500)).await;
+    }
+}
+
+/// Accepts the names that a submission accepts.
+fn find_worker(mut workers: Vec<WorkerEntry>, name: &str) -> Result<WorkerEntry> {
+    let has_id = |w: &WorkerEntry| matches!(&w.target, WorkerTarget::Peer(id) if id.as_str() == name);
+    if let Some(found) = workers.iter().position(has_id) {
+        return Ok(workers.swap_remove(found));
+    }
+    workers.retain(|w| match w.target {
+        WorkerTarget::Local => name == w.name,
+        WorkerTarget::Peer(_) => name.eq_ignore_ascii_case(&w.name),
+    });
+    match workers.len() {
+        0 => Err(Error::not_found(format!("Worker '{name}'"))),
+        1 => Ok(workers.remove(0)),
+        _ => Err(Error::invalid(format!("Several devices are called '{name}'. Use the device ID instead."))),
+    }
 }
 
 pub async fn profiles(session: &Session, command: args::Profiles) -> Result<Reply> {

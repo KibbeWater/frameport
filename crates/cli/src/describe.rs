@@ -80,6 +80,10 @@ const OUTCOME: &[ExitCode] =
 const COMMANDS: &[Meta] = &[
     meta("status", &["status"], &[]),
     meta("workers list", &["workers.list"], &[]),
+    Meta {
+        constraints: &[TIMEOUT, "The output has one entry."],
+        ..meta("workers wait", &["workers.list"], &[E::InvalidInput, E::Timeout, E::NotFound])
+    },
     meta("capabilities", &["capabilities"], &[]),
     meta("profiles list", &["profiles.list"], &[]),
     meta("profiles show", &["profiles.get"], &[E::NotFound]),

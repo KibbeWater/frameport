@@ -99,6 +99,14 @@ pub enum Command {
 pub enum Workers {
     /// List workers and whether they are connected
     List,
+    /// Block until a worker is connected, then print it like `list` does
+    Wait {
+        /// Device name, device ID or `local`
+        worker: String,
+        /// Stop waiting after this many seconds
+        #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..))]
+        timeout: Option<u64>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -560,6 +568,7 @@ mod tests {
         for line in [
             "status --json",
             "workers list --json",
+            "workers wait desktop --timeout 60 --json",
             "capabilities --json",
             "profiles list",
             "profiles show cinematic",

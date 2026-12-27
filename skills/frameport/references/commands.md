@@ -26,6 +26,23 @@ frameport workers list [OPTIONS]
 
 Output: one value with `--json`. Schema: `workers.list`. Exit codes: 0, 1, 2, 12.
 
+## `frameport workers wait`
+
+Block until a worker is connected, then print it like `list` does.
+
+```sh
+frameport workers wait [OPTIONS] <WORKER>
+```
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `WORKER` | string | yes |  | Device name, device ID or `local`. |
+| `--timeout` | integer | no |  | Stop waiting after this many seconds. |
+
+--timeout is at least 1. The output has one entry.
+
+Output: one value with `--json`. Schema: `workers.list`. Exit codes: 0, 1, 2, 3, 6, 12, 14.
+
 ## `frameport capabilities`
 
 Show live renderers, encoders, extensions, permissions and profiles.
