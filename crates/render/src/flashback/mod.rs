@@ -17,6 +17,7 @@ use frameport_core::{
     job::Timing,
     peer::RendererInfo,
     profile::{EncoderPolicy, ProfileRevision, VideoCodec},
+    supports_flashback,
     traits::{RenderEvent, RenderOutcome, RenderRequest, Renderer},
 };
 use launch::{
@@ -34,7 +35,7 @@ use tokio::sync::{Mutex, mpsc, watch};
 
 /// The versions the bridge is built against.
 const MINECRAFT: &str = "26.3";
-const FLASHBACK: &str = frameport_core::FLASHBACK_VERSION;
+const FLASHBACK: &str = frameport_core::FLASHBACK_VERSIONS;
 const MIN_LOADER: &str = "0.19.5";
 const FLASHBACK_ID: &str = "flashback";
 const REPLACE_BRIDGE: &str = "Reinstall Frameport. If you built it from source, build the bridge mod too and put frameport-bridge.jar next to the program.";
@@ -312,8 +313,9 @@ fn inspect(config: &FlashbackConfig, platform: Platform) -> (Option<String>, Vec
             dependency("Flashback is not installed in the source instance. Install it there first.")
                 .versions(FLASHBACK, "none"),
         ),
-        Some(version) if !same_version(version, FLASHBACK) => problems.push(
-            mismatch("The source instance has a different Flashback version.").versions(FLASHBACK, version),
+        Some(version) if !supports_flashback(version) => problems.push(
+            mismatch("The source instance has a Flashback version that does not work here.")
+                .versions(FLASHBACK, version),
         ),
         Some(_) => {}
     }

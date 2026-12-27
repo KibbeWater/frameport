@@ -40,7 +40,7 @@ The column `RENDERERS` is empty until you set one up. Use the [simulated rendere
 | "The source instance is not recognized." | Choose the instance folder of Prism Launcher, or the game folder of the official launcher |
 | "… game libraries are missing." | Start the installation once in its launcher |
 | "Java 25 was not found." | Start it once in its launcher, or set `java_executable` |
-| "The source instance has a different Flashback version." | Install exactly 0.50.0 |
+| "The source instance has a Flashback version that does not work here." | Install 0.43.6 to 0.50.0 |
 
 ## A submission is refused
 

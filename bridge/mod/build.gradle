@@ -33,6 +33,7 @@ processResources {
 			loader_version   : loader_version,
 			minecraft_version: minecraft_version,
 			flashback_version: flashback_version,
+			flashback_oldest : flashback_oldest,
 	]
 	inputs.properties(values)
 	filesMatching('fabric.mod.json') {

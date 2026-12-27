@@ -2,12 +2,13 @@
 
 use crate::objects::{FLASHBACK_ID, InstalledContent, is_worker_provided, pack_digest, pack_name, source};
 use frameport_core::{
-    Digest, Error, ErrorCode, FLASHBACK_VERSION, RENDERER_FLASHBACK, Result, Stage,
+    Digest, Error, ErrorCode, FLASHBACK_VERSIONS, RENDERER_FLASHBACK, Result, Stage,
     peer::{Grant, Permission, Permissions, RendererInfo},
     profile::{
         ApprovalNeed, AssetRef, ContentSource, DiffReport, EncoderPolicy, MissingAsset, ModEntry,
         PackContent, ProfileRevision, ProfileSpec, RestartNeed, VideoCodec,
     },
+    supports_flashback,
 };
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -237,14 +238,12 @@ pub(crate) fn own_mods<'a>(
                 format!("Install {name} in the Minecraft instance that the worker uses."),
             ));
         };
-        // Like the renderer, this ignores build metadata.
-        let core = found.version.split('+').next();
-        if id == FLASHBACK_ID && core != Some(FLASHBACK_VERSION) {
+        if id == FLASHBACK_ID && !supports_flashback(&found.version) {
             return Err(problem(
                 ErrorCode::ProfileMismatch,
-                format!("Install Flashback {FLASHBACK_VERSION} on the worker. It has another version."),
+                format!("Install Flashback {FLASHBACK_VERSIONS} on the worker. It has another version."),
             )
-            .versions(FLASHBACK_VERSION, &found.version));
+            .versions(FLASHBACK_VERSIONS, &found.version));
         }
         Ok(found)
     })

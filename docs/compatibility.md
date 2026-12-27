@@ -9,13 +9,13 @@ This page separates three things: what is required, what was tested, and what no
 | Minecraft | 26.3 | yes |
 | Fabric Loader | 0.19.5 or newer | yes |
 | Java for the game | 25 | yes |
-| Flashback | exactly 0.50.0 | yes |
-| Iris, for shaders | a release that works with Flashback 0.50.0 | through the mods' own dependency rules |
+| Flashback | 0.43.6 to 0.50.0 | yes |
+| Iris, for shaders | a release that works with your Flashback | through the mods' own dependency rules |
 | Launcher installation | Prism Launcher or the official launcher | yes |
 | Rust, to build | 1.101.0, chosen by `rust-toolchain.toml` | yes |
 | Python, for the client | 3.10 or newer | yes |
 
-Flashback has no public interface for exports. The bridge mod hooks into its classes. So it refuses any other Flashback version, also a newer one.
+Flashback has no public interface for exports. The bridge mod hooks into its classes. So it refuses versions outside this range, also newer ones.
 
 ## Platforms
 

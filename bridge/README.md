@@ -11,9 +11,9 @@ If Frameport did not start the game, the mod changes nothing.
 | Minecraft | 26.3 |
 | Fabric Loader | 0.19.5 or newer |
 | Java | 25 or newer |
-| Flashback | exactly 0.50.0 |
+| Flashback | 0.43.6 to 0.50.0 |
 
-Flashback has no public API for exports, so the bridge hooks into its classes. The mod refuses to load next to any other Flashback version.
+Flashback has no public API for exports, so the bridge hooks into its classes. The mod refuses to load next to a Flashback version outside this range.
 
 ## Build
 

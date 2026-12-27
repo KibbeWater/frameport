@@ -175,9 +175,13 @@ fn a_starter_profile_needs_an_installed_flashback() {
     let mut state = worker(&revision.spec);
     assert!(diff(&revision, &state).ready);
 
+    state.installed[0] = own("flashback", "0.43.6");
+    assert!(diff(&revision, &state).ready);
+
     state.installed = vec![own("flashback", "0.43.5")];
     let report = diff(&revision, &state);
     assert_eq!(codes(&report), [ErrorCode::ProfileMismatch, ErrorCode::DependencyMissing]);
+    assert_eq!(report.problems[0].required.as_deref(), Some("0.43.6 to 0.50.0"));
     assert_eq!(report.problems[0].available.as_deref(), Some("0.43.5"));
 
     // A renderer that is not ready has said so already.

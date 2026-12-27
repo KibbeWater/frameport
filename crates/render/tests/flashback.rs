@@ -374,7 +374,7 @@ async fn probe_lists_exact_problems() {
             (ErrorCode::DependencyMissing, None, None), // library
             (ErrorCode::DependencyMissing, None, None), // asset
             (ErrorCode::ProfileMismatch, Some("25"), Some("21")),
-            (ErrorCode::ProfileMismatch, Some("0.50.0"), Some("0.43.5")),
+            (ErrorCode::ProfileMismatch, Some("0.43.6 to 0.50.0"), Some("0.43.5")),
         ]
     );
     std::fs::remove_file(root.join("mods/flashback.jar")).unwrap();

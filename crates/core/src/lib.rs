@@ -31,10 +31,23 @@ pub const PEER_PROTOCOL_MIN: u32 = 1;
 pub const BRIDGE_VERSION: u32 = 1;
 /// Renderer identifier for the public Flashback adapter.
 pub const RENDERER_FLASHBACK: &str = "minecraft.flashback";
-/// The only Flashback version the bridge works with.
-pub const FLASHBACK_VERSION: &str = "0.50.0";
+/// The Flashback versions the bridge works with, both included.
+pub const FLASHBACK_OLDEST: &str = "0.43.6";
+pub const FLASHBACK_NEWEST: &str = "0.50.0";
+/// The same for people.
+pub const FLASHBACK_VERSIONS: &str = "0.43.6 to 0.50.0";
 /// Renderer identifier for the deterministic simulated renderer.
 pub const RENDERER_SIMULATED: &str = "frameport.simulated";
+
+/// Whether the bridge works with this Flashback. Ignores build metadata.
+pub fn supports_flashback(version: &str) -> bool {
+    let number = |text: &str| {
+        let parts: Vec<u32> = text.split('.').map(|part| part.parse().ok()).collect::<Option<_>>()?;
+        (parts.len() == 3).then_some(parts)
+    };
+    let version = number(version.split('+').next().unwrap_or_default());
+    version.is_some() && (number(FLASHBACK_OLDEST)..=number(FLASHBACK_NEWEST)).contains(&version)
+}
 
 /// Wall-clock timestamp in RFC 3339 form, UTC.
 #[derive(
@@ -68,5 +81,21 @@ impl Timestamp {
         time::OffsetDateTime::parse(&self.0, &time::format_description::well_known::Rfc3339)
             .ok()
             .map(|t| (t.unix_timestamp_nanos() / 1_000_000) as i64)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn supports_a_range_of_flashback_versions() {
+        for version in [FLASHBACK_OLDEST, "0.43.7", "0.44.0", FLASHBACK_NEWEST, "0.50.0+mc26.3"] {
+            assert!(supports_flashback(version), "{version}");
+        }
+        for version in ["0.43.5", "0.50.1", "0.5.0", "1.0.0", "0.50", "0.50.0-beta.1", "none", ""] {
+            assert!(!supports_flashback(version), "{version}");
+        }
+        assert_eq!(FLASHBACK_VERSIONS, format!("{FLASHBACK_OLDEST} to {FLASHBACK_NEWEST}"));
     }
 }
