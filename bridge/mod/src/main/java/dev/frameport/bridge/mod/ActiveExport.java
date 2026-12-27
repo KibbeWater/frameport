@@ -165,7 +165,12 @@ public final class ActiveExport {
 		Throwable problem = error != null ? error : moveError;
 		if (stage != null) {
 			JobFailure failure = stage.close(observer);
-			problem = problem != null ? problem : failure;
+			if (failure != null) {
+				// The game must not be used again, whatever else went wrong.
+				problem = problem == null ? failure
+						: new JobFailure(FailureCode.SCENE_FAILED,
+								JobFailure.fromExport(problem).getMessage() + " " + failure.getMessage(), problem);
+			}
 		}
 		if (track != null) {
 			try {

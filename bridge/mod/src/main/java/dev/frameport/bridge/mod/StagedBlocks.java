@@ -29,8 +29,11 @@ final class StagedBlocks implements SceneBlocks {
 
 	private final Map<BlockPos, Change> changes = new LinkedHashMap<>();
 	private ClientLevel level;
-	/** Whether something was replaced that a block state alone cannot bring back, such as the text of a sign. */
-	private boolean lossy;
+	/**
+	 * Whether the world may differ from the replay afterwards. Putting blocks back is not enough: the text of a sign is
+	 * lost, and nobody sees it when the replay itself sets a block to the state that the scene already put there.
+	 */
+	private boolean touched;
 
 	@Override
 	public void set(BlockPos position, BlockState state) {
@@ -71,7 +74,7 @@ final class StagedBlocks implements SceneBlocks {
 				if (change.original == null || !change.placed(found)) {
 					change.original = found;
 				}
-				lossy |= found.hasBlockEntity();
+				touched = true;
 				level.setBlock(position, change.wanted, FLAGS, 0);
 				change.last = change.wanted;
 			} else if (change.original == null) {
@@ -90,7 +93,7 @@ final class StagedBlocks implements SceneBlocks {
 
 	/** Returns false if the world may still differ from the replay. */
 	boolean restore() {
-		boolean clean = !lossy;
+		boolean clean = !touched;
 		try {
 			changes.forEach(this::putBack);
 		} catch (RuntimeException e) {

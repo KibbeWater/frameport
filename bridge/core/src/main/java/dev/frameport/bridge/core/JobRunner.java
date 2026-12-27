@@ -252,7 +252,7 @@ final class JobRunner implements ExportObserver {
 
 	@Override
 	public void onError(Throwable error) {
-		if (cancelled) {
+		if (cancelled && !(error instanceof JobFailure failure && failure.code() == FailureCode.SCENE_FAILED)) {
 			// The world may be half way through a seek.
 			slot.digest = null;
 			finishCancelled();

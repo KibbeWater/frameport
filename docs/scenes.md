@@ -123,7 +123,7 @@ Everything runs on the client thread.
 6. The frames of the video, with `frame` before each one and `entities` for each pass.
 7. `close`. Also after a failure or a cancellation.
 
-Then Frameport puts back all blocks and releases all textures of the context. If that fails, or `close` throws, the game is not used again. The next shot starts a new one.
+Then Frameport puts back all blocks and releases all textures of the context. If that fails, or `close` throws, the game is not used again. The next shot starts a new one. After a scene with blocks, the next shot opens its replay again, because the replay may have changed the same blocks unnoticed.
 
 Do not open replays, seek, move the camera, start exports or close the game. A mod that does this by itself, for example because it polls for jobs, must not be in the profile.
 

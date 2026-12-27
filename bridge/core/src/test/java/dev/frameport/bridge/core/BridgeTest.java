@@ -107,7 +107,7 @@ class BridgeTest {
 		bridge.onFrame();
 		JsonObject hello = host.accept();
 		assertEquals("hello", hello.get("type").getAsString());
-		assertEquals(1, hello.get("bridge_version").getAsInt());
+		assertEquals(2, hello.get("bridge_version").getAsInt());
 		assertEquals(FakeHost.TOKEN, hello.get("token").getAsString());
 		assertEquals(16384, hello.get("max_texture_size").getAsInt());
 		JsonObject versions = hello.getAsJsonObject("versions");
@@ -285,6 +285,25 @@ class BridgeTest {
 		accept("job_1", 1, "b3:a");
 		frames(4);
 		expectFailure("EXPORT_FAILED");
+	}
+
+	/** The host gives up a game after a failure with this code, but not after a cancellation. */
+	@Test
+	void aSceneThatCannotBeUndoneIsReportedAfterACancelToo() throws Exception {
+		connect();
+		accept("job_1", 1, "b3:a");
+		backend.onHalfway = () -> {
+			try {
+				host.cancel("job_1", 1);
+				host.sync();
+			} catch (IOException e) {
+				throw new AssertionError(e);
+			}
+		};
+		backend.ending = (observer, rendered) ->
+				observer.onError(new JobFailure(FailureCode.SCENE_FAILED, "It could not clean up."));
+		frames(4);
+		expectFailure("SCENE_FAILED");
 	}
 
 	@Test
@@ -500,7 +519,7 @@ class BridgeTest {
 	@Test
 	void connectionFileIsTakenOnce() throws Exception {
 		Path file = dir.resolve("bridge.json");
-		Files.writeString(file, "{\"bridge_version\":1,\"host\":\"127.0.0.1\",\"port\":51234,\"token\":\"secret\"}");
+		Files.writeString(file, "{\"bridge_version\":2,\"host\":\"127.0.0.1\",\"port\":51234,\"token\":\"secret\"}");
 		ConnectionFile taken = ConnectionFile.take(file);
 		assertEquals(51234, taken.port());
 		assertEquals("secret", taken.token());
