@@ -303,7 +303,8 @@ pub struct WatchRequest {
     pub progress: bool,
 }
 
-/// Consistent with `cursor`. Without `after`, the service follows it with the
+/// Consistent with `cursor`. Without a target, it holds the unfinished jobs
+/// and the most recently finished ones. Without `after`, the service follows it with the
 /// terminal events of targets that had already finished.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct WatchSnapshot {

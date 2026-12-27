@@ -720,6 +720,19 @@ fn job_by_external_id(tx: &Transaction<'_>, project: &str, external_id: &str) ->
         .transpose()
 }
 
+/// Every unfinished job, and the `finished` ones that ended last. In queue order.
+pub(crate) fn overview(tx: &Transaction<'_>, finished: u32) -> Outcome<Vec<Job>> {
+    const FINISHED: &str = "state IN ('completed', 'failed', 'cancelled')";
+    tx.prepare_cached(&format!(
+        "{SELECT_JOB}
+         WHERE NOT j.{FINISHED}
+            OR j.seq IN (SELECT seq FROM jobs WHERE {FINISHED} ORDER BY cursor DESC LIMIT ?1)
+         ORDER BY j.seq"
+    ))?
+    .query_and_then([finished], job_from_row)?
+    .collect()
+}
+
 pub(crate) fn list(tx: &Transaction<'_>, filter: &JobFilter) -> Outcome<Vec<Job>> {
     let states = filter.states.iter().map(|s| name(*s)).collect::<Vec<_>>();
     let mut jobs = tx

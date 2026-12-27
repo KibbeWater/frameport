@@ -96,6 +96,28 @@ fn snapshot_includes_finished_outcomes_even_after_pruning() {
 }
 
 #[test]
+fn an_unfiltered_snapshot_is_bounded() {
+    let h = Home::new();
+    h.submit("open");
+    let shots: Vec<_> = (0..203).map(|n| h.shot(&format!("s{n}"), "s")).collect();
+    h.db.submit_batch("p", "batch", &shots).unwrap();
+    h.submit("last");
+    // Counted by when a job ended, not by when it was submitted.
+    let db = rusqlite::Connection::open(h.dir.path().join("state.sqlite")).unwrap();
+    db.execute_batch(
+        "UPDATE jobs SET state = 'cancelled', cursor = 1000 + seq WHERE external_id LIKE 's%';
+         UPDATE jobs SET cursor = 2000 WHERE external_id = 's0';",
+    )
+    .unwrap();
+    let jobs = h.db.snapshot(&EventFilter::default()).unwrap().jobs;
+    let listed: Vec<_> = jobs.into_iter().map(|j| j.external_id).collect();
+    let recent = (4..203).map(|n| format!("s{n}"));
+    let expected: Vec<_> =
+        ["open".into(), "s0".into()].into_iter().chain(recent).chain(["last".into()]).collect();
+    assert_eq!(listed, expected);
+}
+
+#[test]
 fn a_snapshot_and_its_cursor_never_miss_an_event() {
     let h = Home::new();
     let job = h.submit("a");

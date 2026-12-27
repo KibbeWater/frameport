@@ -9,7 +9,7 @@ use frameport_store::{Change, Delivery, NewJob, Store};
 use std::collections::BTreeMap;
 
 pub struct Home {
-    dir: tempfile::TempDir,
+    pub dir: tempfile::TempDir,
     store: Store,
 }
 

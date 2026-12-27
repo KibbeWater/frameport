@@ -55,7 +55,7 @@ A wrong `api_version` gives `PROTOCOL_MISMATCH`. An unknown method gives `UNSUPP
 
 The answer is a stream with the same `id`:
 
-1. One `snapshot`, with the current jobs and a `cursor`.
+1. One `snapshot`, with the current jobs and a `cursor`. If you watch everything, it holds all unfinished jobs and the 200 that finished last. `jobs.list` returns older ones.
 2. An `event` for each change. Without `after`, the outcomes that already exist come first.
 3. A `heartbeat` when nothing else has happened for a while. If you hear nothing for a minute, connect again.
 4. `end`, when the job or batch is finished.

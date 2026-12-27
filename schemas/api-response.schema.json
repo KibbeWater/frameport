@@ -689,7 +689,7 @@
       "type": "string"
     },
     "WatchSnapshot": {
-      "description": "Consistent with `cursor`. Without `after`, the service follows it with the\nterminal events of targets that had already finished.",
+      "description": "Consistent with `cursor`. Without a target, it holds the unfinished jobs\nand the most recently finished ones. Without `after`, the service follows it with the\nterminal events of targets that had already finished.",
       "properties": {
         "cursor": {
           "$ref": "#/$defs/Cursor"

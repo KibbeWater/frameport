@@ -12,6 +12,10 @@ use frameport_core::{
 };
 use rusqlite::{OptionalExtension, Row, Transaction, named_params, params};
 
+/// Finished jobs in a snapshot of everything. Nothing deletes jobs, so all of
+/// them would outgrow a frame one day.
+const RECENT_JOBS: u32 = 200;
+
 pub(crate) const QUEUE_PAUSED: &str = "queue_paused";
 
 /// Which events a reader wants. Unset fields match everything.
@@ -36,7 +40,8 @@ pub struct EventPage {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
     pub cursor: Cursor,
-    /// Oldest first.
+    /// Oldest first. Without a target, only the unfinished and the most
+    /// recently finished jobs.
     pub jobs: Vec<Job>,
     /// For a job or batch target: the outcome of everything already finished,
     /// in journal order. Rebuilt from the job rows, so pruning cannot lose it.
@@ -117,9 +122,10 @@ impl Db {
             let mut finished = Vec::new();
             let mut jobs = match (&filter.job_id, &filter.batch_id) {
                 (Some(id), _) => vec![job_by_id(tx, id)?],
-                (None, batch_id) => {
-                    jobs::list(tx, &JobFilter { batch_id: batch_id.clone(), ..Default::default() })?
+                (None, Some(batch)) => {
+                    jobs::list(tx, &JobFilter { batch_id: Some(batch.clone()), ..Default::default() })?
                 }
+                (None, None) => jobs::overview(tx, RECENT_JOBS)?,
             };
             if let Some(batch) = &filter.batch_id {
                 jobs.retain(|j| j.batch_id.as_ref() == Some(batch));
