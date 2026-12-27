@@ -1,0 +1,66 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/desktop", "xtask"]
+# The GPUI app is slow to build and is opted into with `-p frameport-desktop`.
+default-members = ["crates/*", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+repository = "https://github.com/KibbeWater/frameport"
+publish = false
+
+[workspace.dependencies]
+frameport-core = { path = "crates/core" }
+frameport-store = { path = "crates/store" }
+frameport-media = { path = "crates/media" }
+frameport-render = { path = "crates/render" }
+frameport-profiles = { path = "crates/profiles" }
+frameport-net = { path = "crates/net" }
+frameport-ipc = { path = "crates/ipc" }
+frameport-worker = { path = "crates/worker" }
+frameport-service = { path = "crates/service" }
+frameport-update = { path = "crates/update" }
+
+anyhow = "1"
+async-trait = "0.1.95"
+blake3 = "1.8"
+bytes = "1"
+clap = { version = "4.6", features = ["derive", "env"] }
+directories = "6"
+futures = "0.3"
+rand = "0.9"
+schemars = "1.2"
+semver = { version = "1", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
+tokio = { version = "1.55", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tokio-util = { version = "0.7", features = ["io", "codec", "rt"] }
+toml = "0.9"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 1
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "symbols"

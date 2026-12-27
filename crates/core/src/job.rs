@@ -1,0 +1,266 @@
+//! Queue entries, their state machine and delivery reports.
+
+use crate::{BatchId, Cursor, Digest, Error, JobId, PeerId, Timestamp, manifest::ShotManifest};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum JobState {
+    Queued,
+    WaitingForWorker,
+    Paused,
+    Transferring,
+    Preparing,
+    Rendering,
+    Validating,
+    Returning,
+    Cancelling,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+impl JobState {
+    pub const ALL: [Self; 12] = [
+        Self::Queued,
+        Self::WaitingForWorker,
+        Self::Paused,
+        Self::Transferring,
+        Self::Preparing,
+        Self::Rendering,
+        Self::Validating,
+        Self::Returning,
+        Self::Cancelling,
+        Self::Completed,
+        Self::Failed,
+        Self::Cancelled,
+    ];
+
+    pub fn is_terminal(self) -> bool {
+        matches!(self, Self::Completed | Self::Failed | Self::Cancelled)
+    }
+
+    /// Assigned to a worker and not finished.
+    pub fn is_active(self) -> bool {
+        matches!(
+            self,
+            Self::Transferring
+                | Self::Preparing
+                | Self::Rendering
+                | Self::Validating
+                | Self::Returning
+                | Self::Cancelling
+        )
+    }
+
+    fn rank(self) -> u8 {
+        match self {
+            Self::Queued | Self::WaitingForWorker | Self::Paused => 0,
+            Self::Transferring => 1,
+            Self::Preparing => 2,
+            Self::Rendering => 3,
+            Self::Validating => 4,
+            Self::Returning => 5,
+            Self::Cancelling => 6,
+            Self::Completed | Self::Failed | Self::Cancelled => 7,
+        }
+    }
+
+    /// Whether the store may move a job from `self` to `next`.
+    ///
+    /// Forward jumps are legal because a reconnecting controller can learn
+    /// about several worker stages at once. Active work can return to the
+    /// waiting states only when the worker confirmed it never accepted it.
+    /// Terminal states change only through an explicit retry.
+    pub fn can_become(self, next: Self) -> bool {
+        if self.is_terminal() {
+            return next == Self::Queued && matches!(self, Self::Failed | Self::Cancelled);
+        }
+        match (self, next) {
+            (Self::Cancelling, n) => n.is_terminal(),
+            (_, Self::Completed) => self == Self::Returning,
+            (_, Self::Failed | Self::Cancelled | Self::Cancelling) => true,
+            (Self::Transferring | Self::Preparing, Self::Queued | Self::WaitingForWorker) => true,
+            (a, b) if a.rank() == 0 && b.rank() == 0 => a != b,
+            // Paused jobs must be resumed first.
+            (Self::Paused, _) => false,
+            (a, b) => b.rank() > a.rank(),
+        }
+    }
+}
+
+/// Which side of the pair should do the work.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkerTarget {
+    /// This machine, through the same queue.
+    Local,
+    Peer(PeerId),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Job {
+    pub id: JobId,
+    pub external_id: String,
+    /// Scope for idempotency. Defaults to the canonical manifest directory's digest.
+    pub project: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_id: Option<BatchId>,
+    /// Position inside the batch, from zero.
+    #[serde(default)]
+    pub batch_index: u32,
+    pub state: JobState,
+    pub attempt: u32,
+    /// Covers the manifest and every snapshotted input.
+    pub input_digest: Digest,
+    pub profile_revision: Digest,
+    pub worker: WorkerTarget,
+    /// Tracked separately from `state`, which is the last confirmed state.
+    pub worker_connected: bool,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<Timestamp>,
+    pub progress: Progress,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<Error>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifacts: Option<Artifacts>,
+    /// Journal position of the newest event for this job.
+    pub cursor: Cursor,
+}
+
+/// Unknown values stay `null`. Nothing here is estimated.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Progress {
+    #[serde(default)]
+    pub bytes_sent: u64,
+    #[serde(default)]
+    pub bytes_to_send: u64,
+    #[serde(default)]
+    pub bytes_received: u64,
+    #[serde(default)]
+    pub bytes_to_receive: u64,
+    pub frames_done: Option<u64>,
+    pub frames_total: Option<u64>,
+    pub render_fps: Option<f64>,
+    pub eta_seconds: Option<f64>,
+}
+
+/// Paths on the controller, relative to the caller's `--output` as given.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Artifacts {
+    pub video: String,
+    pub report: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log: Option<String>,
+}
+
+/// Everything a worker needs to run one attempt.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct JobOffer {
+    pub job_id: JobId,
+    pub attempt: u32,
+    pub manifest: ShotManifest,
+    pub profile_revision: Digest,
+    /// Logical name to object. Keys are `replay`, `editor_state` and
+    /// `ext/<extension>/<asset name>`.
+    pub inputs: BTreeMap<String, InputRef>,
+    pub input_digest: Digest,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct InputRef {
+    pub digest: Digest,
+    pub size: u64,
+    pub filename: String,
+}
+
+/// Technical facts measured from a media file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MediaInfo {
+    pub bytes: u64,
+    pub digest: Digest,
+    pub width: u32,
+    pub height: u32,
+    pub fps: f64,
+    pub duration_seconds: f64,
+    pub frames: Option<u64>,
+    pub video_codec: String,
+    pub audio: bool,
+    /// Representative frames were decoded, not just indexed.
+    pub decoded: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MediaCheck {
+    pub info: MediaInfo,
+    pub passed: bool,
+    pub discrepancies: Vec<String>,
+}
+
+/// Written next to the MP4 as JSON before the MP4 is published.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RenderReport {
+    pub schema_version: u32,
+    pub job_id: JobId,
+    pub external_id: String,
+    pub attempt: u32,
+    pub manifest: ShotManifest,
+    pub profile_revision: Digest,
+    pub input_digest: Digest,
+    pub renderer: String,
+    pub renderer_version: String,
+    /// The encoder that ran, not the one requested.
+    pub encoder: String,
+    pub media: MediaCheck,
+    /// Settings that differ from the request, with reasons.
+    pub substitutions: Vec<String>,
+    pub timing: Timing,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log: Option<String>,
+}
+
+/// Milliseconds spent in each stage. Unmeasured stages are `null`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Timing {
+    pub queued_ms: Option<u64>,
+    pub transfer_ms: Option<u64>,
+    pub startup_ms: Option<u64>,
+    pub warmup_ms: Option<u64>,
+    pub export_ms: Option<u64>,
+    pub validation_ms: Option<u64>,
+    pub return_ms: Option<u64>,
+    pub total_ms: Option<u64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::JobState::*;
+
+    #[test]
+    fn transitions() {
+        for (a, b, ok) in [
+            (Queued, Transferring, true),
+            (Queued, Rendering, true),
+            (Queued, Completed, false),
+            (Returning, Completed, true),
+            (Rendering, Transferring, false),
+            (Rendering, Queued, false),
+            (Preparing, WaitingForWorker, true),
+            (Paused, Rendering, false),
+            (Paused, Queued, true),
+            (Cancelling, Rendering, false),
+            (Cancelling, Completed, true),
+            (Completed, Queued, false),
+            (Failed, Queued, true),
+            (Failed, Rendering, false),
+        ] {
+            assert_eq!(a.can_become(b), ok, "{a:?} -> {b:?}");
+        }
+    }
+}

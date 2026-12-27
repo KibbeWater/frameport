@@ -1,0 +1,26 @@
+[package]
+name = "frameport-service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+frameport-core.workspace = true
+frameport-store.workspace = true
+frameport-media.workspace = true
+frameport-render.workspace = true
+frameport-profiles.workspace = true
+frameport-net.workspace = true
+frameport-ipc.workspace = true
+frameport-worker.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
