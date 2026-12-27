@@ -13,7 +13,13 @@ function Get-UserPath {
         Where-Object { $_ }
 }
 function Invoke-Installer($File, $Arguments) {
-    $process = Start-Process $File -ArgumentList $Arguments -Wait -PassThru
+    # Not -Wait, which also waits for the app that an update starts.
+    $process = Start-Process $File -ArgumentList $Arguments -PassThru
+    $null = $process.Handle # Without this there is no exit code.
+    if (-not $process.WaitForExit(300000)) {
+        if (Test-Path $log) { Get-Content $log -Tail 50 }
+        throw "$(Split-Path $File -Leaf) did not end within five minutes."
+    }
     if ($process.ExitCode -ne 0) {
         if (Test-Path $log) { Get-Content $log -Tail 50 }
         throw "$(Split-Path $File -Leaf) ended with $($process.ExitCode)."
@@ -48,6 +54,11 @@ Assert ($setting -eq 'true') 'The sign-in option was not kept.'
 # Over the same version, like a repair.
 Invoke-Installer $Installer ($quiet + '/MERGETASKS=path' + "/LOG=`"$log`"")
 Assert (@(@(Get-UserPath) -eq $app).Count -eq 1) 'The folder is on PATH more than once.'
+foreach ($wait in 1..60) {
+    if (Get-Process frameport-desktop -ErrorAction Ignore) { break }
+    Start-Sleep -Milliseconds 500
+}
+Assert (Get-Process frameport-desktop -ErrorAction Ignore) 'The app did not start again after an update.'
 
 Invoke-Installer (Join-Path $app 'unins000.exe') $quiet
 # The uninstaller continues in a copy of itself.
