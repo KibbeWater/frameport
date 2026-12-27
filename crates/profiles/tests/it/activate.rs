@@ -22,7 +22,7 @@ impl Bench {
         write_tree(
             &mods,
             &[
-                ("Flashback-0.43.6.jar", &jar("flashback", "0.43.6", "")),
+                ("Flashback-0.50.0.jar", &jar("flashback", "0.50.0", "")),
                 ("fabric-api.jar", &jar("fabric-api", "0.170.0+26.3", "")),
             ],
         );
@@ -203,10 +203,10 @@ fn permission_is_checked_again_before_the_switch() {
 fn worker_provided_mods_come_from_the_installation() {
     let bench = Bench::new();
     let source = tempfile::tempdir().unwrap();
-    let data = jar("flashback", "0.43.6", "");
+    let data = jar("flashback", "0.50.0", "");
     fs::write(source.path().join("flashback.jar"), &data).unwrap();
     let mut spec = starter(Starter::Preview);
-    spec.mods = vec![bench.world.add_mod("flashback", "0.43.6", "")];
+    spec.mods = vec![bench.world.add_mod("flashback", "0.50.0", "")];
     spec.mods[0].asset.source = ContentSource::WorkerProvided { label: "Flashback".into() };
     // The profile was written against a different build of the same version.
     spec.mods[0].asset.digest = Digest::of(b"another build");
@@ -225,7 +225,7 @@ fn a_starter_profile_gets_the_installed_flashback() {
     let revision = revision(starter(Starter::Cinematic));
     let instance = bench.run(&revision).unwrap();
     let copy = instance.dir.join("mods/worker-flashback.jar");
-    assert_eq!(fs::read(&copy).unwrap(), jar("flashback", "0.43.6", ""));
+    assert_eq!(fs::read(&copy).unwrap(), jar("flashback", "0.50.0", ""));
     assert!(instance.dir.join("mods/worker-fabric-api.jar").is_file());
     assert_eq!(bench.run(&revision).unwrap(), instance);
 

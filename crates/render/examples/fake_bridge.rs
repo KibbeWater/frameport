@@ -142,7 +142,7 @@ fn hello(token: &str, mode: &str) -> Vec<u8> {
         versions: Versions {
             minecraft: "26.3".into(),
             loader: "0.19.5".into(),
-            flashback: if mode == "old_flashback" { "0.43.5" } else { "0.43.6" }.into(),
+            flashback: if mode == "old_flashback" { "0.43.5" } else { "0.50.0" }.into(),
             bridge: "0.1.0".into(),
             iris: Some("1.11.7+mc26.3".into()),
             sodium: None,

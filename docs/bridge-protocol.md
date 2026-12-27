@@ -53,7 +53,7 @@ First message on the connection. The host waits for it for 10 seconds after the 
 
 ```json
 {"type":"hello","bridge_version":1,"token":"…",
- "versions":{"minecraft":"26.3","loader":"0.19.5","flashback":"0.43.6","iris":"1.11.7","sodium":"0.9.1","bridge":"1.0.0"},
+ "versions":{"minecraft":"26.3","loader":"0.19.5","flashback":"0.50.0","iris":"1.11.7","sodium":"0.9.1","bridge":"1.0.0"},
  "encoders":[{"name":"libx264","codec":"h264","hardware":false},
              {"name":"h264_nvenc","codec":"h264","hardware":true}],
  "max_texture_size":16384}

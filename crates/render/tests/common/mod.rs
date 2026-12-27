@@ -17,7 +17,7 @@ pub fn revision(minecraft: &str) -> ProfileRevision {
             java_major: 25,
             memory_mb: 4096,
         },
-        mods: vec![mod_entry("flashback", "0.43.6"), mod_entry("iris", "1.11.7")],
+        mods: vec![mod_entry("flashback", "0.50.0"), mod_entry("iris", "1.11.7")],
         shader: None,
         resource_packs: Vec::new(),
         game: Default::default(),

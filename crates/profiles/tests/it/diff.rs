@@ -17,7 +17,7 @@ fn own(id: &str, version: &str) -> InstalledContent {
 fn worker(spec: &ProfileSpec) -> WorkerState {
     let runtime = &spec.runtime;
     WorkerState {
-        installed: vec![own("flashback", "0.43.6"), own("fabric-api", "0.170.0+26.3")],
+        installed: vec![own("flashback", "0.50.0"), own("fabric-api", "0.170.0+26.3")],
         free_bytes: 1 << 30,
         runtime: Some(InstalledRuntime {
             minecraft: [runtime.minecraft.clone()].into(),
@@ -113,7 +113,7 @@ fn permissions_are_separate() {
 fn worker_provided_content_is_never_transferred() {
     let world = World::new();
     let mut spec = starter(Starter::Preview);
-    let mut entry = world.add_mod("flashback", "0.43.6", "");
+    let mut entry = world.add_mod("flashback", "0.50.0", "");
     entry.asset.source = ContentSource::WorkerProvided { label: "Flashback".into() };
     spec.mods = vec![entry.clone()];
     let revision = revision(spec);
@@ -138,12 +138,12 @@ fn worker_provided_content_is_never_transferred() {
 
     let report = check(Some(("0.43.5", Digest::of(b"old"))));
     assert_eq!(codes(&report), [ErrorCode::ProfileMismatch]);
-    assert_eq!(report.problems[0].required.as_deref(), Some("0.43.6"));
+    assert_eq!(report.problems[0].required.as_deref(), Some("0.50.0"));
     assert_eq!(report.problems[0].available.as_deref(), Some("0.43.5"));
 
-    let report = check(Some(("0.43.6", Digest::of(b"rebuilt"))));
+    let report = check(Some(("0.50.0", Digest::of(b"rebuilt"))));
     assert_eq!((report.ready, report.substitutions.len()), (true, 1));
-    let report = check(Some(("0.43.6", entry.asset.digest.clone())));
+    let report = check(Some(("0.50.0", entry.asset.digest.clone())));
     assert_eq!((report.ready, report.substitutions.len()), (true, 0));
 }
 
@@ -151,7 +151,7 @@ fn worker_provided_content_is_never_transferred() {
 fn flashback_is_never_sent_whatever_its_source_says() {
     let world = World::new();
     let mut spec = starter(Starter::Preview);
-    let mut entry = world.add_mod("other", "0.43.6", "");
+    let mut entry = world.add_mod("other", "0.50.0", "");
     entry.id = "flashback".into();
     assert!(matches!(entry.asset.source, ContentSource::Local { .. }));
     // Not even through a second entry with the same file.

@@ -59,7 +59,7 @@ fn launcher(root: &Path) {
     write(&root.join("libraries/net/fabricmc/fabric-loader/0.19.5/fabric-loader-0.19.5.jar"), "jar");
     write(&root.join("assets/indexes/34.json"), r#"{"objects":{"icon":{"hash":"abcd","size":1}}}"#);
     write(&root.join("assets/objects/ab/abcd"), "x");
-    flashback_jar(&root.join("mods/flashback.jar"), "0.43.6");
+    flashback_jar(&root.join("mods/flashback.jar"), "0.50.0");
 }
 
 fn fake_java(home: &Path) -> PathBuf {
@@ -84,7 +84,7 @@ impl Rig {
     fn new(mode: &str, timeouts: Timeouts) -> Self {
         let dir = tempfile::tempdir().unwrap();
         launcher(&dir.path().join("launcher"));
-        flashback_jar(&dir.path().join("instance/mods/flashback.jar"), "0.43.6");
+        flashback_jar(&dir.path().join("instance/mods/flashback.jar"), "0.50.0");
         write(&dir.path().join("bridge.jar"), "jar");
         write(&dir.path().join("replay.zip"), "replay");
         write(&dir.path().join("editor.json"), "{}");
@@ -157,12 +157,12 @@ async fn renders_and_stays_warm() {
     let rig = Rig::new("ok", quick());
     let info = rig.renderer.probe().await.unwrap();
     assert!(info.available, "{:?}", info.problems);
-    assert_eq!(info.version, "0.43.6");
+    assert_eq!(info.version, "0.50.0");
     assert!(info.encoders.is_empty(), "unknown until the game has reported");
 
     let (result, events) = rig.run(rig.request("job_a"), false).await;
     let outcome = result.unwrap();
-    assert_eq!((outcome.encoder.as_str(), outcome.renderer_version.as_str()), ("libx264", "0.43.6"));
+    assert_eq!((outcome.encoder.as_str(), outcome.renderer_version.as_str()), ("libx264", "0.50.0"));
     assert!(outcome.substitutions.is_empty());
     assert!(outcome.timing.startup_ms.is_some());
     assert_eq!(outcome.timing.export_ms, Some(3));
@@ -296,7 +296,7 @@ async fn startup_problems_are_specific() {
     for (mode, code, versions) in [
         ("exit_early", ErrorCode::RendererCrashed, None),
         ("old_bridge", ErrorCode::ProtocolMismatch, Some(("1", "2"))),
-        ("old_flashback", ErrorCode::ProfileMismatch, Some(("0.43.6", "0.43.5"))),
+        ("old_flashback", ErrorCode::ProfileMismatch, Some(("0.50.0", "0.43.5"))),
     ] {
         let rig = Rig::new(mode, quick());
         let error = rig.run(rig.request("job_a"), false).await.0.unwrap_err();
@@ -374,7 +374,7 @@ async fn probe_lists_exact_problems() {
             (ErrorCode::DependencyMissing, None, None), // library
             (ErrorCode::DependencyMissing, None, None), // asset
             (ErrorCode::ProfileMismatch, Some("25"), Some("21")),
-            (ErrorCode::ProfileMismatch, Some("0.43.6"), Some("0.43.5")),
+            (ErrorCode::ProfileMismatch, Some("0.50.0"), Some("0.43.5")),
         ]
     );
     std::fs::remove_file(root.join("mods/flashback.jar")).unwrap();

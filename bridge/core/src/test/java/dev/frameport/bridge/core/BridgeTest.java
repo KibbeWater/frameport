@@ -111,7 +111,7 @@ class BridgeTest {
 		assertEquals(FakeHost.TOKEN, hello.get("token").getAsString());
 		assertEquals(16384, hello.get("max_texture_size").getAsInt());
 		JsonObject versions = hello.getAsJsonObject("versions");
-		assertEquals("0.43.6", versions.get("flashback").getAsString());
+		assertEquals("0.50.0", versions.get("flashback").getAsString());
 		assertTrue(versions.get("sodium").isJsonNull());
 		JsonObject nvenc = hello.getAsJsonArray("encoders").get(1).getAsJsonObject();
 		assertEquals("h264", nvenc.get("codec").getAsString());

@@ -32,7 +32,7 @@ pub const BRIDGE_VERSION: u32 = 1;
 /// Renderer identifier for the public Flashback adapter.
 pub const RENDERER_FLASHBACK: &str = "minecraft.flashback";
 /// The only Flashback version the bridge works with.
-pub const FLASHBACK_VERSION: &str = "0.43.6";
+pub const FLASHBACK_VERSION: &str = "0.50.0";
 /// Renderer identifier for the deterministic simulated renderer.
 pub const RENDERER_SIMULATED: &str = "frameport.simulated";
 

@@ -8,7 +8,7 @@ import java.util.List;
 
 /** A game that exports instantly. Tests switch single steps to fail or to wait. */
 final class FakeBackend implements ExportBackend {
-	static final ClientInfo INFO = new ClientInfo("26.3", "0.19.5", "0.43.6", "0.1.0", "1.11.7", null,
+	static final ClientInfo INFO = new ClientInfo("26.3", "0.19.5", "0.50.0", "0.1.0", "1.11.7", null,
 			List.of(new Encoder("libx264", Codec.H264), new Encoder("h264_nvenc", Codec.H264)), 16384);
 
 	/** What {@link #runExport} does after the frames before {@link #stopAt}. */

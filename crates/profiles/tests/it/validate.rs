@@ -148,7 +148,7 @@ fn shader_selection() {
 fn worker_provided_mods_are_reported_as_unverified() {
     let world = World::new();
     let mut spec = world.spec();
-    let mut flashback = world.add_mod("flashback", "0.43.6", "");
+    let mut flashback = world.add_mod("flashback", "0.50.0", "");
     flashback.asset.source = ContentSource::WorkerProvided { label: "Flashback".into() };
     spec.mods.push(flashback);
     let report = check(&world, &spec);
