@@ -27,6 +27,33 @@ const MAX_SOURCE_BYTES: u64 = 256 << 20;
 /// Limits for hostile packs. Real ones stay far below them.
 const MAX_NESTING: usize = 32;
 const MAX_WARNINGS: usize = 200;
+const MAX_OPTIONS: usize = 10_000;
+/// Characters of a label, a screen name or a name inside a warning.
+const MAX_LABEL: usize = 100;
+/// Presets include each other, so their size is not bound by the file's size.
+const MAX_PRESET_BYTES: usize = 32 << 20;
+
+fn too_complex() -> Error {
+    preflight(ErrorCode::LimitExceeded, "The shader pack has too many options or presets.")
+}
+
+/// Keeps the first `MAX_WARNINGS` in alphabetical order. A hostile pack can
+/// cause millions.
+#[derive(Default)]
+struct Warnings(BTreeSet<String>);
+
+impl Warnings {
+    fn push(&mut self, text: String) {
+        self.0.insert(text);
+        if self.0.len() > MAX_WARNINGS {
+            self.0.pop_last();
+        }
+    }
+}
+
+fn clip(text: &str) -> &str {
+    text.char_indices().nth(MAX_LABEL).map_or(text, |(end, _)| &text[..end])
+}
 
 /// A preset from `shaders.properties`, with nested presets already merged.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -169,7 +196,8 @@ fn parse(names: BTreeSet<String>, read: ReadText) -> Result<ShaderPackInfo> {
     let mut read = |name: &str| read(&format!("{root}{name}"));
 
     let mut info = ShaderPackInfo::default();
-    let mut options = find_options(&names, &mut read, &mut info.warnings)?;
+    let mut warnings = Warnings::default();
+    let mut options = find_options(&names, &mut read, &mut warnings)?;
     let mut load = |name: &str| -> Result<Properties> {
         let found = names.iter().find(|n| n.eq_ignore_ascii_case(name));
         Ok(Properties::parse(&found.map(|n| read(n)).transpose()?.unwrap_or_default()))
@@ -177,8 +205,8 @@ fn parse(names: BTreeSet<String>, read: ReadText) -> Result<ShaderPackInfo> {
     let layout = load("shaders.properties")?;
     let labels = load("lang/en_us.lang")?;
 
-    read_presets(&layout, &options, &mut info);
-    for (name, placed) in arrange(&layout, &labels, &options, &mut info.warnings) {
+    info.presets = read_presets(&layout, &options, &mut warnings)?;
+    for (name, placed) in arrange(&layout, &labels, &options, &mut warnings) {
         if let Some(mut option) = options.remove(&name) {
             option.screen = Some(placed);
             info.options.push(option);
@@ -188,14 +216,14 @@ fn parse(names: BTreeSet<String>, read: ReadText) -> Result<ShaderPackInfo> {
     for option in &mut info.options {
         option.label = labels.get(&format!("option.{}", option.name)).map(plain);
     }
-    let known = |name: &str| info.options.iter().any(|o| o.name == name);
+    let known: HashSet<&str> = info.options.iter().map(|o| o.name.as_str()).collect();
     let (sliders, unknown): (Vec<_>, Vec<_>) =
-        layout.get("sliders").into_iter().flat_map(words).partition(|name| known(name));
+        layout.get("sliders").into_iter().flat_map(words).partition(|name| known.contains(name.as_str()));
     info.sliders = sliders;
-    info.warnings.extend(unknown.iter().map(|n| format!("Slider '{n}' is not an option Iris can change.")));
-    info.warnings.sort();
-    info.warnings.dedup();
-    info.warnings.truncate(MAX_WARNINGS);
+    for name in unknown {
+        warnings.push(format!("Slider '{}' is not an option Iris can change.", clip(&name)));
+    }
+    info.warnings = warnings.0.into_iter().collect();
     Ok(info)
 }
 
@@ -203,19 +231,20 @@ fn words(list: &str) -> impl Iterator<Item = String> + '_ {
     list.split_whitespace().map(str::to_owned)
 }
 
-/// Removes Minecraft's `§x` colour codes.
+/// Removes Minecraft's `§x` colour codes and shortens very long labels.
 fn plain(label: &str) -> String {
     let mut parts = label.split('§');
     let first = parts.next().unwrap_or_default().to_owned();
-    parts.fold(first, |out, part| {
+    let text = parts.fold(first, |out, part| {
         out + part.get(part.chars().next().map_or(0, char::len_utf8)..).unwrap_or("")
-    })
+    });
+    clip(&text).to_owned()
 }
 
 fn find_options(
     names: &BTreeSet<String>,
     read: ReadText,
-    warnings: &mut Vec<String>,
+    warnings: &mut Warnings,
 ) -> Result<BTreeMap<String, ShaderOption>> {
     let mut folders = vec![String::new()];
     let dimensions = match names.contains("dimension.properties") {
@@ -257,7 +286,9 @@ fn find_options(
                     let target = resolve_include(&name, &target);
                     if !names.contains(&target) {
                         warnings.push(format!(
-                            "'{name}' includes '{target}', which is missing. Iris will not load it."
+                            "'{}' includes '{}', which is missing. Iris will not load it.",
+                            clip(&name),
+                            clip(&target)
                         ));
                     } else if seen.insert(target.clone()) {
                         queue.push(target);
@@ -294,11 +325,15 @@ fn find_options(
         };
         if ambiguous.contains(&name) {
             warnings.push(format!(
-                "Option '{name}' has different defaults in different files and cannot be changed."
+                "Option '{}' has different defaults in different files and cannot be changed.",
+                clip(&name)
             ));
             continue;
         }
         out.insert(name.clone(), ShaderOption { name, label: None, default, values, screen: None });
+        if out.len() > MAX_OPTIONS {
+            return Err(too_complex());
+        }
     }
     Ok(out)
 }
@@ -360,70 +395,91 @@ fn is_program(file: &str) -> bool {
     }
 }
 
-fn read_presets(layout: &Properties, options: &BTreeMap<String, ShaderOption>, info: &mut ShaderPackInfo) {
+fn read_presets(
+    layout: &Properties,
+    options: &BTreeMap<String, ShaderOption>,
+    warnings: &mut Warnings,
+) -> Result<Vec<Preset>> {
     let tree: Vec<(&str, Vec<String>)> = layout
         .entries()
         .into_iter()
         .filter_map(|(k, v)| Some((k.strip_prefix("profile.")?, words(v).collect())))
         .collect();
-    let index: HashMap<&str, &Vec<String>> = tree.iter().map(|(name, list)| (*name, list)).collect();
+    let index = tree.iter().map(|(name, list)| (*name, list)).collect();
+    let mut reader = PresetReader { tree: index, options, warnings, budget: MAX_PRESET_BYTES };
+    let mut presets = Vec::new();
     for (name, _) in &tree {
         let mut preset = Preset { name: (*name).to_owned(), ..Default::default() };
-        let mut included = HashSet::new();
-        match fill_preset(name, &index, options, &mut included, &mut preset, &mut info.warnings) {
-            Ok(()) => info.presets.push(preset),
-            Err(why) => {
-                info.warnings.push(format!("Preset '{name}' cannot be used. {why} Iris will not load it."))
-            }
+        match reader.fill(name, &mut HashSet::new(), &mut preset)? {
+            None => presets.push(preset),
+            Some(why) => reader
+                .warnings
+                .push(format!("Preset '{}' cannot be used. {why} Iris will not load it.", clip(name))),
         }
     }
+    Ok(presets)
 }
 
-fn fill_preset(
-    name: &str,
-    tree: &HashMap<&str, &Vec<String>>,
-    options: &BTreeMap<String, ShaderOption>,
-    included: &mut HashSet<String>,
-    preset: &mut Preset,
-    warnings: &mut Vec<String>,
-) -> Result<(), String> {
-    let list = tree.get(name).ok_or_else(|| format!("It includes '{name}', which does not exist."))?;
-    for item in *list {
-        if let Some(program) = item.strip_prefix("!program.") {
-            preset.disabled_programs.push(program.to_owned());
-            continue;
-        }
-        if let Some(other) = item.strip_prefix("profile.") {
-            if !included.insert(other.to_owned()) {
-                return Err(format!("It includes '{other}' more than once."));
-            }
-            if included.len() > MAX_NESTING {
-                return Err("It includes too many other presets.".into());
-            }
-            fill_preset(other, tree, options, included, preset, warnings)?;
-            continue;
-        }
-        let toggles = |o: &ShaderOption| o.values == ["true", "false"];
-        let (key, value) =
-            match (item.strip_prefix('!'), item.split_once('=').or_else(|| item.split_once(':'))) {
-                (Some(key), _) => (key, "false"),
-                (None, Some(pair)) => pair,
-                (None, None) => (item.as_str(), "true"),
-            };
-        let valid = match options.get(key) {
-            // Iris lets a preset use values outside an option's own list.
-            Some(option) => !toggles(option) || matches!(value, "true" | "false"),
-            None => false,
+struct PresetReader<'a> {
+    tree: HashMap<&'a str, &'a Vec<String>>,
+    options: &'a BTreeMap<String, ShaderOption>,
+    warnings: &'a mut Warnings,
+    /// What all presets together may still take.
+    budget: usize,
+}
+
+impl PresetReader<'_> {
+    /// Returns why Iris would reject the preset, if it would.
+    fn fill(
+        &mut self,
+        name: &str,
+        included: &mut HashSet<String>,
+        preset: &mut Preset,
+    ) -> Result<Option<String>> {
+        let Some(list) = self.tree.get(name).copied() else {
+            return Ok(Some(format!("It includes '{}', which does not exist.", clip(name))));
         };
-        // A bare name only works for toggles.
-        let bare = !item.contains(['=', ':']);
-        if !valid || (bare && !options.get(key).is_some_and(toggles)) {
-            warnings.push(format!("Preset '{}' sets '{item}', which Iris ignores.", preset.name));
-            continue;
+        for item in list {
+            self.budget = self.budget.checked_sub(item.len() + 64).ok_or_else(too_complex)?;
+            if let Some(program) = item.strip_prefix("!program.") {
+                preset.disabled_programs.push(program.to_owned());
+                continue;
+            }
+            if let Some(other) = item.strip_prefix("profile.") {
+                if !included.insert(other.to_owned()) {
+                    return Ok(Some(format!("It includes '{}' more than once.", clip(other))));
+                }
+                if included.len() > MAX_NESTING {
+                    return Ok(Some("It includes too many other presets.".into()));
+                }
+                if let Some(why) = self.fill(other, included, preset)? {
+                    return Ok(Some(why));
+                }
+                continue;
+            }
+            let toggles = |o: &ShaderOption| o.values == ["true", "false"];
+            let (key, value) =
+                match (item.strip_prefix('!'), item.split_once('=').or_else(|| item.split_once(':'))) {
+                    (Some(key), _) => (key, "false"),
+                    (None, Some(pair)) => pair,
+                    (None, None) => (item.as_str(), "true"),
+                };
+            let valid = match self.options.get(key) {
+                // Iris lets a preset use values outside an option's own list.
+                Some(option) => !toggles(option) || matches!(value, "true" | "false"),
+                None => false,
+            };
+            // A bare name only works for toggles.
+            let bare = !item.contains(['=', ':']);
+            if !valid || (bare && !self.options.get(key).is_some_and(toggles)) {
+                let (name, item) = (clip(&preset.name), clip(item));
+                self.warnings.push(format!("Preset '{name}' sets '{item}', which Iris ignores."));
+                continue;
+            }
+            preset.values.insert(key.to_owned(), value.to_owned());
         }
-        preset.values.insert(key.to_owned(), value.to_owned());
+        Ok(None)
     }
-    Ok(())
 }
 
 /// Options in menu order with the path of the screen that shows them.
@@ -431,7 +487,7 @@ fn arrange(
     layout: &Properties,
     labels: &Properties,
     options: &BTreeMap<String, ShaderOption>,
-    warnings: &mut Vec<String>,
+    warnings: &mut Warnings,
 ) -> Vec<(String, String)> {
     let main: Vec<String> =
         layout.get("screen").map_or_else(|| vec!["*".into()], |list| words(list).collect());
@@ -460,13 +516,13 @@ fn arrange(
         let path = path.clone();
         if let Some(sub) = item.strip_prefix('[').and_then(|i| i.strip_suffix(']')) {
             let Some(list) = screens.get(sub) else {
-                warnings.push(format!("Screen '{sub}' is linked but not defined."));
+                warnings.push(format!("Screen '{}' is linked but not defined.", clip(sub)));
                 continue;
             };
             if stack.len() > MAX_NESTING {
-                warnings.push(format!("Screen '{sub}' is nested too deeply."));
+                warnings.push(format!("Screen '{}' is nested too deeply.", clip(sub)));
             } else if visited.insert(sub.to_owned()) {
-                let label = labels.get(&format!("screen.{sub}")).map_or_else(|| sub.to_owned(), plain);
+                let label = labels.get(&format!("screen.{sub}")).map_or_else(|| clip(sub).to_owned(), plain);
                 let path = if path == MAIN_SCREEN { label } else { format!("{path} / {label}") };
                 stack.push((path, list.clone().into_iter()));
             }
@@ -484,8 +540,10 @@ fn arrange(
                     out.push((item, path));
                 }
             }
-            name => warnings
-                .push(format!("The settings screen lists '{name}', which is not an option Iris can change.")),
+            name => warnings.push(format!(
+                "The settings screen lists '{}', which is not an option Iris can change.",
+                clip(name)
+            )),
         }
     }
     out
@@ -495,10 +553,14 @@ fn arrange(
 mod tests {
     use super::*;
 
-    fn pack(files: &[(&str, &str)]) -> ShaderPackInfo {
+    fn try_pack(files: &[(&str, &str)]) -> Result<ShaderPackInfo> {
         let files: BTreeMap<String, String> =
             files.iter().map(|(n, t)| (n.to_string(), t.to_string())).collect();
-        parse(files.keys().cloned().collect(), &mut |n| Ok(files[n].clone())).unwrap()
+        parse(files.keys().cloned().collect(), &mut |n| Ok(files[n].clone()))
+    }
+
+    fn pack(files: &[(&str, &str)]) -> ShaderPackInfo {
+        try_pack(files).unwrap()
     }
 
     fn demo() -> ShaderPackInfo {
@@ -609,11 +671,40 @@ mod tests {
     #[test]
     fn hostile_nesting_is_bounded() {
         let mut layout = String::from("screen = [s0]\n");
-        for i in 0..50_000 {
+        for i in 0..10_000 {
             layout += &format!("screen.s{i} = [s{}]\nprofile.p{i} = profile.p{}\n", i + 1, i + 1);
         }
         let info = pack(&[("shaders/shaders.properties", &layout)]);
         assert_eq!(info.warnings.len(), MAX_WARNINGS);
+    }
+
+    #[test]
+    fn small_packs_cannot_expand_without_limit() {
+        // Every preset repeats all items of the first one.
+        let items: String = (0..2000).map(|i| format!(" X{i}=1")).collect();
+        let presets: String = (0..1000).map(|i| format!("profile.p{i} = profile.b\n")).collect();
+        let layout = format!("profile.b ={items}\n{presets}");
+        let e = try_pack(&[("shaders/shaders.properties", &layout)]).unwrap_err();
+        assert_eq!(e.code, ErrorCode::LimitExceeded);
+
+        let options: String = (0..=MAX_OPTIONS).map(|i| format!("#define O{i} 1 // [1 2]\n")).collect();
+        let e = try_pack(&[("shaders/final.fsh", &options)]).unwrap_err();
+        assert_eq!(e.code, ErrorCode::LimitExceeded);
+    }
+
+    #[test]
+    fn long_texts_are_cut() {
+        let long = "x".repeat(100_000);
+        let layout = format!("screen = [A] {long}\nscreen.A = O\nsliders = {long}\nprofile.P = {long}=1");
+        let info = pack(&[
+            ("shaders/shaders.properties", &layout),
+            ("shaders/lang/en_us.lang", &format!("screen.A={long}\noption.O={long}")),
+            ("shaders/final.fsh", &format!("#include \"{long}\"\n#define O 1 // [1 2]")),
+        ]);
+        assert_eq!(info.warnings.len(), 4);
+        assert!(info.warnings.iter().all(|w| w.len() <= MAX_LABEL * 4), "{:?}", info.warnings);
+        let option = &info.options[0];
+        assert!(option.screen.as_ref().unwrap().len() < 200 && option.label.as_ref().unwrap().len() < 200);
     }
 
     #[test]
