@@ -61,9 +61,17 @@ fn names_ranges_and_paths() {
         ("mods/evil.jar".to_owned(), text()),
         ("config/fabric_loader_dependencies.json".to_owned(), text()),
         ("config/OK/mod.toml".to_owned(), text()),
+        ("shaderpacks/Café.zip.txt".to_owned(), text()),
     ]
     .into();
     assert_eq!(validate(&spec, &Facts::default()).errors.len(), 7);
+
+    // macOS opens these as the plain name.
+    for alias in ["config/fabric_loader_dependencie\u{17f}.json", "config/\u{fb01}le.json"] {
+        spec.config_files = [(alias.to_owned(), text())].into();
+        let report = validate(&spec, &Facts::default());
+        assert_eq!(report.errors.first().map(|e| e.code), Some(ErrorCode::UnsafePath), "{alias}");
+    }
 }
 
 #[test]

@@ -189,6 +189,14 @@ fn check_config_files(spec: &ProfileSpec, errors: &mut Vec<Error>) {
                 format!("'{path}' cannot be set. Use text files in config/ or .txt files in shaderpacks/."),
             ));
         }
+        // File systems disagree about which other letters are the same, so the
+        // names below could not be compared reliably.
+        if in_config && !path.is_ascii() {
+            errors.push(preflight(
+                ErrorCode::UnsafePath,
+                format!("'{path}' cannot be set. Names in config/ need plain ASCII characters."),
+            ));
+        }
         // It rewrites the requirements checked below.
         if lower == "config/fabric_loader_dependencies.json" {
             errors.push(unsupported("Fabric's dependency override file cannot be part of a profile."));

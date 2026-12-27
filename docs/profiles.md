@@ -51,7 +51,7 @@ A saved file with the same name becomes the next revision. Unchanged content doe
 | `resource_packs` | The first one has the highest priority |
 | `game` | Render distance, graphics, clouds, particles and similar settings. An absent value keeps the game's default |
 | `export` | Size, rate, bitrate, codec, encoder, audio, warm-up frames, supersampling |
-| `config_files` | Text files below `config/`, and `.txt` files in `shaderpacks/` |
+| `config_files` | Text files below `config/`, with plain ASCII names, and `.txt` files in `shaderpacks/` |
 
 The shot decides about size, rate and audio. The profile's values are defaults for tools that write shots.
 
