@@ -8,8 +8,8 @@ A tag `v1.2.3` starts [`release.yml`](../.github/workflows/release.yml). It buil
   Every signed download shows the identity: your own name for an individual account, the organization's name for an organization. It cannot be hidden or replaced with the project's name. Installed copies only accept updates from this identity.
   - Apple Developer Program: a *Developer ID Application* certificate and an App Store Connect API key for notarization.
   - Azure Artifact Signing: a *Public Trust* certificate profile. Create an app registration whose federated credential is `repo:KibbeWater/frameport:environment:signing`, with the role *Artifact Signing Certificate Profile Signer*. No password is stored.
-- [ ] **Create the update keys.** Run `packaging/new-root.sh DIR` with a folder on an encrypted disk. Commit `packaging/updates/root.json`. Keep `root-1.key`, `root-2.key` and `root-3.key` offline and in different places. Two of them are needed to renew the root. If you lose two, installed copies cannot move to new keys.
-- [ ] **Create the environments** in the repository settings, *before* the first run. GitHub creates a missing one without protection.
+- [ ] **Create the update keys and prepare GitHub.** Run `packaging/setup-github.sh DIR` with a new folder on an encrypted disk. It creates the keys, the environments below with the update keys in them, Pages, the protection of release tags, immutable releases, private vulnerability reports and the feed schedule. You can run it again. Commit `packaging/updates/root.json`. Keep `root-1.key`, `root-2.key` and `root-3.key` offline and in different places. Two of them are needed to renew the root. If you lose two, installed copies cannot move to new keys.
+- [ ] **Know the environments.** The script creates them. The secrets of `signing` are only needed with platform signing, and you add them yourself.
 
   | Environment | Allowed from | Reviewer | Secrets |
   | --- | --- | --- | --- |
@@ -20,10 +20,8 @@ A tag `v1.2.3` starts [`release.yml`](../.github/workflows/release.yml). It buil
   | `rehearsal` | `main`, tags `v*` | no | none |
 
   The TUF secrets are `base64 < targets.key` and `base64 < online.key`.
-- [ ] **Set the repository variables** `FRAMEPORT_MACOS_TEAM_ID`, `FRAMEPORT_WINDOWS_PUBLISHER` (the common name in the certificate), `ARTIFACT_SIGNING_ENDPOINT`, `ARTIFACT_SIGNING_ACCOUNT` and `ARTIFACT_SIGNING_PROFILE`.
-- [ ] **Turn on the feed schedule** with the repository variable `FRAMEPORT_UPDATE_FEED` set to `enabled`, after the first release. Until then the schedule does nothing.
-- [ ] **Turn on Pages** with *GitHub Actions* as the source.
-- [ ] **Protect** `main` (require the check `passed`), tags `v*` (only maintainers, no changes or deletions) and turn on immutable releases.
+- [ ] **With platform signing, set the repository variables** `FRAMEPORT_MACOS_TEAM_ID`, `FRAMEPORT_WINDOWS_PUBLISHER` (the common name in the certificate), `ARTIFACT_SIGNING_ENDPOINT`, `ARTIFACT_SIGNING_ACCOUNT` and `ARTIFACT_SIGNING_PROFILE`.
+- [ ] **Protect `main`** if you work with pull requests: require the check `passed`. This also blocks direct pushes.
 - [ ] **Rehearse without signatures.** Run the workflow *Release* by hand on `main`. Nothing is published. Look at the files in the artifact `release`.
 - [ ] **Rehearse the real build.** Run it again with *sign*. Download both packages on computers that have never seen Frameport. Install them, render the example, install again over it, and uninstall.
 
@@ -54,9 +52,8 @@ It fails a month before something needs a person:
 - **The root**, valid for a year: use two offline keys, then commit the file and run the workflow by hand.
 
   ```sh
-  tuftool root bump-version packaging/updates/root.json
-  tuftool root expire packaging/updates/root.json "in 365 days"
-  tuftool root sign packaging/updates/root.json --key DIR/root-1.key --key DIR/root-2.key
+  cargo run --locked --manifest-path packaging/tool/Cargo.toml -- feed renew-root \
+    packaging/updates/root.json --key DIR/root-1.key --key DIR/root-2.key
   ```
 
 [Updates](updates.md) explains the checks and what to do if a key is stolen.

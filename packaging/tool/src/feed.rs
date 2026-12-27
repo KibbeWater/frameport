@@ -11,6 +11,7 @@ use serde_json::json;
 use std::{
     collections::HashMap,
     fs,
+    io::Write,
     num::NonZeroU64,
     path::{Path, PathBuf},
     str::FromStr,
@@ -33,6 +34,7 @@ const DAY: SignedDuration = SignedDuration::from_hours(24);
 /// Signed again twice a week, so one missed run does no harm.
 const ONLINE_DAYS: i32 = 14;
 const TARGETS_DAYS: i32 = 90;
+const ROOT_DAYS: i32 = 365;
 /// Leaves time to renew by hand.
 const WARNING_DAYS: i32 = 30;
 /// OS and architecture of each published payload.
@@ -297,40 +299,88 @@ pub async fn check(url: &str, root: &Path, expected: Option<&Version>) -> Result
     Ok(())
 }
 
-/// Never use these for a real feed: one key signs the root, without a passphrase.
+/// Never use these for a real feed: one key signs the root.
 pub async fn test_keys(out: &Path) -> Result<()> {
     fs::create_dir_all(out)?;
+    create_keys(out, &["root"], NonZeroU64::MIN).await
+}
+
+/// Creates the keys of a real feed. Two of the three root keys sign a root, so
+/// one that is lost or stolen is not the end.
+pub async fn new_keys(out: &Path) -> Result<()> {
+    let mut folder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
+    folder.create(out).context("the folder for the keys must be new")?;
+    create_keys(out, &["root-1", "root-2", "root-3"], NonZeroU64::new(2).expect("two is not zero")).await
+}
+
+async fn create_keys(out: &Path, root_keys: &[&str], threshold: NonZeroU64) -> Result<()> {
     let mut keys = HashMap::new();
     let mut ids = HashMap::new();
-    for name in ["root", "targets", "online"] {
+    for name in root_keys.iter().chain(&["targets", "online"]) {
         let private = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())?;
-        fs::write(out.join(format!("{name}.key")), &private)?;
+        write_private(&out.join(format!("{name}.key")), private.as_ref())?;
         let public = parse_keypair(private.as_ref())?.tuf_key();
         let id = public.key_id()?;
         keys.insert(id.clone(), public);
-        ids.insert(name, id);
+        ids.insert(*name, id);
     }
-    let role = |name: &str| RoleKeys {
-        keyids: vec![ids[name].clone()],
-        threshold: NonZeroU64::MIN,
+    let role = |names: &[&str], threshold| RoleKeys {
+        keyids: names.iter().map(|name| ids[name].clone()).collect(),
+        threshold,
         _extra: HashMap::new(),
     };
+    let one = NonZeroU64::MIN;
     let root = Root {
         spec_version: SPEC.into(),
         consistent_snapshot: true,
-        version: NonZeroU64::MIN,
-        expires: Timestamp::now() + DAY * 365,
+        version: one,
+        expires: Timestamp::now() + DAY * ROOT_DAYS,
         keys,
         roles: HashMap::from([
-            (RoleType::Root, role("root")),
-            (RoleType::Targets, role("targets")),
-            (RoleType::Snapshot, role("online")),
-            (RoleType::Timestamp, role("online")),
+            (RoleType::Root, role(root_keys, threshold)),
+            (RoleType::Targets, role(&["targets"], one)),
+            (RoleType::Snapshot, role(&["online"], one)),
+            (RoleType::Timestamp, role(&["online"], one)),
         ]),
         _extra: HashMap::new(),
     };
-    let key: Box<dyn KeySource> = Box::new(LocalKeySource { path: out.join("root.key") });
-    let signed = SignedRole::new(root.clone(), &KeyHolder::Root(root), &[key], &SystemRandom::new()).await?;
-    fs::write(out.join("root.json"), signed.buffer())?;
+    let signers: Vec<_> = root_keys.iter().map(|name| out.join(format!("{name}.key"))).collect();
+    fs::write(out.join("root.json"), sign_root(root, &signers).await?)?;
     Ok(())
+}
+
+fn write_private(path: &Path, key: &[u8]) -> Result<()> {
+    let mut options = fs::File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path).context("a key file cannot be created")?.write_all(key)?;
+    Ok(())
+}
+
+/// Replaces the root with its next version, which is valid for another year.
+pub async fn renew_root(path: &Path, signers: &[PathBuf]) -> Result<()> {
+    let current: Signed<Root> = serde_json::from_slice(&fs::read(path).context("the root cannot be read")?)?;
+    current.signed.verify_role(&current).context("the current root is not valid")?;
+    let mut root = current.signed;
+    root.version = root.version.saturating_add(1);
+    root.expires = Timestamp::now() + DAY * ROOT_DAYS;
+    fs::write(path, sign_root(root, signers).await?)?;
+    Ok(())
+}
+
+async fn sign_root(root: Root, signers: &[PathBuf]) -> Result<Vec<u8>> {
+    let sources: Vec<_> = signers
+        .iter()
+        .map(|path| Box::new(LocalKeySource { path: path.clone() }) as Box<dyn KeySource>)
+        .collect();
+    let signed = SignedRole::new(root.clone(), &KeyHolder::Root(root), &sources, &SystemRandom::new())
+        .await
+        .context("the root cannot be signed with these keys")?;
+    let bytes = signed.buffer().clone();
+    let check: Signed<Root> = serde_json::from_slice(&bytes)?;
+    check.signed.verify_role(&check).context("these keys are not enough to sign the root")?;
+    Ok(bytes)
 }

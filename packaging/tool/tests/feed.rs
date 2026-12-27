@@ -171,6 +171,35 @@ async fn a_new_root_takes_over_for_old_and_new_installations() {
 }
 
 #[tokio::test]
+async fn real_keys_need_two_signatures_and_survive_a_renewal() {
+    let dir = tempfile::tempdir().unwrap();
+    feed::new_keys(&dir.path().join("keys")).await.unwrap();
+    assert!(feed::new_keys(&dir.path().join("keys")).await.is_err(), "keys are never replaced");
+    let setup = Setup { url: serve(dir.path().join("feed")).await, dir };
+    #[cfg(unix)]
+    for name in ["root-1.key", "root-3.key", "targets.key", "online.key"] {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(setup.key(name)).unwrap().permissions().mode() & 0o777, 0o600, "{name}");
+    }
+    assert!(setup.release("1.0.0", "a").await.unwrap());
+    assert!(setup.offers("1.0.0").await);
+
+    let (root, installed) = (setup.key("root.json"), setup.key("installed.json"));
+    fs::copy(&root, &installed).unwrap();
+    for wrong in [vec!["root-1.key"], vec!["root-1.key", "root-1.key"], vec!["root-1.key", "online.key"]] {
+        let keys: Vec<_> = wrong.iter().map(|k| setup.key(k)).collect();
+        assert!(feed::renew_root(&root, &keys).await.is_err(), "{wrong:?}");
+    }
+    assert_eq!(fs::read(&root).unwrap(), fs::read(&installed).unwrap());
+    // The first key is lost.
+    feed::renew_root(&root, &[setup.key("root-2.key"), setup.key("root-3.key")]).await.unwrap();
+    assert!(setup.release("1.1.0", "a").await.unwrap());
+    for root in [&root, &installed] {
+        feed::check(&setup.url, root, Some(&"1.1.0".parse().unwrap())).await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn a_foreign_root_or_changed_metadata_is_refused() {
     let setup = Setup::new().await;
     setup.release("1.0.0", "a").await.unwrap();

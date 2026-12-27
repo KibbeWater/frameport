@@ -70,6 +70,14 @@ enum Feed {
     },
     /// Write a throwaway root and keys for rehearsals
     TestKeys { out: PathBuf },
+    /// Create the keys and the first root of a real feed in a new folder
+    NewKeys { out: PathBuf },
+    /// Make the root valid for another year, with two of the root keys
+    RenewRoot {
+        root: PathBuf,
+        #[arg(long = "key", required = true)]
+        keys: Vec<PathBuf>,
+    },
 }
 
 #[tokio::main]
@@ -89,5 +97,7 @@ async fn main() -> Result<()> {
         Task::Feed(Feed::Expiry { feed, root }) => feed::expiry(&feed, &root).await,
         Task::Feed(Feed::Check { url, root, version }) => feed::check(&url, &root, version.as_ref()).await,
         Task::Feed(Feed::TestKeys { out }) => feed::test_keys(&out).await,
+        Task::Feed(Feed::NewKeys { out }) => feed::new_keys(&out).await,
+        Task::Feed(Feed::RenewRoot { root, keys }) => feed::renew_root(&root, &keys).await,
     }
 }

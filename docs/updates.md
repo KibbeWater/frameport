@@ -138,7 +138,7 @@ Each target needs this `custom` object:
 - The macOS payload is a zip with exactly one `.app`, made with `ditto -c -k --keepParent Frameport.app`. Sign, notarize and staple the app first.
 - The Windows payload is the signed installer.
 
-`tuftool` can manage root metadata, but it cannot write `custom` fields. Sign releases with `tough::editor::RepositoryEditor`, as the tests in `crates/update/tests` do.
+`packaging/tool` creates the keys and signs the feed. Other tools must write the `custom` fields too, for example with `tough::editor::RepositoryEditor`, as the tests in `crates/update/tests` do.
 
 Publish payloads first, then the numbered metadata files and `timestamp.json` last. Keep the newest release of each channel listed. Raise the metadata version every time.
 
