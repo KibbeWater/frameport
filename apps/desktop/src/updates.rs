@@ -59,9 +59,13 @@ struct Held {
 }
 
 impl Held {
+    /// The offered release, if it is downloaded and checked.
+    fn ready(&self) -> Option<&Offer> {
+        let plan = self.plan.as_ref()?;
+        self.release.as_ref().filter(|(r, _)| r.version == plan.release().version).map(|(_, offer)| offer)
+    }
     fn waits_for_download(&self) -> bool {
-        let ready = self.plan.as_ref().map(|p| &p.release().version);
-        self.release.as_ref().is_some_and(|(r, offer)| offer.hold.is_none() && ready != Some(&r.version))
+        self.ready().is_none() && self.release.as_ref().is_some_and(|(_, offer)| offer.hold.is_none())
     }
 }
 
@@ -105,23 +109,49 @@ impl Updates {
     }
 
     async fn check(&self, channel: UpdateChannel, held: &mut Held, send: &impl Fn(Msg)) -> Result<()> {
-        send(Msg::Update { state: UpdateState::Checking, last_check: None });
+        // A finished download can still be installed, whatever this check finds.
+        if held.ready().is_none() {
+            send(Msg::Update { state: UpdateState::Checking, last_check: None });
+        }
         let state = match self.updater.check(channel).await? {
             CheckOutcome::NotConfigured => UpdateState::NotConfigured,
-            CheckOutcome::Offline => UpdateState::Offline,
+            CheckOutcome::Offline => held.ready().cloned().map_or(UpdateState::Offline, UpdateState::Ready),
             CheckOutcome::UpToDate => {
-                held.release = None;
+                *held = Held { permit: held.permit.take(), ..Held::default() };
                 UpdateState::UpToDate
             }
             CheckOutcome::Available { release, hold } => {
                 let offer = offer(&release, hold);
-                let ready = held.plan.as_ref().is_some_and(|p| p.release().version == release.version);
                 held.release = Some((*release, offer.clone()));
-                if ready { UpdateState::Ready(offer) } else { UpdateState::Available(offer) }
+                match held.ready() {
+                    Some(_) => {
+                        self.renew(held, send).await?;
+                        UpdateState::Ready(offer)
+                    }
+                    None => UpdateState::Available(offer),
+                }
             }
         };
         let last_check = self.updater.status().await?.last_check;
         send(Msg::Update { state, last_check });
+        Ok(())
+    }
+
+    /// A plan expires with the signed information it was made from. Makes it
+    /// again from the newest, with the download that is already there.
+    async fn renew(&self, held: &mut Held, send: &impl Fn(Msg)) -> Result<()> {
+        let Some((release, offer)) = &held.release else { return Ok(()) };
+        if held.plan.as_ref().is_some_and(|p| p.release() == release) {
+            return Ok(());
+        }
+        held.plan = None;
+        match self.updater.prepare(release, &|_, _| {}).await {
+            Ok(plan) => held.plan = Some(plan),
+            Err(error) => {
+                send(Msg::Update { state: UpdateState::Available(offer.clone()), last_check: None });
+                return Err(error);
+            }
+        }
         Ok(())
     }
 
@@ -295,6 +325,7 @@ impl StateBackup for Backup {
 mod tests {
     use super::*;
     use crate::backend::unavailable;
+    use crate::update_support as support;
     use frameport_core::job::JobState;
     use frameport_ipc::{
         Server,
@@ -341,6 +372,44 @@ mod tests {
         drop(permit);
         assert!(service.may_start());
         InstanceLock::acquire(&layout).await.unwrap();
+    }
+
+    /// Metadata lives for a week or two. The app can wait in the tray longer.
+    #[tokio::test]
+    async fn a_downloaded_update_is_renewed_with_the_signed_information() {
+        let repo = support::TestRepo::new().await;
+        let server = support::Server::start(repo.dir.path().join("www")).await;
+        let client = support::Client::new(&repo, &server);
+        let layout = Layout::at(&client.config.data_dir).unwrap();
+        let service = Arc::new(ServiceConnect::new(layout, Err(unavailable("none"))));
+        let updates = Updates { updater: client.updater(), service, held: Mutex::default() };
+        let (to_ui, mut incoming) = futures::channel::mpsc::unbounded();
+        let mut states = || {
+            let messages = std::iter::from_fn(|| incoming.try_recv().ok());
+            let states = messages.map(|message| match message {
+                Incoming::Model(Msg::Update { state, .. }) => state,
+                Incoming::Model(other) => panic!("{other:?}"),
+                _ => panic!("nothing is installed here"),
+            });
+            states.collect::<Vec<_>>()
+        };
+        let until = |days: i32| jiff::Timestamp::now() + support::DAY * days;
+
+        repo.publish_until(1, &[support::entry("1.1.0")], until(1)).await;
+        updates.run(UpdateCommand::Automatic(UpdateChannel::Stable), &to_ui).await;
+        assert!(matches!(states().last(), Some(UpdateState::Ready(_))));
+
+        repo.publish_until(2, &[support::entry("1.1.0")], until(7)).await;
+        for command in [UpdateCommand::Automatic, UpdateCommand::Check] {
+            updates.run(command(UpdateChannel::Stable), &to_ui).await;
+            // It never stops being ready, so it is not announced again.
+            let states = states();
+            assert!(matches!(&states[..], [UpdateState::Ready(_)]), "{states:?}");
+            let held = updates.held.lock().await;
+            let newest = &held.release.as_ref().unwrap().0;
+            assert_eq!(held.plan.as_ref().unwrap().release(), newest);
+        }
+        assert_eq!(server.payload_requests().len(), 1);
     }
 
     #[tokio::test]

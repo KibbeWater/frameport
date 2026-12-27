@@ -70,7 +70,7 @@ Stable users only see targets marked `stable` whose version has no prerelease pa
 ## From check to installation
 
 1. **Check.** Fetch and verify metadata, then pick a release. If the server cannot be reached, the result is "offline" and nothing is shown.
-2. **Prepare.** Download next to running work. An interrupted download continues where it stopped. Verify the digest, unpack and verify the platform signature. With automatic updates on, this happens in the background, and a notification says when the update is ready.
+2. **Prepare.** Download next to running work. An interrupted download continues where it stopped. Verify the digest, unpack and verify the platform signature. With automatic updates on, this happens in the background, and a notification says when the update is ready. The signed information expires after some days. Each later check renews it without a new download.
 3. **Apply.** Ask the service whether it is idle. Any active render, transfer or pending delivery stops the installation. While it runs, the service accepts no new work.
 4. **Back up.** Save the service state and record the installation in `updates/install.json`.
 5. **Replace.** On macOS the new bundle is verified again and trades places with the old one in a single step. On Windows the previous program folder is copied and the installer runs without a window.

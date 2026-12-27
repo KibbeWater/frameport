@@ -444,13 +444,11 @@ impl Store {
             loop {
                 let alive = this.update(cx, |s, _| {
                     let Some(settings) = &s.model.settings else { return };
-                    // Leave a download or a finished one alone.
+                    // A finished download is checked again too, because what
+                    // was signed about it expires.
                     let resting = !matches!(
                         s.model.updates,
-                        UpdateState::Checking
-                            | UpdateState::Downloading { .. }
-                            | UpdateState::Ready(_)
-                            | UpdateState::Installing(_)
+                        UpdateState::Checking | UpdateState::Downloading { .. } | UpdateState::Installing(_)
                     );
                     if settings.automatic_updates && resting {
                         let channel = settings.update_channel;

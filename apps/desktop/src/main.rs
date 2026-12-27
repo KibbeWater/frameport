@@ -23,6 +23,11 @@ mod tray;
 mod ui;
 #[cfg(test)]
 mod ui_tests;
+/// The signed repository that the updater is tested with.
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../../../crates/update/tests/it/support.rs"]
+mod update_support;
 mod updates;
 
 use app::Options;
