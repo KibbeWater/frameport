@@ -258,6 +258,7 @@ pub struct RenderReport {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<ExtraFile>,
     pub timing: Timing,
+    /// Name of the log next to the report.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub log: Option<String>,
 }

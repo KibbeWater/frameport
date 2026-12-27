@@ -498,7 +498,7 @@ fn report(
             total_ms: millis_between(created, Some(&Timestamp::now())),
             ..result.timing
         },
-        log: job_artifacts(record, &[]).log,
+        log: Some(Names::of(&record.manifest).log),
     };
     let mut text = serde_json::to_string_pretty(&report)
         .map_err(|_| Error::internal("The report could not be written.").at(Stage::Publish))?;

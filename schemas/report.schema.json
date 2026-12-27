@@ -628,6 +628,7 @@
       "$ref": "#/$defs/JobId"
     },
     "log": {
+      "description": "Name of the log next to the report.",
       "type": [
         "string",
         "null"
