@@ -60,24 +60,6 @@ fn open_states() -> Vec<JobState> {
     JobState::ALL.into_iter().filter(|s| !s.is_terminal()).collect()
 }
 
-/// Finishes automatic retries that a stop cut short.
-pub(crate) async fn recover(inner: &Inner) -> Result<()> {
-    inner
-        .with_store(|store| {
-            for job in store.db.jobs(&JobFilter { states: vec![JobState::Failed], ..Default::default() })? {
-                let automatic = Automatic::of(&store.db, &job.id)?;
-                if automatic.replaces(job.attempt)
-                    && let Err(e) = store.db.change_job(&job.id, job.attempt, Change::Retry)
-                {
-                    tracing::warn!(job = %job.id, code = ?e.code, "an automatic retry was dropped: {e}");
-                    automatic.withdraw(&store.db, &job.id, job.attempt + 1)?;
-                }
-            }
-            Ok(())
-        })
-        .await
-}
-
 pub(crate) async fn start_lanes(inner: &Arc<Inner>) -> Result<()> {
     let (peers, jobs) = inner
         .with_store(|s| {
@@ -203,17 +185,21 @@ impl Inner {
                 let automatic = Automatic::of(&s.db, &job.id)?;
                 let used = automatic.used(job.attempt);
                 // After an unknown outcome, only the user can know that no export is running.
-                let retry = error.retryable && error.code != ErrorCode::OutcomeUnknown && used < max;
-                if retry {
-                    let note = format!("Attempt {} failed and is repeated: {error}\n", job.attempt);
-                    s.db.append_log(LogRole::Controller, &job.id, job.attempt, &note)?;
-                    automatic.plan(&s.db, &job.id, job.attempt + 1)?;
+                if error.retryable && error.code != ErrorCode::OutcomeUnknown && used < max {
+                    match automatic.repeat(&s.db, &job.id, job.attempt, error.clone()) {
+                        Ok(()) => {
+                            let note = format!("Attempt {} failed and is repeated: {error}\n", job.attempt);
+                            if let Err(e) = s.db.append_log(LogRole::Controller, &job.id, job.attempt, &note)
+                            {
+                                tracing::warn!(job = %job.id, "could not add to the log: {e}");
+                            }
+                            return Ok(Some(used));
+                        }
+                        Err(e) => tracing::warn!(job = %job.id, code = ?e.code, "could not repeat it: {e}"),
+                    }
                 }
                 s.db.change_job(&job.id, job.attempt, Change::Failed(error))?;
-                if retry {
-                    s.db.change_job(&job.id, job.attempt, Change::Retry)?;
-                }
-                Ok(retry.then_some(used))
+                Ok(None)
             })
             .await?;
         if let Some(used) = retried {

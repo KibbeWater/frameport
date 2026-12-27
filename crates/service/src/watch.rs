@@ -9,7 +9,7 @@ use frameport_core::{
     BatchId, Cursor, EVENT_VERSION, JobId, Result, Timestamp,
     api::{WatchRequest, WatchSnapshot},
     event::{Event, EventBody},
-    job::{Job, JobState, Progress},
+    job::Progress,
 };
 use frameport_ipc::WatchEvents;
 use frameport_store::{Db, EventFilter};
@@ -80,18 +80,11 @@ impl Journal {
     }
 }
 
-fn is_over(db: &Db, job: &Job) -> Result<bool> {
-    if job.state == JobState::Failed {
-        return Ok(!Automatic::of(db, &job.id)?.replaces(job.attempt));
-    }
-    Ok(job.state.is_terminal())
-}
-
 /// Whether nothing more can follow. The answer may be outdated only in favour
 /// of events that are already in the journal.
 fn is_finished(db: &Db, filter: &EventFilter) -> Result<bool> {
     if let Some(id) = &filter.job_id {
-        return is_over(db, &db.job(id)?);
+        return Ok(db.job(id)?.state.is_terminal());
     }
     let Some(batch) = &filter.batch_id else { return Ok(false) };
     is_batch_finished(db, batch)
@@ -99,15 +92,7 @@ fn is_finished(db: &Db, filter: &EventFilter) -> Result<bool> {
 
 fn is_batch_finished(db: &Db, batch: &BatchId) -> Result<bool> {
     let summary = db.batch_summary(batch)?;
-    if summary.completed.len() + summary.failed.len() + summary.cancelled.len() < summary.total as usize {
-        return Ok(false);
-    }
-    for id in &summary.failed {
-        if !is_over(db, &db.job(id)?)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    Ok(summary.completed.len() + summary.failed.len() + summary.cancelled.len() >= summary.total as usize)
 }
 
 impl Inner {
@@ -124,22 +109,13 @@ impl Inner {
         let (snapshot, journal, queue) = self
             .with_store(move |store| {
                 let db = &store.db;
-                let snapshot = db.snapshot(&target)?;
+                let mut snapshot = db.snapshot(&target)?;
                 let mut journal = Journal { cursor: after.unwrap_or(snapshot.cursor), replaced: None };
                 let queue = if after.is_some() {
                     // Read now, so that an expired cursor refuses the watch.
                     journal.read(db, &target)?.0
                 } else {
-                    let unfinished = snapshot.finished.iter().any(|e| {
-                        matches!(&e.body, EventBody::JobFailed { job_id, attempt, .. }
-                            if Automatic::of(db, job_id).is_ok_and(|a| a.replaces(*attempt)))
-                    });
-                    let finished = snapshot.finished.iter().filter(|e| match &e.body {
-                        EventBody::BatchFinished { .. } => !unfinished,
-                        EventBody::JobFailed { .. } => journal.is_outcome(db, e).unwrap_or(true),
-                        _ => true,
-                    });
-                    finished.cloned().collect()
+                    std::mem::take(&mut snapshot.finished)
                 };
                 Ok((snapshot, journal, queue))
             })

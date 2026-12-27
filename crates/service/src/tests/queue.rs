@@ -177,6 +177,25 @@ async fn retryable_failures_are_repeated_within_the_limit() {
 }
 
 #[tokio::test]
+async fn a_shot_that_cannot_be_repeated_fails_for_everyone() {
+    let desk = Device::new().await;
+    desk.break_writes("INSERT ON attempts", "NEW.attempt = 2");
+    let batch = desk.submit_batch("pack", vec![simulated("a", json!({"crash": true}))]).await;
+    let job = &batch.jobs[0].id;
+    let events = desk.events(watch_batch(batch.batch_id.as_ref().unwrap())).await;
+    let ends: Vec<_> = events.iter().filter(|e| e.body.is_terminal()).map(|e| &e.body).collect();
+    assert!(
+        matches!(ends[..], [EventBody::JobFailed { attempt: 1, .. }, EventBody::BatchFinished { .. }]),
+        "{ends:?}"
+    );
+    assert_eq!(desk.fails(job).await.code, ErrorCode::RendererCrashed);
+    desk.repair_writes();
+    let _: Job = desk.call(Request::JobsRetry { job_id: job.clone() }).await;
+    desk.fails(job).await;
+    assert_eq!(desk.job(job).await.attempt, 4, "two automatic retries after the user's own");
+}
+
+#[tokio::test]
 async fn pausing_lets_the_current_shot_finish() {
     let desk = Device::new().await;
     let batch =

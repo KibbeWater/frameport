@@ -287,7 +287,6 @@ impl Service {
         // From here on an early return closes what was started.
         let mut service = Self { inner: inner.clone(), server: None, close_server: CancellationToken::new() };
         delivery::recover(&inner).await?;
-        scheduler::recover(&inner).await?;
         inner.apply_local_worker().await;
         scheduler::start_lanes(&inner).await?;
         let server = Server::bind(&instance)?;

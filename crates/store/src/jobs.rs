@@ -12,6 +12,7 @@ use frameport_core::{
     manifest::ShotManifest,
 };
 use rusqlite::{OptionalExtension, Row, Transaction, named_params, params};
+use serde::Serialize;
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -294,6 +295,29 @@ impl Db {
     /// nothing and returns no events.
     pub fn change_job(&self, id: &JobId, attempt: u32, change: Change) -> Result<(Job, Vec<Event>)> {
         self.write(|tx| apply(tx, id, attempt, &change))
+    }
+
+    /// Fails an attempt and starts the next one, or does nothing at all.
+    /// Stores `note` with it, so that no reader takes the failure for the
+    /// outcome. A job that is being cancelled is not started again.
+    pub fn fail_and_retry<T: Serialize>(
+        &self,
+        id: &JobId,
+        attempt: u32,
+        error: Error,
+        note: (&str, &T),
+    ) -> Result<(Job, Vec<Event>)> {
+        self.write(|tx| {
+            if job_by_id(tx, id)?.state == JobState::Cancelling {
+                let message = format!("Job {id} is being cancelled and is not repeated.");
+                return Err(Error::new(ErrorCode::InvalidState, Stage::Queue, message).into());
+            }
+            db::put_value(tx, note.0, note.1)?;
+            let (_, mut events) = apply(tx, id, attempt, &Change::Failed(error))?;
+            let (job, retried) = apply(tx, id, attempt, &Change::Retry)?;
+            events.extend(retried);
+            Ok((job, events))
+        })
     }
 
     /// Cancels a waiting job at once and asks a running one to stop. Decides

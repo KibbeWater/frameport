@@ -2,7 +2,7 @@ use crate::fixture::*;
 use frameport_core::{
     BatchId, ErrorCode, JobId,
     api::JobFilter,
-    event::EventBody,
+    event::{Event, EventBody},
     job::{JobState, Progress, WorkerTarget},
 };
 use frameport_store::Change;
@@ -314,4 +314,30 @@ fn connection_state_is_separate_from_job_state() {
     assert!(h.db.job(&job.id).unwrap().worker_connected);
     let h = h.reopen();
     assert!(!h.db.job(&job.id).unwrap().worker_connected);
+}
+
+#[test]
+fn a_failure_is_repeated_completely_or_not_at_all() {
+    let h = Home::new();
+    let job = h.submit("a").id;
+    h.set(&job, JobState::Transferring);
+    let repeat = |attempt| h.db.fail_and_retry(&job, attempt, failure(), ("note", &attempt));
+    let (repeated, events) = repeat(1).unwrap();
+    assert_eq!((repeated.state, repeated.attempt, repeated.error), (JobState::Queued, 2, None));
+    assert!(matches!(
+        events[..],
+        [
+            Event { body: EventBody::JobFailed { attempt: 1, .. }, .. },
+            Event { body: EventBody::JobState { attempt: 2, .. }, .. }
+        ]
+    ));
+
+    h.set(&job, JobState::Transferring);
+    let before = h.db.latest_cursor().unwrap();
+    assert_eq!(repeat(1).unwrap_err().code, ErrorCode::InvalidState, "a late failure");
+    h.db.cancel_job(&job, failure()).unwrap();
+    assert_eq!(repeat(2).unwrap_err().code, ErrorCode::InvalidState, "the user cancelled it");
+    assert_eq!(h.db.job(&job).unwrap().state, JobState::Cancelling);
+    assert_eq!(h.db.value::<u32>("note").unwrap(), Some(1));
+    assert_eq!(h.db.latest_cursor().unwrap().0, before.0 + 1, "only the cancellation was recorded");
 }

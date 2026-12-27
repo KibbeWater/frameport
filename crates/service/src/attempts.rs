@@ -1,6 +1,6 @@
 //! What the controller must remember about attempts beyond the job itself.
 
-use frameport_core::{JobId, Result, job::WorkerTarget};
+use frameport_core::{Error, JobId, Result, job::WorkerTarget};
 use frameport_store::Db;
 use serde::{Deserialize, Serialize};
 use std::sync::{Mutex, PoisonError};
@@ -11,8 +11,9 @@ fn automatic_key(job: &JobId) -> String {
     format!("service.automatic_attempts.{job}")
 }
 
-/// Attempts that the store started by itself. Written before the failure of
-/// the previous attempt, so a reader never takes that failure for the outcome.
+/// Attempts that the store started by itself. Written together with the
+/// failure of the previous attempt, so a reader never takes that failure for
+/// the outcome.
 pub(crate) struct Automatic(Vec<u32>);
 
 impl Automatic {
@@ -20,7 +21,7 @@ impl Automatic {
         Ok(Self(db.value(&automatic_key(job))?.unwrap_or_default()))
     }
 
-    /// Whether `attempt` failed and was, or is about to be, replaced.
+    /// Whether `attempt` failed and was replaced.
     pub fn replaces(&self, attempt: u32) -> bool {
         self.0.contains(&(attempt + 1))
     }
@@ -30,14 +31,10 @@ impl Automatic {
         (1..=attempt).rev().take_while(|n| self.0.contains(n)).count() as u32
     }
 
-    pub fn plan(mut self, db: &Db, job: &JobId, attempt: u32) -> Result<()> {
-        self.0.push(attempt);
-        db.set_value(&automatic_key(job), &self.0)
-    }
-
-    pub fn withdraw(mut self, db: &Db, job: &JobId, attempt: u32) -> Result<()> {
-        self.0.retain(|n| *n != attempt);
-        db.set_value(&automatic_key(job), &self.0)
+    /// Records that `attempt` failed and starts the next one, or does neither.
+    pub fn repeat(mut self, db: &Db, job: &JobId, attempt: u32, error: Error) -> Result<()> {
+        self.0.push(attempt + 1);
+        db.fail_and_retry(job, attempt, error, (&automatic_key(job), &self.0)).map(drop)
     }
 }
 
@@ -90,14 +87,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Store::open(dir.path()).unwrap().db;
         let job = JobId::from("job_a");
-        for attempt in [2, 3, 5] {
-            Automatic::of(&db, &job).unwrap().plan(&db, &job, attempt).unwrap();
-        }
+        db.set_value(&automatic_key(&job), &[2, 3, 5]).unwrap();
         let known = Automatic::of(&db, &job).unwrap();
         assert_eq!([1, 2, 3, 4, 5].map(|n| known.used(n)), [0, 1, 2, 0, 1]);
         assert!(known.replaces(1) && known.replaces(4) && !known.replaces(3));
-        known.withdraw(&db, &job, 5).unwrap();
-        assert!(!Automatic::of(&db, &job).unwrap().replaces(4));
     }
 
     #[test]
