@@ -2,6 +2,7 @@
 //! messages for the model back; nothing on the UI thread waits.
 
 use crate::{
+    launch::LaunchCheck,
     login,
     model::{Msg, Op, Reply},
     updates::{UpdateCommand, Updates},
@@ -17,7 +18,7 @@ use futures::channel::mpsc::UnboundedSender;
 use serde_json::Value;
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -49,7 +50,7 @@ pub enum Incoming {
     Model(Msg),
     /// A second launch, or an approval that needs a look.
     Show,
-    /// The update is installed. Start this program after exiting.
+    /// An update was installed or undone. Start this program after exiting.
     Restart(Option<PathBuf>),
     LoginItemFailed(Error),
 }
@@ -60,11 +61,16 @@ pub struct ServiceConnect {
     layout: Layout,
     cli: Result<PathBuf>,
     may_start: AtomicBool,
+    launch: Option<(LaunchCheck, UnboundedSender<Incoming>)>,
 }
 
 impl ServiceConnect {
     pub fn new(layout: Layout, cli: Result<PathBuf>) -> Self {
-        Self { layout, cli, may_start: AtomicBool::new(true) }
+        Self { layout, cli, may_start: AtomicBool::new(true), launch: None }
+    }
+    /// Asks the window side for a restart if this version was rolled back.
+    pub fn with_launch_check(self, check: LaunchCheck, to_ui: UnboundedSender<Incoming>) -> Self {
+        Self { launch: Some((check, to_ui)), ..self }
     }
     pub fn layout(&self) -> &Layout {
         &self.layout
@@ -75,19 +81,49 @@ impl ServiceConnect {
     pub fn may_start(&self) -> bool {
         self.may_start.load(Ordering::SeqCst)
     }
+
+    /// The service undoes a failed update when it is started often enough. If
+    /// it never gets that far, the app does it.
+    async fn start(&self, cli: &Path) -> Result<Client> {
+        const STARTS: u32 = 3;
+        let mut failed = 0;
+        loop {
+            let result = connect_or_start(&self.layout, cli, START_TIMEOUT).await;
+            let Some((check, _)) = &self.launch else { return result };
+            let unavailable = matches!(&result, Err(e) if e.code == ErrorCode::ServiceUnavailable);
+            if !unavailable || failed == STARTS || !check.is_pending() {
+                return result;
+            }
+            failed += 1;
+            if failed == STARTS {
+                if let Err(error) = check.undo(&self.layout).await {
+                    tracing::error!(%error, "the update could not be undone");
+                    return result;
+                }
+                tracing::error!("the update did not work and was rolled back");
+            }
+        }
+    }
 }
 
 #[async_trait]
 impl Connect for ServiceConnect {
     async fn connect(&self) -> Result<Client> {
-        match &self.cli {
-            Ok(cli) if self.may_start() => connect_or_start(&self.layout, cli, START_TIMEOUT).await,
+        let result = match &self.cli {
+            Ok(cli) if self.may_start() => self.start(cli).await,
             Ok(_) => Client::connect(&self.layout).await,
             // A service started by hand still works.
             Err(missing) => Client::connect(&self.layout)
                 .await
                 .map_err(|e| if e.code == ErrorCode::ServiceUnavailable { missing.clone() } else { e }),
+        };
+        if let Some((check, to_ui)) = &self.launch
+            && let Some(program) = check.replacement()
+        {
+            // The receiver lives as long as the app.
+            let _ = to_ui.unbounded_send(Incoming::Restart(Some(program)));
         }
+        result
     }
 }
 
@@ -331,6 +367,62 @@ mod tests {
         app.until(|m| matches!(m.op(&Op::Pause), Some(OpState::Failed(_)))).await;
         app.commands.send(call(Op::Resume, Request::Status)).ok().unwrap();
         app.until(|m| m.status.is_some()).await;
+    }
+
+    /// Neither service works here, so only the files and messages are checked.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn an_update_whose_service_never_runs_is_undone_and_the_app_gives_way() {
+        use std::{fs, os::unix::fs::MetadataExt};
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Applications");
+        let (app, workspace) = (folder.join("Frameport.app"), folder.join(".frameport-update"));
+        let program = app.join("Contents/MacOS/Frameport");
+        for (bundle, content) in [(&app, "new"), (&workspace.join("Frameport.app"), "old")] {
+            fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+            fs::write(bundle.join("Contents/MacOS/Frameport"), content).unwrap();
+        }
+        let layout = Layout::at(dir.path().join("data")).unwrap();
+        let updates = layout.home().join("updates");
+        fs::create_dir_all(updates.join("rollback/state")).unwrap();
+        fs::write(updates.join("rollback/state/state.sqlite"), "old state").unwrap();
+        fs::write(layout.state_db(), "new state").unwrap();
+        let record = serde_json::json!({
+            "from": "1.0.0", "to": "1.1.0", "install_path": app,
+            "method": {
+                "kind": "swap", "workspace": workspace, "new_bundle": fs::metadata(&app).unwrap().ino()
+            },
+            "phase": "installing", "attempts": 0
+        });
+        let install = updates.join("install.json");
+        fs::write(&install, record.to_string()).unwrap();
+
+        // It ends at once, whatever it is asked to do.
+        let cli = PathBuf::from("/usr/bin/true");
+        let (to_ui, mut incoming) = futures::channel::mpsc::unbounded();
+        let connect = |program: &PathBuf| {
+            let check = LaunchCheck::new(&layout, program.clone(), "1.1.0".parse().unwrap());
+            ServiceConnect::new(layout.clone(), Ok(cli.clone())).with_launch_check(check, to_ui.clone())
+        };
+
+        // A development build is not part of the update.
+        let stranger = connect(&dir.path().join("target/frameport-desktop"));
+        stranger.connect().await.err().unwrap();
+        assert!(install.exists() && incoming.try_recv().is_err());
+
+        let updated = connect(&program);
+        updated.connect().await.err().unwrap();
+        assert_eq!(fs::read_to_string(&program).unwrap(), "old");
+        assert_eq!(fs::read_to_string(layout.state_db()).unwrap(), "old state");
+        assert!(!install.exists());
+        let Ok(Incoming::Restart(Some(next))) = incoming.try_recv() else { panic!("no restart") };
+        assert_eq!(next, app);
+        updated.connect().await.err().unwrap();
+        assert!(incoming.try_recv().is_err());
+
+        // Someone who installs the failed version again can use it.
+        connect(&program).connect().await.err().unwrap();
+        assert!(incoming.try_recv().is_err());
     }
 
     #[tokio::test]

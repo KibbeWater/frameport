@@ -12,6 +12,7 @@ mod cli;
 mod demo;
 mod format;
 mod instance;
+mod launch;
 mod local;
 mod login;
 mod model;
@@ -32,6 +33,7 @@ use frameport_ipc::{Layout, testing::FakeService};
 use futures::{StreamExt, channel::mpsc::UnboundedSender};
 use gpui_kit::{ActivationPolicy, QuitMode};
 use instance::Claim;
+use launch::LaunchCheck;
 use local::LocalFile;
 use std::{path::PathBuf, process::ExitCode, sync::Arc};
 use tokio::{runtime::Runtime, sync::mpsc};
@@ -121,9 +123,11 @@ fn start(
     }));
 
     let app = std::env::current_exe().map_err(|_| Error::internal("The app could not find its own file."))?;
+    let version = env!("CARGO_PKG_VERSION").parse().expect("the package version is valid");
+    let check = LaunchCheck::new(&layout, app.clone(), version);
     let login_app = frameport_update::locate_installation(&app, std::env::consts::OS).map(|_| app);
     let file = LocalFile::At(layout.home().join("desktop.json"));
-    let service = Arc::new(ServiceConnect::new(layout, cli::find()));
+    let service = Arc::new(ServiceConnect::new(layout, cli::find()).with_launch_check(check, to_ui.clone()));
     let updates = Updates::new(service.clone())
         .inspect_err(|error| tracing::warn!(%error, "updates are not available"))
         .ok();

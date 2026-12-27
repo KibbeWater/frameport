@@ -2376,6 +2376,7 @@ dependencies = [
  "futures",
  "gpui-kit",
  "resvg",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",
