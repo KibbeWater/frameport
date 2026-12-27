@@ -41,7 +41,7 @@ case $signing in
     *) echo "Signing has to be on or off in packaging/release.env." >&2 && exit 1 ;;
 esac
 
-# On Windows a path also has an old short form, such as C:\Users\SOMEON~1.
+# On Windows a path also has an old short form, with names like SOMEON~1.
 short() { if command -v cygpath >/dev/null; then cygpath -d "$1"; else printf '%s\n' "$1"; fi; }
 native() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else printf '%s\n' "$1"; fi; }
 
