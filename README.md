@@ -2,7 +2,9 @@
 
 Frameport renders shots from Minecraft [Flashback](https://modrinth.com/mod/flashback) replays in the background, on this computer or on another one that you own.
 
-You describe a shot in a small JSON file and submit it. Frameport queues it, sends it to a worker, renders it, checks the finished video and puts the MP4 next to your project. The render continues when your terminal, script or AI agent goes away.
+You describe a shot in a small JSON file and submit it. Frameport queues it, sends it to a worker, renders it, checks the finished video and puts it next to your project. The render continues when your terminal, script or AI agent goes away.
+
+For an edit that needs more than a finished picture, a shot can also be a ProRes master, a cut-out with alpha or a depth pass, and it can bring the camera of every frame. A Fabric mod of your own can stage [scenes](docs/scenes.md) with people, props and sets that the replay does not have.
 
 ```text
 $ frameport submit example/shot.json --worker desktop --output ./renders

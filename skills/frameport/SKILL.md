@@ -1,6 +1,6 @@
 ---
 name: frameport
-description: Render shots from Minecraft Flashback replays to checked MP4 files with the frameport command, on this computer or a paired one. Use when the user asks to render, export or re-render a replay shot or sequence, to follow or resume a Frameport render, or mentions Frameport, a render worker or the render queue.
+description: Render shots from Minecraft Flashback replays to checked MP4 or ProRes files with the frameport command, on this computer or a paired one. Use when the user asks to render, export or re-render a replay shot or sequence, to follow or resume a Frameport render, or mentions Frameport, a render worker or the render queue.
 license: MIT
 compatibility: Needs the frameport command on PATH and permission to run it. macOS or Windows.
 ---
@@ -37,6 +37,7 @@ If no worker or profile fits, stop and tell the user what is missing. [Permissio
 One JSON file holds one shot, or a batch of shots with the same profile. Start from [shot.json](assets/example/shot.json) or [batch.json](assets/example/batch.json). [Manifest](references/manifest.md) explains each field.
 
 - Give each shot an `external_id` that says what it is and which version, for example `intro-shot-003-v2`. Changed content needs a new ID and a new filename.
+- For compositing, a shot can also be a ProRes master, a cut-out with alpha or a depth pass, and it can deliver the camera of every frame. A mod can add people, props and sets. [Manifest](references/manifest.md) has the settings and the rules for scenes.
 - Keep manifests in one directory of the project, next to their inputs. Input paths are relative to the manifest.
 
 ```sh
@@ -78,7 +79,7 @@ Exit code 6 with `TIMEOUT` means that the render still runs. Wait again. Do not 
 {"schema_version":1,"cursor":"evt_7","at":"2026-12-27T03:03:46.045Z","type":"job.completed","job_id":"job_1smmnb2j2tw7","attempt":1,"artifacts":{"video":"renders/shot-001-v1.mp4","report":"renders/shot-001-v1.json","log":"renders/shot-001-v1.log"}}
 ```
 
-The files are complete and checked at this point. Paths are relative to the directory in which you ran `submit`, unless `--output` was absolute. The report holds the measured size, frame rate, duration and frame count under `media.info`, and what was replaced under `substitutions`.
+The files are complete and checked at this point. Paths are relative to the directory in which you ran `submit`, unless `--output` was absolute. The report holds the measured size, frame rate, duration and frame count under `media.info`, and what was replaced under `substitutions`. `artifacts.files` lists extra files, such as a camera track, if there are any. For a shot with a scene, also read `scene.warnings` in the report.
 
 ## After an interruption
 
@@ -105,7 +106,7 @@ Then watch it again. Add `--after CURSOR` to skip what you already handled. With
 ## References
 
 - [commands](references/commands.md): every command, flag, exit code and error code
-- [manifest](references/manifest.md): shots, batches, inputs, frame counts and extensions
+- [manifest](references/manifest.md): shots, batches, inputs, frame counts, passes and scenes
 - [events](references/events.md): event types, cursors and sample output
 - [errors](references/errors.md): exit codes, error codes and what to do
 - [permissions](references/permissions.md): approvals and what a worker may refuse
