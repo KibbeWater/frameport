@@ -46,14 +46,17 @@ pub fn transferable_assets(spec: &ProfileSpec) -> BTreeMap<Digest, u64> {
     let mut remote: HashSet<&Digest> = HashSet::new();
     let mut ours: HashSet<&Digest> = HashSet::new();
     for item in items(spec) {
-        let worker_provided = matches!(item.source, ContentSource::WorkerProvided { .. });
-        if worker_provided {
+        if item.worker_provided {
             remote.insert(item.digest)
         } else {
             ours.insert(item.digest)
         };
     }
     out.retain(|digest, _| ours.contains(digest) || !remote.contains(digest));
+    // Not under another name either.
+    for m in spec.mods.iter().filter(|m| m.id == FLASHBACK_ID) {
+        out.remove(&m.asset.digest);
+    }
     out
 }
 
@@ -67,6 +70,7 @@ struct Item<'a> {
     size: u64,
     label: String,
     source: &'a ContentSource,
+    worker_provided: bool,
 }
 
 fn packs(spec: &ProfileSpec) -> impl Iterator<Item = (Permission, &PackContent)> {
@@ -81,18 +85,22 @@ fn mods(spec: &ProfileSpec) -> impl Iterator<Item = &ModEntry> {
 }
 
 fn items(spec: &ProfileSpec) -> Vec<Item<'_>> {
-    fn whole(asset: &AssetRef, label: String) -> Item<'_> {
-        Item { digest: &asset.digest, size: asset.size, label, source: &asset.source }
+    fn whole(asset: &AssetRef, label: String, worker_provided: bool) -> Item<'_> {
+        Item { digest: &asset.digest, size: asset.size, label, source: &asset.source, worker_provided }
     }
-    let mut out: Vec<Item> = mods(spec).map(|m| whole(&m.asset, format!("{} {}", m.id, m.version))).collect();
+    let mut out: Vec<Item> = mods(spec)
+        .map(|m| whole(&m.asset, format!("{} {}", m.id, m.version), is_worker_provided(m)))
+        .collect();
     for (_, content) in packs(spec) {
+        let worker_provided = matches!(source(content), ContentSource::WorkerProvided { .. });
         match content {
-            PackContent::Zip { asset } => out.push(whole(asset, asset.filename.clone())),
+            PackContent::Zip { asset } => out.push(whole(asset, asset.filename.clone(), worker_provided)),
             PackContent::Folder { name, files, source } => out.extend(files.iter().map(|f| Item {
                 digest: &f.digest,
                 size: f.size,
                 label: format!("{name}/{}", f.path),
                 source,
+                worker_provided,
             })),
         }
     }
@@ -145,7 +153,7 @@ fn permissions(
             }
         };
     // The worker's owner already chose to install worker-provided content.
-    for m in mods(spec).filter(|m| !is_worker_provided(&m.asset)) {
+    for m in mods(spec).filter(|m| !is_worker_provided(m)) {
         ask(Permission::InstallMods, m.asset.digest.clone(), &m.id, &m.version, &m.asset.source);
     }
     for (permission, content) in packs(spec) {
@@ -254,8 +262,7 @@ pub fn diff(revision: &ProfileRevision, worker: &WorkerState) -> DiffReport {
         worker.present.contains(digest) || worker.installed.iter().any(|i| i.digest == *digest)
     };
     for item in items(spec) {
-        let remote = matches!(item.source, ContentSource::WorkerProvided { .. });
-        if !remote && !have(item.digest) && listed.insert(item.digest) {
+        if !item.worker_provided && !have(item.digest) && listed.insert(item.digest) {
             missing.push(MissingAsset {
                 digest: item.digest.clone(),
                 size: item.size,
@@ -264,7 +271,7 @@ pub fn diff(revision: &ProfileRevision, worker: &WorkerState) -> DiffReport {
             });
         }
     }
-    for m in mods(spec).filter(|m| is_worker_provided(&m.asset)) {
+    for m in mods(spec).filter(|m| is_worker_provided(m)) {
         match installed_mod(m, &worker.installed) {
             Ok(found) if found.digest != m.asset.digest => substitutions.push(format!(
                 "The worker uses its own {} {} file, which differs from the one in the profile.",

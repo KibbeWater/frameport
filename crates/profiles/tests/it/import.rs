@@ -1,4 +1,5 @@
 use crate::*;
+use frameport_core::profile::ContentSource;
 use frameport_profiles::{folder_changes, mods::read_mod, scan_installed};
 
 fn refused(world: &World, path: &Path, kind: ImportKind) -> Error {
@@ -34,6 +35,19 @@ fn mod_jar_with_bundled_mods() {
 
     let found = scan_installed(world.files.path(), &Limits::default()).unwrap();
     assert_eq!(found[0].digest, entry.asset.digest);
+}
+
+#[test]
+fn flashback_is_named_but_not_copied() {
+    let world = World::new();
+    let path = world.write("Flashback-0.43.6.jar", &jar("flashback", "0.43.6", ""));
+    let ImportResult::Mod { entry, warnings } = world.import(&path, ImportKind::Mod).unwrap() else {
+        panic!()
+    };
+    assert_eq!((entry.id.as_str(), entry.version.as_str()), ("flashback", "0.43.6"));
+    assert_eq!(entry.asset.source, ContentSource::WorkerProvided { label: "Flashback".into() });
+    assert!(warnings.iter().any(|w| w.contains("own installed copy")), "{warnings:?}");
+    assert_eq!(world.store.count(), 0);
 }
 
 #[test]

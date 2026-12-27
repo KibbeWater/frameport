@@ -38,7 +38,7 @@ impl Facts {
     /// worker is left out, and `validate` lists it as unverified.
     pub fn load(spec: &ProfileSpec, store: &dyn ObjectStore, limits: &Limits) -> Result<Self> {
         let mut facts = Self::default();
-        for m in spec.mods.iter().filter(|m| m.enabled && !is_worker_provided(&m.asset)) {
+        for m in spec.mods.iter().filter(|m| m.enabled && !is_worker_provided(m)) {
             let metadata = mods::read_mod(&store.path(&m.asset.digest)?, limits)?;
             facts.mods.insert(m.asset.digest.clone(), metadata);
         }

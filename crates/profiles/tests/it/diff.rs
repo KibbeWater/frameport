@@ -148,6 +148,28 @@ fn worker_provided_content_is_never_transferred() {
 }
 
 #[test]
+fn flashback_is_never_sent_whatever_its_source_says() {
+    let world = World::new();
+    let mut spec = starter(Starter::Preview);
+    let mut entry = world.add_mod("other", "0.43.6", "");
+    entry.id = "flashback".into();
+    assert!(matches!(entry.asset.source, ContentSource::Local { .. }));
+    // Not even through a second entry with the same file.
+    let second = ModEntry { id: "renamed".into(), ..entry.clone() };
+    spec.mods = vec![entry, second];
+    let revision = revision(spec);
+    assert!(transferable_assets(&revision.spec).is_empty());
+    let mut state = worker(&revision.spec);
+    let report = diff(&revision, &state);
+    assert_eq!(report.approvals.iter().map(|a| a.label.as_str()).collect::<Vec<_>>(), ["renamed"]);
+
+    state.installed.clear();
+    let report = diff(&revision, &state);
+    assert_eq!(report.problems[0].code, ErrorCode::DependencyMissing);
+    assert!(report.missing.iter().all(|m| !m.label.starts_with("flashback")), "{report:?}");
+}
+
+#[test]
 fn a_starter_profile_needs_an_installed_flashback() {
     let revision = revision(starter(Starter::Cinematic));
     let mut state = worker(&revision.spec);

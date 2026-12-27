@@ -4,7 +4,7 @@ use crate::{
     Limits,
     archive::{self, Kind, MAX_TEXT_BYTES},
     mods,
-    objects::{ObjectStore, has_extension, hash_file, too_large},
+    objects::{FLASHBACK_ID, ObjectStore, has_extension, hash_file, too_large},
     preflight, shader,
 };
 use frameport_core::{
@@ -52,6 +52,20 @@ pub fn import(
     if kind == ImportKind::Mod {
         if !metadata.is_file() || !has_extension(path, "jar") {
             return Err(invalid("Choose a mod's .jar file."));
+        }
+        let mut found = mods::read_mod(path, limits)?;
+        if found.id == FLASHBACK_ID {
+            // Only named in the profile, so there is nothing to store.
+            let (digest, size) = hash_file(path)?;
+            let source = ContentSource::WorkerProvided { label: "Flashback".into() };
+            let asset = AssetRef { digest, size, filename, source };
+            found.warnings.push(
+                "Flashback's licence does not allow copies, so Frameport did not import the file. \
+                 Every worker uses its own installed copy of this version."
+                    .into(),
+            );
+            let entry = ModEntry { id: found.id, version: found.version, enabled: true, asset };
+            return Ok(ImportResult::Mod { entry, warnings: found.warnings });
         }
         let (asset, found) =
             store_checked(path, filename, source, store, limits, || mods::read_mod(path, limits))?;

@@ -165,7 +165,7 @@ fn plan(spec: &ProfileSpec, store: &dyn ObjectStore, installed: &[InstalledConte
     let mut out = Vec::new();
     for m in spec.mods.iter().filter(|m| m.enabled) {
         let to = format!("mods/{}", m.asset.filename);
-        out.push(if is_worker_provided(&m.asset) {
+        out.push(if is_worker_provided(m) {
             let found = installed_mod(m, installed)?;
             Copy { to, from: found.path.clone(), digest: found.digest.clone() }
         } else {

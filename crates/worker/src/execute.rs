@@ -12,9 +12,10 @@ use frameport_core::{
     Error, ErrorCode, Result, Stage,
     job::{JobOffer, JobState, MediaCheck},
     peer::{Caller, WorkerResult},
-    profile::{ContentSource, ProfileRevision},
+    profile::ProfileRevision,
     traits::{MediaExpectation, RenderEvent, RenderRequest, Renderer},
 };
+use frameport_profiles::objects::is_worker_provided;
 use frameport_store::LogRole;
 use futures::FutureExt;
 use serde_json::json;
@@ -226,11 +227,7 @@ fn prepare(inner: &Inner, caller: &Caller, offer: JobOffer, dir: &JobDir) -> Res
 /// Worker-provided mods match by version. Another file is still a difference.
 fn replaced_mods(inner: &Inner, revision: &ProfileRevision) -> Result<Vec<String>> {
     let installed = inner.environment.installed()?;
-    let provided = revision
-        .spec
-        .mods
-        .iter()
-        .filter(|m| m.enabled && matches!(m.asset.source, ContentSource::WorkerProvided { .. }));
+    let provided = revision.spec.mods.iter().filter(|m| m.enabled && is_worker_provided(m));
     Ok(provided
         .filter(|m| {
             let own = installed.iter().find(|i| i.id == m.id && i.version == m.version);

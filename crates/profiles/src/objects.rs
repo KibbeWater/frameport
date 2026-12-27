@@ -3,7 +3,7 @@
 use crate::{Limits, mods, preflight};
 use frameport_core::{
     Digest, ErrorCode, Result,
-    profile::{AssetFile, AssetRef, ContentSource, PackContent},
+    profile::{AssetFile, ContentSource, ModEntry, PackContent},
 };
 use std::{
     fs::File,
@@ -107,8 +107,10 @@ pub fn pack_digest(content: &PackContent) -> Digest {
 
 pub(crate) const FLASHBACK_ID: &str = "flashback";
 
-pub(crate) fn is_worker_provided(asset: &AssetRef) -> bool {
-    matches!(asset.source, ContentSource::WorkerProvided { .. })
+/// Whether every worker has to use its own installed copy of a mod. Flashback's
+/// licence does not allow copies, so its stated source does not matter.
+pub fn is_worker_provided(m: &ModEntry) -> bool {
+    m.id == FLASHBACK_ID || matches!(m.asset.source, ContentSource::WorkerProvided { .. })
 }
 
 pub(crate) fn too_large(what: &str, limit: u64) -> frameport_core::Error {

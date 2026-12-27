@@ -78,7 +78,7 @@ Your licence to use a mod or shader is between you and its author. Sending a fil
 
 ### Flashback
 
-Flashback is never sent, because its licence reserves all rights. It must be installed on the worker. The worker takes it from the installation in its `flashback` setting.
+Flashback is never copied into the store or sent, because its licence reserves all rights. If you import its JAR, Frameport only notes the version in the profile. Flashback must be installed on the worker. The worker takes it from the installation in its `flashback` setting.
 
 A profile does not have to list Flashback or Fabric API. If one is missing from `mods`, the worker copies its installed version into the render's instance. Flashback has to be 0.43.6. No approval is needed, because the owner of the worker installed them. If all workers should use the same Fabric API, add it to `mods`.
 
