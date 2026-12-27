@@ -1,0 +1,22 @@
+plugins {
+	id 'base'
+	id 'net.fabricmc.fabric-loom' version "${loom_version}" apply false
+}
+
+// Without the Flashback jar the `mod` project does not exist. Building only the
+// core must stay possible, but nobody should mistake that for the finished mod.
+if (findProject(':mod') == null) {
+	def given = gradle.ext.flashbackJar != null
+	def message = given
+			? 'FRAMEPORT_FLASHBACK_JAR does not point to a file.'
+			: 'FRAMEPORT_FLASHBACK_JAR is not set.'
+	message += " The bridge mod needs a local copy of the Flashback ${flashback_version} jar, which cannot be shipped here." +
+			' Set it as a Gradle property or an environment variable.' +
+			' To build and test only the protocol core, run ":core:build".'
+
+	tasks.named('assemble') {
+		doFirst {
+			throw new GradleException(message)
+		}
+	}
+}

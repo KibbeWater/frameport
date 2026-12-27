@@ -1,0 +1,25 @@
+pluginManagement {
+	repositories {
+		maven {
+			name = 'Fabric'
+			url = 'https://maven.fabricmc.net/'
+		}
+		mavenCentral()
+		gradlePluginPortal()
+	}
+}
+
+rootProject.name = 'frameport-bridge'
+
+include 'core'
+
+// Flashback may not be redistributed, so its jar has to come from the machine that builds the mod.
+def flashbackJar = providers.gradleProperty('FRAMEPORT_FLASHBACK_JAR')
+		.orElse(providers.environmentVariable('FRAMEPORT_FLASHBACK_JAR'))
+		.orNull
+
+gradle.ext.flashbackJar = flashbackJar ? new File(flashbackJar) : null
+
+if (gradle.ext.flashbackJar?.isFile()) {
+	include 'mod'
+}

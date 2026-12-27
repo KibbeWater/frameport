@@ -1,0 +1,17 @@
+{
+	"required": true,
+	"package": "dev.frameport.bridge.mod.mixin",
+	"plugin": "dev.frameport.bridge.mod.mixin.BridgeMixinPlugin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"EditorStateManagerAccessor",
+		"ExportDoneWindowMixin",
+		"ExportJobMixin",
+		"FinishedExportEntryAccessor",
+		"FrameRecorderMixin",
+		"MinecraftMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

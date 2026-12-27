@@ -1,0 +1,23 @@
+{
+	"schemaVersion": 1,
+	"id": "frameport-bridge",
+	"version": "${version}",
+	"name": "Frameport Bridge",
+	"description": "Lets Frameport open replays and run Flashback exports in this game.",
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"dev.frameport.bridge.mod.BridgeClient"
+		]
+	},
+	"mixins": [
+		"frameport-bridge.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=${loader_version}",
+		"minecraft": "${minecraft_version}",
+		"java": ">=25",
+		"flashback": "${flashback_version}"
+	}
+}

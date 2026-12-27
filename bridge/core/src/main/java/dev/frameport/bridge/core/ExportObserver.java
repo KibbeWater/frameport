@@ -1,0 +1,31 @@
+package dev.frameport.bridge.core;
+
+/** Hears about a running export. Called on the client thread, from inside the export. */
+public interface ExportObserver {
+	/** The export is moving the replay to its first tick. */
+	void onSeeking();
+
+	/** A frame that is thrown away is about to render. */
+	void onWarmupFrame();
+
+	void onEncoderStarted(EncoderStart encoder);
+
+	/** {@code done} real frames out of {@code total} have rendered. */
+	void onFrame(int done, int total);
+
+	/** Every frame has rendered and the encoder is catching up. */
+	void onFinishing();
+
+	/** Whether the export should end as soon as it safely can. */
+	boolean stopRequested();
+
+	/** Closing call: the export returned and its file is closed. {@code framesWritten} went to the encoder. */
+	void onEnded(int framesWritten);
+
+	/** Closing call: the export stopped with an error. */
+	void onError(Throwable error);
+
+	/** What the encoder was opened with, read back from the encoder itself. */
+	record EncoderStart(String name, int width, int height, long bitrate) {
+	}
+}
