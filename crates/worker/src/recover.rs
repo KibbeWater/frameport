@@ -48,8 +48,10 @@ async fn decide(inner: &Arc<Inner>, job: &WorkerJob, dir: &JobDir) -> Result<Opt
     }
     if let Some(result) = status.result.as_ref().filter(|_| status.state == JobState::Returning) {
         let bytes = tokio::fs::metadata(dir.output()).await.map_or(0, |m| m.len());
-        return Ok((bytes != result.media.info.bytes).then(|| {
-            let message = "The finished video is no longer on the worker. Retry the shot.";
+        let (dir, files) = (dir.clone(), result.files.clone());
+        let whole = bytes == result.media.info.bytes && blocking(move || Ok(dir.has_files(&files))).await?;
+        return Ok((!whole).then(|| {
+            let message = "The finished files are no longer on the worker. Retry the shot.";
             Err(Error::new(ErrorCode::OutputInvalid, Stage::Return, message).retryable(true))
         }));
     }
@@ -84,7 +86,11 @@ async fn decide(inner: &Arc<Inner>, job: &WorkerJob, dir: &JobDir) -> Result<Opt
 /// Validates a video that was complete when the worker stopped.
 async fn salvage(inner: &Arc<Inner>, job: &WorkerJob, dir: &JobDir) -> Result<Option<Result<WorkerResult>>> {
     let (db, digest, files) = (inner.store.db.clone(), job.offer.profile_revision.clone(), dir.clone());
-    let found = blocking(move || Ok(files.rendered().zip(db.worker_revision(&digest)?))).await?;
+    let found = blocking(move || {
+        let rendered = files.rendered().filter(|r| files.has_files(&r.files));
+        Ok(rendered.zip(db.worker_revision(&digest)?))
+    })
+    .await?;
     let Some((rendered, revision)) = found else { return Ok(None) };
     let codec = job.offer.manifest.export(&revision.spec.export)?.codec;
     let settings = job.offer.manifest.settings.clone();

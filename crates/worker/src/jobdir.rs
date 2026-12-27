@@ -153,10 +153,18 @@ impl JobDir {
         Ok(files)
     }
 
-    /// The video reaches the disk before the note that vouches for it.
+    /// Whether all files are still what the renderer made.
+    pub fn has_files(&self, files: &[ExtraFile]) -> bool {
+        self.collect_files().is_ok_and(|found| found == files)
+    }
+
+    /// The results reach the disk before the note that vouches for them.
     pub fn save_rendered(&self, rendered: &Rendered) -> std::io::Result<()> {
-        // Windows only flushes handles that are open for writing.
-        fs::OpenOptions::new().write(true).open(self.output())?.sync_all()?;
+        let extra = rendered.files.iter().map(|f| self.files().join(&f.name));
+        for path in std::iter::once(self.output()).chain(extra) {
+            // Windows only flushes handles that are open for writing.
+            fs::OpenOptions::new().write(true).open(path)?.sync_all()?;
+        }
         let temp = self.path().join("rendered.tmp");
         let mut file = File::create(&temp)?;
         file.write_all(&serde_json::to_vec(rendered)?)?;
@@ -269,6 +277,10 @@ mod tests {
             [("a-1.png", 3), ("camera.json", 2)]
         );
         assert_eq!(files[1].digest, Digest::of(b"{}"));
+
+        assert!(dir.has_files(&files));
+        fs::write(dir.files().join("camera.json"), "\0\0").unwrap();
+        assert!(!dir.has_files(&files));
 
         let bad = dir.files().join("Bad name");
         fs::write(&bad, "").unwrap();
