@@ -144,7 +144,11 @@ impl Objects {
     }
 
     /// Copies everything from `reader` into the store.
-    pub fn import(&self, mut reader: impl Read) -> Result<(Digest, u64)> {
+    pub fn import(&self, reader: impl Read) -> Result<(Digest, u64)> {
+        self.import_held(reader).map(|(digest, size, _)| (digest, size))
+    }
+
+    fn import_held(&self, mut reader: impl Read) -> Result<(Digest, u64, Hold)> {
         let mut temp = self.temp()?;
         let mut hasher = blake3::Hasher::new();
         let mut size = 0;
@@ -160,13 +164,20 @@ impl Objects {
         }
         temp.as_file().sync_all().map_err(io_error)?;
         let digest = Digest::from_hash(hasher.finalize());
+        // Held first, so that an eviction never sees it unprotected.
+        let hold = self.protect(std::slice::from_ref(&digest));
         self.install(Source::Temp(temp.into_temp_path()), &digest, size)?;
-        Ok((digest, size))
+        Ok((digest, size, hold))
     }
 
     /// Copies a file into the store. The digest covers the bytes that were
     /// copied, even if the file changes afterwards.
     pub fn import_file(&self, path: &Path) -> Result<(Digest, u64)> {
+        self.import_file_held(path).map(|(digest, size, _)| (digest, size))
+    }
+
+    /// Like `import_file`, but nothing evicts the object while the hold lives.
+    pub fn import_file_held(&self, path: &Path) -> Result<(Digest, u64, Hold)> {
         let file = File::open(path).map_err(|e| match e.kind() {
             io::ErrorKind::NotFound => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -179,7 +190,7 @@ impl Objects {
             return Err(transfer(ErrorCode::InvalidInput, "Only regular files can be imported."));
         }
         ensure_space(&self.0.staging, meta.len().saturating_add(RESERVE_BYTES))?;
-        self.import(file)
+        self.import_held(file)
     }
 
     /// Starts or resumes a transfer at `offset`, which must be zero or the
@@ -283,11 +294,15 @@ impl Objects {
                 return Err(transfer(ErrorCode::InputMissing, format!("Object {digest} is not stored.")));
             }
         }
+        Ok(self.protect(digests))
+    }
+
+    fn protect(&self, digests: &[Digest]) -> Hold {
         let mut holds = lock(&self.0.holds);
         for digest in digests {
             *holds.entry(digest.clone()).or_default() += 1;
         }
-        Ok(Hold { store: self.clone(), digests: digests.to_vec() })
+        Hold { store: self.clone(), digests: digests.to_vec() }
     }
 
     /// Object count and sizes. The limit comes from the stored settings.

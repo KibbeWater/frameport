@@ -14,7 +14,7 @@ use frameport_core::{
     profile::ProfileRevision,
 };
 use frameport_profiles::{Facts, Limits, ObjectStore};
-use frameport_store::{NewJob, Objects, Store};
+use frameport_store::{Hold, NewJob, Objects, Store};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -170,6 +170,8 @@ struct Inputs<'a> {
     /// `None` only computes digests.
     store: Option<&'a Objects>,
     known: HashMap<PathBuf, (Digest, u64)>,
+    /// Keep what was stored until the jobs are recorded.
+    holds: Vec<Hold>,
 }
 
 impl Inputs<'_> {
@@ -182,7 +184,11 @@ impl Inputs<'_> {
             Some(known) => known.clone(),
             None => {
                 let read = read_stable(&found, name, |path| match self.store {
-                    Some(objects) => objects.import_file(path),
+                    Some(objects) => {
+                        let (digest, size, hold) = objects.import_file_held(path)?;
+                        self.holds.push(hold);
+                        Ok((digest, size))
+                    }
                     None => digest_file(path),
                 })?;
                 self.known.insert(found, read.clone());
@@ -348,7 +354,7 @@ impl Inner {
         let store = self.store.clone();
         let (project, batch) = (request.project.clone(), request.batch.clone());
         let prepared = blocking(move || prepare(&store, request, &target)).await?;
-        let Prepared { jobs, default_project, output_dir, _hold } = prepared;
+        let Prepared { jobs, default_project, output_dir, _holds } = prepared;
         let project = project.unwrap_or(default_project);
 
         let _alone = self.submitting.lock().await;
@@ -396,7 +402,7 @@ impl Inner {
             let mut errors = Vec::new();
             let (mut warnings, mut unverified) = (Vec::new(), Vec::new());
             let base = open_base(&base_dir)?;
-            let mut inputs = Inputs { base: &base, store: None, known: HashMap::new() };
+            let mut inputs = Inputs { base: &base, store: None, known: HashMap::new(), holds: Vec::new() };
             let mut found = Vec::new();
             for (name, path) in input_paths(&checked) {
                 match inputs.read(&checked, &name, path) {
@@ -513,8 +519,8 @@ struct Prepared {
     jobs: Vec<NewJob>,
     default_project: String,
     output_dir: String,
-    /// Keeps the inputs until the jobs are recorded.
-    _hold: frameport_store::Hold,
+    /// Keep the inputs until the jobs are recorded.
+    _holds: Vec<Hold>,
 }
 
 fn prepare(store: &Store, request: Request, worker: &WorkerTarget) -> Result<Prepared> {
@@ -522,7 +528,8 @@ fn prepare(store: &Store, request: Request, worker: &WorkerTarget) -> Result<Pre
     let output = absolute_dir(&request.output_dir, "output_dir")?;
     // Bound once, so an edit in between cannot split a batch.
     let revision = bind_profile(store, &request.shots[0])?;
-    let mut inputs = Inputs { base: &base, store: Some(&store.objects), known: HashMap::new() };
+    let mut inputs =
+        Inputs { base: &base, store: Some(&store.objects), known: HashMap::new(), holds: Vec::new() };
     let mut read = Vec::new();
     for shot in &request.shots {
         if shot.renderer != revision.spec.renderer {
@@ -530,8 +537,6 @@ fn prepare(store: &Store, request: Request, worker: &WorkerTarget) -> Result<Pre
         }
         read.push(inputs.read_all(shot)?);
     }
-    let digests: Vec<_> = inputs.known.into_values().map(|(digest, _)| digest).collect();
-    let hold = store.objects.hold(&digests)?;
 
     let output = std::fs::create_dir_all(&output).and_then(|()| std::fs::canonicalize(&output));
     let output = output.map_err(|e| publish::failed(&e).at(Stage::Preflight).retryable(false))?;
@@ -552,7 +557,7 @@ fn prepare(store: &Store, request: Request, worker: &WorkerTarget) -> Result<Pre
         jobs: jobs.collect(),
         default_project: Digest::of(base.as_os_str().as_encoded_bytes()).to_string(),
         output_dir: output.to_owned(),
-        _hold: hold,
+        _holds: inputs.holds,
     })
 }
 
@@ -565,4 +570,35 @@ fn is_known(store: &Store, project: &str, first: &NewJob) -> Result<bool> {
         ..Default::default()
     };
     Ok(!store.db.jobs(&filter)?.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inputs_stay_stored_while_more_are_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("home")).unwrap();
+        for (file, content) in [("a.zip", "a replay"), ("b.zip", "another one")] {
+            std::fs::write(dir.path().join(file), content).unwrap();
+        }
+        let manifest = json!({
+            "schema_version": 1, "external_id": "a", "renderer": "simulated", "profile": "p",
+            "inputs": {"replay": "a.zip", "editor_state": "b.zip"},
+            "settings": {"width": 64, "height": 128, "fps": 20, "start_tick": 0, "end_tick": 20, "audio": true},
+            "output": {"filename": "a.mp4", "format": "mp4"}
+        });
+        let manifest = ShotManifest::parse(&manifest.to_string()).unwrap();
+        let base = std::fs::canonicalize(dir.path()).unwrap();
+        let mut inputs =
+            Inputs { base: &base, store: Some(&store.objects), known: HashMap::new(), holds: Vec::new() };
+        let first = inputs.read(&manifest, "replay", "a.zip").unwrap();
+        // Another render needs space before the second file is read.
+        store.objects.evict(0).unwrap();
+        inputs.read(&manifest, "editor_state", "b.zip").unwrap();
+        assert!(store.objects.contains(&first.digest, first.size).unwrap());
+        drop(inputs);
+        assert_eq!(store.objects.evict(0).unwrap().objects, 0);
+    }
 }
