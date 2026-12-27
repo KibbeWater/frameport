@@ -1,6 +1,10 @@
 //! Portable shot and batch manifests, plus offline validation.
 
-use crate::{Error, ErrorCode, Result, Stage, paths};
+use crate::{
+    Error, ErrorCode, RENDERER_FLASHBACK, Result, Stage, paths,
+    profile::{EncoderPolicy, ExportDefaults, VideoCodec},
+    scene,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -54,12 +58,61 @@ pub struct ShotSettings {
     /// Overrides the profile's bitrate, in bits per second.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bitrate: Option<u32>,
+    /// Overrides the profile's codec.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codec: Option<VideoCodec>,
     /// Exact encoder name, for example `libx264`. Never silently replaced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encoder: Option<String>,
     /// Used before the first camera keyframe.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_camera: Option<CameraPose>,
+    /// Overrides whether the profile renders at twice the size and scales down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supersampling: Option<bool>,
+    /// Overrides the profile's number of frames that are rendered and thrown
+    /// away first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = 3600))]
+    pub warmup_frames: Option<u32>,
+    /// What the picture shows.
+    #[serde(default, skip_serializing_if = "Pass::is_color")]
+    pub pass: Pass,
+    /// Keeps the alpha channel. Needs `prores`, and an editor state that does
+    /// not draw the sky.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub transparent: bool,
+    /// Also delivers `camera.json` with the camera of every frame.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub camera_track: bool,
+}
+
+/// Renders of the same shot fit on top of each other, so passes can be
+/// combined later.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Pass {
+    #[default]
+    Color,
+    /// Distance from the camera as grey. Black is the near plane, white the
+    /// far one.
+    Depth,
+}
+
+impl Pass {
+    fn is_color(&self) -> bool {
+        *self == Self::Color
+    }
+}
+
+/// Export settings after a shot's own have replaced the profile's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Export {
+    pub codec: VideoCodec,
+    pub encoder: EncoderPolicy,
+    pub bitrate: u32,
+    pub supersampling: bool,
+    pub warmup_frames: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -84,6 +137,24 @@ pub struct OutputSpec {
 #[serde(rename_all = "lowercase")]
 pub enum OutputFormat {
     Mp4,
+    /// QuickTime, which can also hold ProRes.
+    Mov,
+}
+
+impl OutputSpec {
+    /// The filename without its ending. The report and the log share it.
+    pub fn stem(&self) -> &str {
+        self.filename.rsplit_once('.').map_or(&self.filename, |(stem, _)| stem)
+    }
+}
+
+impl OutputFormat {
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Mp4 => "mp4",
+            Self::Mov => "mov",
+        }
+    }
 }
 
 /// Versioned extension payload. `required` extensions the worker lacks are
@@ -190,15 +261,30 @@ impl ShotManifest {
         if s.bitrate == Some(0) {
             r.errors.push(bad("bitrate must be greater than zero."));
         }
+        if s.warmup_frames.is_some_and(|n| n > MAX_WARMUP_FRAMES) {
+            r.errors.push(bad(format!("warmup_frames can be at most {MAX_WARMUP_FRAMES}.")));
+        }
+        if s.pass == Pass::Depth && s.transparent {
+            r.errors.push(bad("A depth pass has no transparency."));
+        }
+        if let Some(codec) = s.codec {
+            r.errors.extend(self.check_codec(codec));
+        }
+        let ending = format!(".{}", self.output.format.extension());
         if let Err(e) = paths::check_file_name(&self.output.filename) {
             r.errors.push(e);
-        } else if !self.output.filename.to_ascii_lowercase().ends_with(".mp4") {
-            r.errors.push(bad("output.filename must end in .mp4."));
+        } else if !self.output.filename.to_ascii_lowercase().ends_with(&ending) {
+            r.errors.push(bad(format!("output.filename must end in {ending}.")));
         }
         for name in self.extensions.keys() {
             if !name.contains('.') {
                 r.errors.push(bad(format!("Extension name '{name}' must be namespaced.")));
             }
+        }
+        if self.renderer == RENDERER_FLASHBACK
+            && let Some(extension) = self.extensions.get(scene::EXTENSION)
+        {
+            r.errors.extend(scene::check(extension));
         }
         for name in self.unknown.keys() {
             r.warnings.push(format!("Unknown field '{name}' is ignored."));
@@ -206,7 +292,42 @@ impl ShotManifest {
         r.valid = r.errors.is_empty();
         r
     }
+
+    fn check_codec(&self, codec: VideoCodec) -> Option<Error> {
+        let problem = match (codec, self.output.format) {
+            (VideoCodec::Prores, OutputFormat::Mp4) => "ProRes needs the format mov.",
+            (VideoCodec::Av1, OutputFormat::Mov) => "AV1 needs the format mp4.",
+            (VideoCodec::Prores, _) => return None,
+            _ if self.settings.transparent => "Transparency needs the codec prores and the format mov.",
+            _ => return None,
+        };
+        Some(bad(problem))
+    }
+
+    /// Combines the shot's settings with its profile's.
+    pub fn export(&self, profile: &ExportDefaults) -> Result<Export> {
+        let s = &self.settings;
+        let codec = s.codec.unwrap_or(profile.codec);
+        if let Some(e) = self.check_codec(codec) {
+            return Err(e);
+        }
+        let encoder = match (&s.encoder, &profile.encoder) {
+            (Some(name), _) => EncoderPolicy::Exact(name.clone()),
+            // The profile's encoder is for its own codec.
+            (None, EncoderPolicy::Exact(_)) if codec != profile.codec => EncoderPolicy::PreferSoftware,
+            (None, policy) => policy.clone(),
+        };
+        Ok(Export {
+            codec,
+            encoder,
+            bitrate: s.bitrate.unwrap_or(profile.bitrate),
+            supersampling: s.supersampling.unwrap_or(profile.supersampling),
+            warmup_frames: s.warmup_frames.unwrap_or(profile.warmup_frames),
+        })
+    }
 }
+
+const MAX_WARMUP_FRAMES: u32 = 3600;
 
 impl BatchManifest {
     pub fn parse(json: &str) -> Result<Self> {
@@ -225,7 +346,8 @@ impl BatchManifest {
                 return Err(bad(format!("Duplicate external_id '{}' in batch.", shot.external_id)));
             }
             // Case-insensitive: both target filesystems usually are.
-            if !files.insert(shot.output.filename.to_lowercase()) {
+            // The reports of a.mp4 and a.mov would have the same name.
+            if !files.insert(shot.output.stem().to_lowercase()) {
                 return Err(bad(format!("Duplicate output filename '{}' in batch.", shot.output.filename)));
             }
             if shot.profile != batch.shots[0].profile {
@@ -252,6 +374,7 @@ fn check_version(value: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     const SAMPLE: &str = r#"{
       "schema_version": 1, "external_id": "sequence-01-shot-003-v2",
@@ -299,5 +422,61 @@ mod tests {
             SAMPLE.replace("003-v2\",", "004\",")
         );
         assert!(BatchManifest::parse(&b).unwrap_err().message.contains("filename"));
+        // Both would write shot-003-v2.json.
+        let other = b.replacen("-v2.mp4\", \"format\": \"mp4", "-v2.mov\", \"format\": \"mov", 1);
+        assert_ne!(b, other);
+        assert!(BatchManifest::parse(&other).unwrap_err().message.contains("filename"));
+    }
+
+    fn with(settings: Value, output: Value) -> ShotManifest {
+        let mut m: Value = serde_json::from_str(SAMPLE).unwrap();
+        for (key, value) in settings.as_object().unwrap() {
+            m["settings"][key] = value.clone();
+        }
+        m["output"] = output;
+        ShotManifest::parse(&m.to_string()).unwrap()
+    }
+
+    #[test]
+    fn output_settings_have_to_fit_together() {
+        let (mp4, mov) =
+            (json!({"filename": "a.mp4", "format": "mp4"}), json!({"filename": "a.MOV", "format": "mov"}));
+        let prores = json!({"codec": "prores", "transparent": true, "camera_track": true});
+        for (settings, output) in [
+            (json!({}), &mov),
+            (json!({"pass": "depth", "supersampling": false, "warmup_frames": 0}), &mp4),
+            (prores.clone(), &mov),
+        ] {
+            let report = with(settings, output.clone()).check();
+            assert!(report.valid, "{report:?}");
+        }
+        for (settings, output, expected) in [
+            (json!({}), json!({"filename": "a.mp4", "format": "mov"}), "must end in .mov"),
+            (json!({"codec": "prores"}), mp4.clone(), "ProRes needs"),
+            (json!({"codec": "av1"}), mov.clone(), "AV1 needs"),
+            (json!({"codec": "h264", "transparent": true}), mov.clone(), "Transparency needs"),
+            (json!({"codec": "prores", "transparent": true, "pass": "depth"}), mov.clone(), "depth pass"),
+            (json!({"warmup_frames": 5000}), mp4.clone(), "at most 3600"),
+        ] {
+            let errors = with(settings, output).check().errors;
+            assert!(errors.len() == 1 && errors[0].message.contains(expected), "{expected}: {errors:?}");
+        }
+    }
+
+    #[test]
+    fn a_shot_overrides_its_profile() {
+        let mp4 = json!({"filename": "a.mp4", "format": "mp4"});
+        let profile =
+            ExportDefaults { encoder: EncoderPolicy::Exact("libx264".into()), ..ExportDefaults::cinematic() };
+        let plain = with(json!({}), mp4.clone()).export(&profile).unwrap();
+        assert_eq!((plain.codec, &plain.encoder), (profile.codec, &profile.encoder));
+        assert_eq!(plain.warmup_frames, profile.warmup_frames);
+        let settings = json!({"codec": "h265", "warmup_frames": 3, "supersampling": !profile.supersampling});
+        let own = with(settings, mp4.clone()).export(&profile).unwrap();
+        assert_eq!((own.codec, own.warmup_frames), (VideoCodec::H265, 3));
+        assert_eq!((own.encoder, own.supersampling), (EncoderPolicy::PreferSoftware, !profile.supersampling));
+        // Only the profile's codec shows that this cannot work.
+        let transparent = with(json!({"transparent": true}), mp4);
+        assert!(transparent.check().valid && transparent.export(&profile).is_err());
     }
 }

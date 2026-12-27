@@ -792,6 +792,7 @@ fn export(spec: &ProfileSpec, model: &AppModel, cx: &App) -> Vec<AnyElement> {
                                 (VideoCodec::H264, "H.264".into()),
                                 (VideoCodec::H265, "H.265".into()),
                                 (VideoCodec::Av1, "AV1".into()),
+                                (VideoCodec::Prores, "ProRes".into()),
                             ],
                             move |v, _, cx| codec(v, cx),
                         ),

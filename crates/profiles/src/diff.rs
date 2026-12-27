@@ -6,7 +6,7 @@ use frameport_core::{
     peer::{Grant, Permission, Permissions, RendererInfo},
     profile::{
         ApprovalNeed, AssetRef, ContentSource, DiffReport, EncoderPolicy, MissingAsset, ModEntry,
-        PackContent, ProfileRevision, ProfileSpec, RestartNeed, VideoCodec,
+        PackContent, ProfileRevision, ProfileSpec, RestartNeed,
     },
     supports_flashback,
 };
@@ -395,19 +395,10 @@ fn check_export(
             ),
         );
     }
-    let names: &[&str] = match export.codec {
-        VideoCodec::H264 => &["264"],
-        VideoCodec::H265 => &["265", "hevc"],
-        VideoCodec::Av1 => &["av1", "librav1e"],
-    };
-    let suitable: Vec<&str> = renderer
-        .encoders
-        .iter()
-        .map(String::as_str)
-        .filter(|e| names.iter().any(|n| e.contains(n)))
-        .collect();
+    let encoders = renderer.encoders.iter().map(String::as_str);
+    let suitable: Vec<&str> = encoders.filter(|e| export.codec.is_written_by(e)).collect();
     // FFmpeg's software encoders are wrapped libraries, such as libx264.
-    let software = |e: &&str| e.starts_with("lib");
+    let software = |e: &&str| e.starts_with("lib") || matches!(*e, "prores" | "prores_aw" | "prores_ks");
     let encoder_problem = |message: String, wanted: String| {
         problem(ErrorCode::UnsupportedSetting, message).versions(wanted, renderer.encoders.join(", "))
     };

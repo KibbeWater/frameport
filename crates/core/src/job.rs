@@ -1,6 +1,8 @@
 //! Queue entries, their state machine and delivery reports.
 
-use crate::{BatchId, Cursor, Digest, Error, JobId, PeerId, Timestamp, manifest::ShotManifest};
+use crate::{
+    BatchId, Cursor, Digest, Error, JobId, PeerId, Timestamp, manifest::ShotManifest, scene::SceneReport,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -158,6 +160,34 @@ pub struct Artifacts {
     pub report: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub log: Option<String>,
+    /// Files that the shot delivers besides its video.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+/// A file that comes with a video, such as its camera track.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ExtraFile {
+    pub name: String,
+    pub digest: Digest,
+    pub bytes: u64,
+}
+
+/// Most files that one shot can deliver besides its video.
+pub const MAX_EXTRA_FILES: usize = 256;
+/// For all of them together.
+pub const MAX_EXTRA_BYTES: u64 = 1 << 30;
+/// The file that `camera_track` asks for.
+pub const CAMERA_TRACK: &str = "camera.json";
+
+/// Settings as the renderer really used them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Applied {
+    /// Frames that were rendered and thrown away before the first real one.
+    pub warmup_frames: u32,
+    pub supersampling: bool,
+    /// The shader pack that was drawing.
+    pub shader_pack: Option<String>,
 }
 
 /// Everything a worker needs to run one attempt.
@@ -203,7 +233,7 @@ pub struct MediaCheck {
     pub discrepancies: Vec<String>,
 }
 
-/// Written next to the MP4 as JSON before the MP4 is published.
+/// Written next to the video as JSON before the video is published.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct RenderReport {
     pub schema_version: u32,
@@ -220,6 +250,13 @@ pub struct RenderReport {
     pub media: MediaCheck,
     /// Settings that differ from the request, with reasons.
     pub substitutions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied: Option<Applied>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene: Option<SceneReport>,
+    /// What the directory next to the video holds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<ExtraFile>,
     pub timing: Timing,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub log: Option<String>,

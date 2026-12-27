@@ -328,6 +328,7 @@ pub fn artifacts(a: &Artifacts) -> String {
         format!("Video: {}", a.video),
         format!("Report: {}", a.report),
         a.log.as_ref().map_or(String::new(), |l| format!("Log: {l}")),
+        a.files.iter().map(|f| format!("File: {f}")).collect::<Vec<_>>().join("\n"),
     ])
 }
 

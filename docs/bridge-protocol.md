@@ -56,14 +56,16 @@ First message on the connection. The host waits for it for 10 seconds after the 
  "versions":{"minecraft":"26.3","loader":"0.19.5","flashback":"0.50.0","iris":"1.11.7","sodium":"0.9.1","bridge":"1.0.0"},
  "encoders":[{"name":"libx264","codec":"h264","hardware":false},
              {"name":"h264_nvenc","codec":"h264","hardware":true}],
- "max_texture_size":16384}
+ "max_texture_size":16384,
+ "scene_providers":[{"provider":"com.example.staging","interface":1,"api":[1],"mod":"example-staging","version":"1.2.0"}]}
 ```
 
 | Field | Meaning |
 | --- | --- |
 | `versions` | `minecraft`, `loader`, `flashback` and `bridge` are required. `iris` and `sodium` are `null` when not installed |
-| `encoders` | Every video encoder Flashback can use here, best first. `codec` is `h264`, `h265` or `av1` |
+| `encoders` | Every video encoder Flashback can use here, best first. `codec` is `h264`, `h265`, `av1` or `prores` |
 | `max_texture_size` | `GL_MAX_TEXTURE_SIZE` |
+| `scene_providers` | Optional. Loaded mods that can stage [scenes](scenes.md). `interface` is the version of the Java interfaces, `api` lists the versions of the provider's own data format |
 
 ### `accepted`
 
@@ -94,10 +96,14 @@ Send this only after the output file is complete, closed and at `output_path`.
 
 ```json
 {"type":"completed","job_id":"job_8421","attempt":1,"encoder":"libx264","output_bytes":10485760,
- "frames":240,"substitutions":[],"timings":{"load_ms":4200,"warmup_ms":900,"export_ms":21000}}
+ "frames":240,"substitutions":[],"timings":{"load_ms":4200,"warmup_ms":900,"export_ms":21000},
+ "applied":{"warmup_frames":60,"supersampling":true,"shader_pack":"Example.zip"},
+ "scene":{"provider":"com.example.staging","provider_api":1,"mod":"example-staging","mod_version":"1.2.0","assets":5,"setup_ms":830,"blocks":412,"textures":2,"warnings":[]}}
 ```
 
 `encoder` is the encoder that really ran. `frames` is the number of frames written, which is also Flashback's own total. The host checks the file against it if the editor state has keyframes for speed, timelapse or freeze. Otherwise the rule in `start` applies. `substitutions` holds short sentences. Timings that were not measured are `null`.
+
+`applied` is optional and says what the game really used. `shader_pack` is the pack that was drawing, or `null`. `scene` is there if a scene was staged. `blocks` and `textures` count what it changed and loaded.
 
 ### `failed`
 
@@ -115,12 +121,14 @@ Delete partial output first. The message is one short sentence without absolute 
 | `EDITOR_STATE_INVALID` | The editor state cannot be read |
 | `UNSUPPORTED_SETTING` | The size, rate, codec, tick range or another setting cannot be used |
 | `UNSUPPORTED_ENCODER` | The named encoder is not available for the codec |
+| `SCENE_UNSUPPORTED` | No loaded mod can stage the scene |
+| `SCENE_FAILED` | The mod that stages the scene failed, at any time |
 | `ENCODER_FAILED` | The encoder stopped with an error |
 | `OUT_OF_DISK` | The output could not be written because the disk is full |
 | `EXPORT_FAILED` | Flashback ended the export without a usable file |
 | `INTERNAL` | Anything unexpected |
 
-The host treats an unknown code as `INTERNAL`. It keeps the game running after `REPLAY_LOAD_FAILED`, `EDITOR_STATE_INVALID`, `UNSUPPORTED_SETTING` and `UNSUPPORTED_ENCODER`. After any other failure it starts a new one for the next job.
+The host treats an unknown code as `INTERNAL`. It keeps the game running after `REPLAY_LOAD_FAILED`, `EDITOR_STATE_INVALID`, `UNSUPPORTED_SETTING`, `UNSUPPORTED_ENCODER` and `SCENE_UNSUPPORTED`. After any other failure it starts a new one for the next job.
 
 ### `cancelled`
 
@@ -171,24 +179,32 @@ Stages and starts one job.
  "replay_path":"/…/replay.zip","replay_digest":"b3:…","editor_state_path":"/…/editor_state.json","output_path":"/…/output.mp4",
  "start_tick":40,"end_tick":120,"width":1080,"height":1920,"fps":60.0,
  "bitrate":32000000,"codec":"h264","encoder":"libx264","audio":true,"supersampling":false,
- "initial_camera":{"x":0.5,"y":80.0,"z":0.5,"yaw":90.0,"pitch":10.0},"warmup_frames":60}
+ "initial_camera":{"x":0.5,"y":80.0,"z":0.5,"yaw":90.0,"pitch":10.0},"warmup_frames":60,
+ "transparent":false,"depth":false,"shaders":true,"files_path":"/…/files","camera_track":true,
+ "scene":{"provider":"com.example.staging","provider_api":1,"options":{"actor_speed":0.85},"assets":{"cast":"/…/cast.tsv"}}}
 ```
 
 | Field | Meaning |
 | --- | --- |
 | `replay_path`, `editor_state_path` | Absolute paths, private to this attempt. The bridge may read and change them |
 | `replay_digest` | Two jobs with the same digest have the same replay. The bridge may keep it open between them |
-| `output_path` | Absolute path ending in `.mp4`. The folder exists and the file does not. Write the video exactly here |
+| `output_path` | Absolute path ending in `.mp4` or `.mov`, which decides the container. The folder exists and the file does not. Write the video exactly here |
 | `start_tick`, `end_tick` | Replay ticks, 20 per second. The export starts at `start_tick` and lasts `(end_tick - start_tick) / 20` seconds |
 | `width`, `height` | Final video size in pixels, always even |
 | `fps` | Frames per second. May be fractional. Expected frames are `round(seconds * fps)`, with a tolerance of 2. Keyframes for speed, timelapse or freeze change the number |
 | `bitrate` | Video bits per second |
-| `codec` | `h264`, `h265` or `av1` |
+| `codec` | `h264`, `h265`, `av1` or `prores` |
 | `encoder` | Exact encoder name from `hello`. Use this one or fail with `UNSUPPORTED_ENCODER` |
 | `audio` | Include an AAC track |
 | `supersampling` | Render at twice the width and height, then scale down |
 | `initial_camera` | Camera pose to use before the first camera keyframe, or `null` |
 | `warmup_frames` | Frames to render and throw away first. Zero on a client that is already warm |
+| `transparent` | Keep the alpha channel |
+| `depth` | Draw the distance from the camera instead of the colours |
+| `shaders` | A shader pack has to draw. Fail with `UNSUPPORTED_SETTING` if none does |
+| `files_path` | Absolute path of an empty folder. Files in it are delivered together with the video |
+| `camera_track` | Write `camera.json` into `files_path`. See [the manifest](manifest.md#camera-track) |
+| `scene` | The scene to stage, or `null`. `assets` maps names to absolute paths. Fail if it cannot be staged. Never export the shot without it |
 
 The editor state belongs to this job only. Always load it again, even when the replay stays open.
 

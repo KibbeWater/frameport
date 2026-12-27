@@ -30,6 +30,39 @@ async fn validation_reports_without_changing_anything() {
 }
 
 #[tokio::test]
+async fn validation_looks_for_what_a_scene_needs() {
+    let desk = Device::new().await;
+    let spec = ProfileSpec { name: "Staged".into(), ..starter(Starter::Preview) };
+    let _: ProfileRevision = desk.call(Request::ProfilesSave { spec: Box::new(spec) }).await;
+    std::fs::write(desk.files().join("cast.tsv"), b"a line").unwrap();
+    let mut staged = shot("a");
+    (staged.renderer, staged.profile) = (RENDERER_FLASHBACK.into(), "Staged".into());
+    let scene = json!({
+        "version": 1, "required": true, "assets": {"cast": "cast.tsv"},
+        "data": {"provider": "com.example.staging", "provider_api": 1}
+    });
+    staged.extensions.insert("dev.frameport.scene".into(), serde_json::from_value(scene).unwrap());
+    let messages = async |shot: ShotManifest| {
+        let request = SubmitShot { worker: None, ..desk.request(shot) };
+        let report: ValidationReport = desk.call(Request::Validate(Box::new(request))).await;
+        report.errors.into_iter().map(|e| e.message).collect::<Vec<_>>().join(" ")
+    };
+    let missing = messages(staged.clone()).await;
+    assert!(missing.contains("offers the scene provider 'com.example.staging'"), "{missing}");
+
+    let scene = staged.extensions.get_mut("dev.frameport.scene").unwrap();
+    scene.assets.insert("Bad Name".into(), "cast.tsv".into());
+    let bad = messages(staged.clone()).await;
+    assert!(bad.contains("cannot name a scene asset"), "{bad}");
+    let large = std::fs::File::create(desk.files().join("large.bin")).unwrap();
+    large.set_len((64 << 20) + 1).unwrap();
+    let assets = [("large".to_owned(), "large.bin".to_owned())].into();
+    staged.extensions.get_mut("dev.frameport.scene").unwrap().assets = assets;
+    let too_large = messages(staged).await;
+    assert!(too_large.contains("'large' is larger than 64 MiB"), "{too_large}");
+}
+
+#[tokio::test]
 async fn status_and_capabilities_describe_the_service() {
     let desk = Device::new().await;
     let status: Status = desk.call(Request::Status).await;

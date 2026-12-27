@@ -10,6 +10,7 @@ use frameport_core::{
     job::RenderReport,
     manifest::{BatchManifest, ShotManifest},
     profile::ProfileSpec,
+    scene::SceneData,
 };
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::Serialize;
@@ -27,6 +28,7 @@ pub fn all() -> BTreeMap<&'static str, Schema> {
     all.extend([
         ("shot", schema_for!(ShotManifest)),
         ("batch", schema_for!(BatchManifest)),
+        ("scene", schema_for!(SceneData)),
         ("profile", schema_for!(ProfileSpec)),
         ("event", schema_for!(Event)),
         ("report", schema_for!(RenderReport)),

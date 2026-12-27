@@ -291,10 +291,16 @@ pub async fn jobs(session: &Session, command: args::Jobs) -> Result<Reply> {
             let mut artifacts: Artifacts = session.client().await?.call(request).await?;
             // The service only knows the absolute directory. Scripts get it as they wrote it, like in events.
             let dir = output.strip_prefix(".").unwrap_or(&output);
-            let Artifacts { video, report, log } = &mut artifacts;
+            let Artifacts { video, report, log, files } = &mut artifacts;
             for path in [Some(video), Some(report), log.as_mut()].into_iter().flatten() {
                 if let Some(name) = Path::new(path.as_str()).file_name() {
                     *path = dir.join(name).to_string_lossy().into_owned();
+                }
+            }
+            for path in files {
+                let mut names = Path::new(path.as_str()).components().rev();
+                if let (Some(name), Some(parent)) = (names.next(), names.next()) {
+                    *path = dir.join(parent).join(name).to_string_lossy().into_owned();
                 }
             }
             Reply::new(&artifacts, text::artifacts(&artifacts))

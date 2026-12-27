@@ -13,8 +13,9 @@ use frameport_core::{
     paths,
     peer::{Grant, Permission, WorkerInfo},
     profile::ProfileRevision,
+    scene,
 };
-use frameport_profiles::{Facts, Limits, ObjectStore};
+use frameport_profiles::{Facts, Limits, ObjectStore, check_scene};
 use frameport_store::{Hold, NewJob, Objects, Store};
 use serde_json::{Value, json};
 use std::{
@@ -30,23 +31,26 @@ fn preflight(code: ErrorCode, message: impl Into<String>) -> Error {
     Error::new(code, Stage::Preflight, message)
 }
 
-/// Names of the three files that a shot delivers.
+/// Names of what a shot delivers.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Names {
     pub video: String,
     pub report: String,
     pub log: String,
+    /// Directory for further files. Only there if the shot has some.
+    pub files: String,
 }
 
 impl Names {
     pub fn of(manifest: &ShotManifest) -> Self {
         let video = manifest.output.filename.clone();
-        let stem = video.rsplit_once('.').map_or(video.as_str(), |(stem, _)| stem);
-        Self { report: format!("{stem}.json"), log: format!("{stem}.log"), video }
-    }
-
-    pub fn all(&self) -> [&str; 3] {
-        [&self.video, &self.report, &self.log]
+        let stem = manifest.output.stem();
+        Self {
+            report: format!("{stem}.json"),
+            log: format!("{stem}.log"),
+            files: format!("{stem}.files"),
+            video,
+        }
     }
 }
 
@@ -281,18 +285,24 @@ fn open_base(path: &str) -> Result<PathBuf> {
 /// Files that are in the way in the output directory.
 fn collisions(dir: &Path, manifest: &ShotManifest) -> Vec<Error> {
     let names = Names::of(manifest);
-    let taken = names.all().into_iter().filter(|name| publish::is_taken(&dir.join(name)));
+    let mut all = vec![&names.video, &names.report, &names.log];
+    // Whether a scene has files to deliver is not known before.
+    if manifest.settings.camera_track || manifest.extensions.contains_key(scene::EXTENSION) {
+        all.push(&names.files);
+    }
+    let taken = all.into_iter().filter(|name| publish::is_taken(&dir.join(name)));
     taken.map(|name| publish::occupied(name).at(Stage::Preflight)).collect()
 }
 
 /// Fails if an unfinished job will write one of the same files.
 fn check_reserved(store: &Store, dir: &str, shots: &[NewJob]) -> Result<()> {
-    let wanted: HashSet<_> = shots.iter().map(|s| s.manifest.output.filename.to_lowercase()).collect();
+    // The reports of a.mp4 and a.mov would have the same name.
+    let wanted: HashSet<_> = shots.iter().map(|s| s.manifest.output.stem().to_lowercase()).collect();
     let open = JobState::ALL.into_iter().filter(|s| !s.is_terminal()).collect();
     for job in store.db.jobs(&JobFilter { states: open, ..Default::default() })? {
         let record = store.db.job_record(&job.id)?;
         let name = &record.manifest.output.filename;
-        if record.output_dir == dir && wanted.contains(&name.to_lowercase()) {
+        if record.output_dir == dir && wanted.contains(&record.manifest.output.stem().to_lowercase()) {
             return Err(preflight(
                 ErrorCode::DestinationExists,
                 format!(
@@ -404,13 +414,15 @@ impl Inner {
             let (mut warnings, mut unverified) = (Vec::new(), Vec::new());
             let base = open_base(&base_dir)?;
             let mut inputs = Inputs { base: &base, store: None, known: HashMap::new(), holds: Vec::new() };
-            let mut found = Vec::new();
+            let mut found = BTreeMap::new();
             for (name, path) in input_paths(&checked) {
                 match inputs.read(&checked, &name, path) {
-                    Ok(input) => found.push((input.digest, input.size)),
+                    Ok(input) => drop(found.insert(name, input)),
                     Err(e) => errors.push(e),
                 }
             }
+            errors.extend(scene::check_sizes(&found).err());
+            let found: Vec<_> = found.into_values().map(|input| (input.digest, input.size)).collect();
             let revision = match bind_profile(&store, &checked) {
                 Ok(revision) => {
                     let facts = Facts::load(&revision.spec, &ProfileObjects(store.objects.clone()), &limits)?;
@@ -418,6 +430,14 @@ impl Inner {
                     errors.extend(profile.errors);
                     warnings.extend(profile.warnings);
                     unverified.extend(profile.unverified);
+                    errors.extend(checked.export(&revision.spec.export).err());
+                    if let Some((extension, data)) = scene::of(&checked) {
+                        let mut found = ValidationReport::default();
+                        check_scene(&revision.spec, &facts, &data, extension.required, &mut found);
+                        errors.extend(found.errors);
+                        warnings.extend(found.warnings);
+                        unverified.extend(found.unverified);
+                    }
                     Some(revision)
                 }
                 Err(e) => {
@@ -552,11 +572,25 @@ fn prepare(store: &Store, request: Request, worker: &WorkerTarget) -> Result<Pre
     let mut inputs =
         Inputs { base: &base, store: Some(&store.objects), known: HashMap::new(), holds: Vec::new() };
     let mut read = Vec::new();
+    let mut facts = None;
     for shot in &request.shots {
         if shot.renderer != revision.spec.renderer {
             bind_profile(store, shot)?;
         }
-        read.push(inputs.read_all(shot)?);
+        shot.export(&revision.spec.export)?;
+        if let Some((extension, data)) = scene::of(shot).filter(|(extension, _)| extension.required) {
+            if facts.is_none() {
+                let objects = ProfileObjects(store.objects.clone());
+                facts = Some(Facts::load(&revision.spec, &objects, &Limits::default())?);
+            }
+            let facts = facts.as_ref().expect("they were just loaded");
+            let mut found = ValidationReport::default();
+            check_scene(&revision.spec, facts, &data, extension.required, &mut found);
+            reject(found.errors)?;
+        }
+        let inputs = inputs.read_all(shot)?;
+        scene::check_sizes(&inputs)?;
+        read.push(inputs);
     }
 
     let output = std::fs::create_dir_all(&output).and_then(|()| std::fs::canonicalize(&output));
@@ -596,6 +630,49 @@ fn is_known(store: &Store, project: &str, first: &NewJob) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn everything_about_a_scene_is_part_of_a_jobs_identity() {
+        let digest = |path: &str, value: Value, cast: &str| {
+            let mut manifest = json!({
+                "schema_version": 1, "external_id": "a", "renderer": RENDERER_FLASHBACK, "profile": "p",
+                "inputs": {"replay": "a.zip", "editor_state": "b.json"},
+                "settings": {"width": 64, "height": 128, "fps": 20, "start_tick": 0, "end_tick": 20, "audio": true},
+                "output": {"filename": "a.mp4", "format": "mp4"},
+                "extensions": {"dev.frameport.scene": {
+                    "version": 1, "required": true, "assets": {"cast": "cast.tsv"},
+                    "data": {"provider": "a.b", "provider_api": 1, "options": {"speed": 1, "crowd": true}}
+                }}
+            });
+            *manifest.pointer_mut(&format!("/extensions/dev.frameport.scene{path}")).unwrap() = value;
+            let manifest = ShotManifest::parse(&manifest.to_string()).unwrap();
+            let input = |text: &str| InputRef {
+                digest: Digest::of(text.as_bytes()),
+                size: text.len() as u64,
+                filename: "f".into(),
+            };
+            let inputs = input_paths(&manifest).into_keys().map(|name| {
+                let content = if name.starts_with("ext/") { cast } else { name.as_str() };
+                (name.clone(), input(content))
+            });
+            input_digest(&manifest, &inputs.collect())
+        };
+        let same = digest("/version", json!(1), "cast");
+        assert_eq!(digest("/data/options", json!({"crowd": true, "speed": 1}), "cast"), same);
+        // Only what a file contains counts, not where it is.
+        assert_eq!(digest("/assets/cast", json!("elsewhere/other.tsv"), "cast"), same);
+        for (path, value) in [
+            ("/data/options/speed", json!(2)),
+            ("/data/provider", json!("a.c")),
+            ("/data/provider_api", json!(2)),
+            ("/version", json!(2)),
+            ("/required", json!(false)),
+            ("/assets", json!({"actors": "cast.tsv"})),
+        ] {
+            assert_ne!(digest(path, value, "cast"), same, "{path}");
+        }
+        assert_ne!(digest("/version", json!(1), "another cast"), same);
+    }
 
     #[test]
     fn inputs_stay_stored_while_more_are_read() {

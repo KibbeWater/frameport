@@ -549,10 +549,19 @@
       "type": "object"
     },
     "OutputFormat": {
-      "enum": [
-        "mp4"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "mp4"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "mov",
+          "description": "QuickTime, which can also hold ProRes.",
+          "type": "string"
+        }
+      ]
     },
     "OutputSpec": {
       "additionalProperties": false,
@@ -634,6 +643,22 @@
         "content"
       ],
       "type": "object"
+    },
+    "Pass": {
+      "description": "Renders of the same shot fit on top of each other, so passes can be\ncombined later.",
+      "oneOf": [
+        {
+          "enum": [
+            "color"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "depth",
+          "description": "Distance from the camera as grey. Black is the near plane, white the\nfar one.",
+          "type": "string"
+        }
+      ]
     },
     "PeerId": {
       "description": "Hex BLAKE3 hash of a peer's public key.",
@@ -961,6 +986,21 @@
             "null"
           ]
         },
+        "camera_track": {
+          "description": "Also delivers `camera.json` with the camera of every frame.",
+          "type": "boolean"
+        },
+        "codec": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VideoCodec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Overrides the profile's codec."
+        },
         "encoder": {
           "description": "Exact encoder name, for example `libx264`. Never silently replaced.",
           "type": [
@@ -997,11 +1037,36 @@
           ],
           "description": "Used before the first camera keyframe."
         },
+        "pass": {
+          "$ref": "#/$defs/Pass",
+          "description": "What the picture shows."
+        },
         "start_tick": {
           "description": "First replay tick, inclusive. There are 20 ticks per second.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "supersampling": {
+          "description": "Overrides whether the profile renders at twice the size and scales down.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "transparent": {
+          "description": "Keeps the alpha channel. Needs `prores`, and an editor state that does\nnot draw the sky.",
+          "type": "boolean"
+        },
+        "warmup_frames": {
+          "description": "Overrides the profile's number of frames that are rendered and thrown\naway first.",
+          "format": "uint32",
+          "maximum": 3600,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "width": {
           "format": "uint32",
@@ -1122,12 +1187,21 @@
       "type": "string"
     },
     "VideoCodec": {
-      "enum": [
-        "h264",
-        "h265",
-        "av1"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "h264",
+            "h265",
+            "av1"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "prores",
+          "description": "Nearly lossless, for editing. Only in MOV files.",
+          "type": "string"
+        }
+      ]
     },
     "WatchRequest": {
       "description": "With no job or batch the stream covers everything and never ends.",

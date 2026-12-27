@@ -9,7 +9,7 @@ mod watch;
 
 use crate::{RunOptions, Service, delivery::Step, lock};
 use frameport_core::{
-    BatchId, Error, ErrorCode, JobId, RENDERER_SIMULATED, Result,
+    BatchId, Error, ErrorCode, JobId, RENDERER_FLASHBACK, RENDERER_SIMULATED, Result,
     api::{Empty, JobFilter, Request, Settings, StopMode, SubmitBatch, SubmitShot, Submitted, WatchRequest},
     event::{Event, EventBody},
     job::{Artifacts, Job, JobState, RenderReport},

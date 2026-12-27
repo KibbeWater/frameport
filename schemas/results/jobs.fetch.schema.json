@@ -2,6 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Paths on the controller, relative to the caller's `--output` as given.",
   "properties": {
+    "files": {
+      "description": "Files that the shot delivers besides its video.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "log": {
       "type": [
         "string",

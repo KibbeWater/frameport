@@ -51,6 +51,82 @@ async fn a_file_that_appears_meanwhile_is_never_replaced() {
     }
 }
 
+/// A shot that delivers another file besides its video.
+fn tracked(name: &str) -> ShotManifest {
+    let mut shot = shot(name);
+    shot.settings.camera_track = true;
+    shot
+}
+
+fn four(stem: &str) -> Vec<String> {
+    ["files", "json", "log", "mp4"].map(|e| format!("{stem}.{e}")).to_vec()
+}
+
+#[tokio::test]
+async fn further_files_arrive_with_the_video() {
+    use Step::*;
+    for step in [Received, Planned, LogPublished, ReportPublished, VideoPublished] {
+        let desk = Device::new().await;
+        desk.stop_at(step);
+        let job = desk.submit(tracked("intro")).await;
+        desk.stops_at(step).await;
+        let track = desk.renders().join("intro.files").join("camera.json");
+        assert_eq!(track.exists(), step == VideoPublished, "{step:?}");
+
+        let desk = desk.crash().await;
+        let done = desk.completes(&job.id).await;
+        assert_eq!((done.attempt, desk.delivered()), (1, four("intro")), "{step:?}");
+        let text = fs::read(&track).unwrap();
+        let files = report(&desk.renders(), "intro").files;
+        assert_eq!((files[0].name.as_str(), files.len()), ("camera.json", 1));
+        assert_eq!(files[0].digest, frameport_core::Digest::of(&text));
+        let track: Value = serde_json::from_slice(&text).unwrap();
+        assert_eq!(track["frames"].as_array().unwrap().len(), 20);
+
+        // Submitting again finds the same delivery with all of its files.
+        let again: Submitted = desk.try_submit(desk.request(tracked("intro"))).await.unwrap();
+        let artifacts = again.jobs[0].artifacts.clone().unwrap();
+        let name = Path::new("intro.files").join("camera.json");
+        assert!(Path::new(&artifacts.files[0]).ends_with(name), "{artifacts:?}");
+        desk.settles().await;
+    }
+}
+
+#[tokio::test]
+async fn a_foreign_directory_is_never_changed() {
+    let desk = Device::new().await;
+    let mut manifest = tracked("intro");
+    let data = json!({"delay_ms_per_frame": 5});
+    let slow = Extension { version: 1, required: true, data, assets: Default::default() };
+    manifest.extensions.insert(SIMULATION_EXTENSION.into(), slow);
+    let job = desk.submit(manifest).await;
+    desk.reaches(&job.id, JobState::Rendering).await;
+    let foreign = desk.renders().join("intro.files");
+    fs::create_dir_all(&foreign).unwrap();
+    fs::write(foreign.join("camera.json"), b"mine").unwrap();
+    assert_eq!(desk.fails(&job.id).await.code, ErrorCode::DestinationExists);
+    assert_eq!(desk.delivered(), ["intro.files"]);
+    assert_eq!(fs::read(foreign.join("camera.json")).unwrap(), b"mine");
+    let refused = desk.try_submit(desk.request(ShotManifest { external_id: "b".into(), ..tracked("intro") }));
+    assert_eq!(code(refused.await), ErrorCode::DestinationExists);
+
+    fs::remove_dir_all(&foreign).unwrap();
+    let _: Job = desk.call(Request::JobsRetry { job_id: job.id.clone() }).await;
+    desk.completes(&job.id).await;
+    assert_eq!((desk.renders_started(&job.id), desk.delivered()), (1, four("intro")));
+
+    let other = desk.dir.path().join("other");
+    for _ in 0..2 {
+        let artifacts: Artifacts = desk.call(fetch(&job, &other)).await;
+        assert_eq!(Path::new(&artifacts.files[0]), other.join("intro.files").join("camera.json"));
+        assert_eq!(names(&other), four("intro"));
+    }
+    fs::write(foreign.join("camera.json"), b"edited").unwrap();
+    let third = desk.dir.path().join("third");
+    assert_eq!(code(desk.try_call::<Artifacts>(fetch(&job, &third)).await), ErrorCode::NotFound);
+    assert!(names(&third).is_empty());
+}
+
 #[tokio::test]
 async fn an_undelivered_result_can_be_fetched_elsewhere() {
     let desk = Device::new().await;

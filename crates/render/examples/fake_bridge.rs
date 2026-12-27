@@ -1,10 +1,10 @@
 //! Stands in for Java and the in-game bridge in tests/flashback.rs.
 //! `-Dfake.mode=<mode>` selects the behaviour.
 
-use frameport_core::BRIDGE_VERSION;
+use frameport_core::{BRIDGE_VERSION, job::Applied, scene::SceneReport};
 use frameport_render::protocol::{
     BridgeMessage, BridgeTimings, ConnectionFile, EncoderInfo, FailureCode, Hello, HostMessage, JobKey,
-    LogLevel, Phase, StartJob, Versions,
+    LogLevel, Phase, SceneProvider, StartJob, StartScene, Versions,
 };
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -54,6 +54,8 @@ impl Bridge {
             frames,
             substitutions: Vec::new(),
             timings: Some(BridgeTimings { load_ms: Some(1), warmup_ms: Some(2), export_ms: Some(3) }),
+            applied: None,
+            scene: None,
         });
     }
 
@@ -113,10 +115,42 @@ impl Bridge {
         }
         std::fs::write(&start.output_path, b"finished video").unwrap();
         self.progress(key, Phase::Finishing, Some((total, total)));
-        self.complete(key, &start.encoder, 14, total);
+        match &start.scene {
+            Some(scene) => self.staged(start, scene, total),
+            None => self.complete(key, &start.encoder, 14, total),
+        }
         if self.mode == "exit_after_completion" {
             std::process::exit(0);
         }
+    }
+
+    /// Behaves like a provider that writes down what it was given.
+    fn staged(&mut self, start: &StartJob, scene: &StartScene, frames: u64) {
+        std::fs::write(start.files_path.join("scene.json"), serde_json::to_vec(scene).unwrap()).unwrap();
+        self.send(&BridgeMessage::Completed {
+            key: start.key.clone(),
+            encoder: start.encoder.clone(),
+            output_bytes: 14,
+            frames,
+            substitutions: Vec::new(),
+            timings: None,
+            applied: Some(Applied {
+                warmup_frames: start.warmup_frames,
+                supersampling: start.supersampling,
+                shader_pack: None,
+            }),
+            scene: Some(SceneReport {
+                provider: scene.data.provider.clone(),
+                provider_api: scene.data.provider_api,
+                mod_id: "staging".into(),
+                mod_version: "2.0".into(),
+                assets: scene.assets.len() as u32,
+                setup_ms: 5,
+                blocks: 3,
+                textures: 1,
+                warnings: vec!["Cannot find /srv/secret/hat.png".into()],
+            }),
+        });
     }
 
     fn cancel(&mut self, key: JobKey, output: Option<&StartJob>) {
@@ -158,8 +192,28 @@ fn hello(token: &str, mode: &str) -> Vec<u8> {
                 codec: frameport_core::profile::VideoCodec::H264,
                 hardware: false,
             },
+            EncoderInfo {
+                name: "prores_ks".into(),
+                codec: frameport_core::profile::VideoCodec::Prores,
+                hardware: false,
+            },
         ],
         max_texture_size: 4096,
+        scene_providers: (mode != "no_scenes").then(|| {
+            let provider = |name: &str, mod_id: &str, interface| SceneProvider {
+                provider: name.into(),
+                interface,
+                api: vec![1, 2],
+                mod_id: mod_id.into(),
+                version: "2.0".into(),
+            };
+            vec![
+                provider("com.example.staging", "staging", 1),
+                provider("com.example.old", "old", 0),
+                provider("com.example.twice", "one", 1),
+                provider("com.example.twice", "two", 1),
+            ]
+        }),
     };
     let mut line = serde_json::to_vec(&hello).unwrap();
     line.push(b'\n');

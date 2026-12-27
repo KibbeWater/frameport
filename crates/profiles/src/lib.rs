@@ -21,6 +21,7 @@ pub mod mods;
 pub mod objects;
 pub mod presets;
 pub mod properties;
+pub mod scene;
 pub mod settings;
 pub mod shader;
 pub mod validate;
@@ -32,6 +33,7 @@ pub use diff::{WorkerState, check_authorized, diff, transferable_assets};
 pub use import::{FolderChanges, folder_changes, import};
 pub use objects::{InstalledContent, ObjectStore, scan_installed};
 pub use presets::{Starter, starter};
+pub use scene::check_scene;
 pub use validate::{Facts, check_structure, validate};
 
 use frameport_core::{Error, ErrorCode, Stage};

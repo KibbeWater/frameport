@@ -1,6 +1,6 @@
 use frameport_core::{
     Digest, ErrorCode, Stage,
-    manifest::ShotSettings,
+    manifest::{Pass, ShotSettings},
     profile::VideoCodec,
     traits::{MediaExpectation, MediaVerifier},
 };
@@ -23,6 +23,12 @@ fn expected() -> MediaExpectation {
             bitrate: None,
             encoder: None,
             initial_camera: None,
+            codec: None,
+            supersampling: None,
+            warmup_frames: None,
+            pass: Pass::Color,
+            transparent: false,
+            camera_track: false,
         },
         codec: VideoCodec::H264,
         frames: None,
@@ -219,7 +225,11 @@ async fn a_stuck_ffmpeg_is_killed() {
 
 /// Encodes one second of a test pattern. `None` if ffmpeg or the encoder is missing.
 fn encode(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let out = dir.join("encoded.mp4");
+    encode_as(dir, "mp4", args)
+}
+
+fn encode_as(dir: &Path, format: &str, args: &[&str]) -> Option<Vec<u8>> {
+    let out = dir.join("encoded").with_extension(format);
     let done = std::process::Command::new("ffmpeg")
         .args(["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=128x96:r=10:d=1"])
         .args(args)
@@ -259,6 +269,25 @@ async fn ffmpeg_judges_what_the_built_in_decoder_cannot() {
         bytes[mdat..end].fill(0xff);
         let damaged = inspect(Mp4Verifier::new(None), &bytes, &expect).await.check;
         assert_eq!(damaged.discrepancies, ["The first frame could not be decoded."], "{args:?}");
+    }
+}
+
+#[tokio::test]
+async fn quicktime_files_are_checked_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut expect = expected();
+    expect.settings.audio = false;
+    let cases: [(VideoCodec, &[&str]); 3] = [
+        (VideoCodec::Prores, &["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"]),
+        (VideoCodec::Prores, &["-c:v", "prores_ks", "-profile:v", "hq"]),
+        (VideoCodec::H264, &["-c:v", "libx264", "-pix_fmt", "yuv420p"]),
+    ];
+    for (codec, args) in cases {
+        let Some(bytes) = encode_as(dir.path(), "mov", args) else { continue };
+        expect.codec = codec;
+        let check = inspect(Mp4Verifier::new(None), &bytes, &expect).await.check;
+        assert!(check.passed && check.info.decoded, "{args:?} {check:?}");
+        assert_eq!(check.info.video_codec, codec.name());
     }
 }
 

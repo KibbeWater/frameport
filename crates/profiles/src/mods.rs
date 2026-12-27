@@ -7,6 +7,7 @@ use crate::{
     version::Predicate,
 };
 use frameport_core::{Error, ErrorCode, Result};
+use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 use std::{
     collections::BTreeMap,
@@ -34,7 +35,33 @@ pub struct ModMetadata {
     pub provides: Vec<String>,
     /// Mods bundled inside this JAR.
     pub nested: Vec<ModMetadata>,
+    /// What the mod says about staging scenes. An error if it cannot be read.
+    pub scene: Option<std::result::Result<SceneSupport, String>>,
     pub warnings: Vec<String>,
+}
+
+/// The custom value `frameport:scene`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SceneSupport {
+    /// Version of Frameport's Java interfaces.
+    pub interface: u32,
+    pub provider: String,
+    /// Versions of the provider's own data format.
+    #[serde(deserialize_with = "one_or_more")]
+    pub api: Vec<u32>,
+}
+
+fn one_or_more<'de, D: Deserializer<'de>>(value: D) -> std::result::Result<Vec<u32>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Versions {
+        One(u32),
+        More(Vec<u32>),
+    }
+    Ok(match Versions::deserialize(value)? {
+        Versions::One(version) => vec![version],
+        Versions::More(versions) => versions,
+    })
 }
 
 fn invalid(message: impl Into<String>) -> Error {
@@ -115,6 +142,10 @@ fn parse(json: &[u8]) -> Result<(ModMetadata, Vec<String>)> {
     let mut metadata = ModMetadata {
         client: string("environment").is_none_or(|e| e != "server"),
         name: string("name"),
+        scene: root
+            .get("custom")
+            .and_then(|c| c.get("frameport:scene"))
+            .map(|value| SceneSupport::deserialize(value).map_err(|e| e.to_string())),
         provides: strings(root.get("provides")).into_iter().filter(|p| valid_id(p)).collect(),
         id,
         version,
@@ -173,6 +204,20 @@ mod tests {
         assert_eq!(m.provides, ["alias"]);
         assert!(m.client);
         assert_eq!(m.warnings.len(), 1);
+    }
+
+    #[test]
+    fn scene_support_is_read() {
+        let read = |scene: &str| {
+            let json = format!(
+                r#"{{"schemaVersion":1,"id":"demo","version":"1","custom":{{"frameport:scene":{scene}}}}}"#
+            );
+            parse(json.as_bytes()).unwrap().0.scene.unwrap()
+        };
+        let api = |scene: &str| read(scene).unwrap().api;
+        assert_eq!(api(r#"{"interface":1,"provider":"a.b","api":[1,3]}"#), [1, 3]);
+        assert_eq!(api(r#"{"interface":1,"provider":"a.b","api":2}"#), [2]);
+        assert!(read(r#"{"interface":1}"#).is_err());
     }
 
     #[test]

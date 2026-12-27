@@ -9,7 +9,12 @@ use crate::{
         MAX_LINE, Phase, RejectCode, StartJob,
     },
 };
-use frameport_core::{BRIDGE_VERSION, Error, ErrorCode, Result, Stage, job::Progress, traits::RenderEvent};
+use frameport_core::{
+    BRIDGE_VERSION, Error, ErrorCode, Result, Stage,
+    job::{Applied, Progress},
+    scene::SceneReport,
+    traits::RenderEvent,
+};
 use futures::StreamExt;
 use rand::Rng;
 use std::{
@@ -112,6 +117,8 @@ pub struct Completion {
     pub frames: u64,
     pub substitutions: Vec<String>,
     pub timings: BridgeTimings,
+    pub applied: Option<Applied>,
+    pub scene: Option<SceneReport>,
 }
 
 /// How a job ended, and whether the client can take another one.
@@ -426,7 +433,16 @@ impl Session {
 /// The last word on a job, or `None` for messages that end nothing.
 fn ending(message: BridgeMessage, cancelling: bool) -> Option<Ending> {
     let (result, client_usable) = match message {
-        BridgeMessage::Completed { encoder, output_bytes, frames, substitutions, timings, .. } => (
+        BridgeMessage::Completed {
+            encoder,
+            output_bytes,
+            frames,
+            substitutions,
+            timings,
+            applied,
+            scene,
+            ..
+        } => (
             Ok(Completion {
                 encoder,
                 output_bytes,
@@ -436,6 +452,15 @@ fn ending(message: BridgeMessage, cancelling: bool) -> Option<Ending> {
                     .map(|s| without_paths(s, "The renderer changed a setting. See the job log."))
                     .collect(),
                 timings: timings.unwrap_or_default(),
+                applied,
+                scene: scene.map(|scene| SceneReport {
+                    warnings: scene
+                        .warnings
+                        .into_iter()
+                        .map(|w| without_paths(w, "The scene has a warning. See the job log."))
+                        .collect(),
+                    ..scene
+                }),
             }),
             true,
         ),

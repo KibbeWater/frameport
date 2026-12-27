@@ -43,7 +43,8 @@ fn state(id: &str, state: JobState) -> EventBody {
 }
 
 fn completed(id: &str) -> EventBody {
-    let artifacts = Artifacts { video: format!("{id}.mp4"), report: format!("{id}.json"), log: None };
+    let artifacts =
+        Artifacts { video: format!("{id}.mp4"), report: format!("{id}.json"), log: None, files: Vec::new() };
     EventBody::JobCompleted { batch_id: None, job_id: id.into(), attempt: 1, artifacts }
 }
 

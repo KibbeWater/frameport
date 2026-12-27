@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The extension's `data`.",
+  "properties": {
+    "options": {
+      "additionalProperties": true,
+      "description": "Passed to the provider as they are.",
+      "type": "object"
+    },
+    "provider": {
+      "description": "Which provider stages the shot, for example `com.example.staging`.",
+      "type": "string"
+    },
+    "provider_api": {
+      "description": "Version of the provider's own data format.",
+      "format": "uint32",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "provider",
+    "provider_api"
+  ],
+  "title": "SceneData",
+  "type": "object"
+}

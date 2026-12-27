@@ -253,7 +253,8 @@ mod tests {
     use frameport_ipc::testing::job;
 
     fn finished(id: &str) -> EventBody {
-        let artifacts = Artifacts { video: "a.mp4".into(), report: "a.json".into(), log: None };
+        let artifacts =
+            Artifacts { video: "a.mp4".into(), report: "a.json".into(), log: None, files: Vec::new() };
         EventBody::JobCompleted { batch_id: None, job_id: id.into(), attempt: 1, artifacts }
     }
 

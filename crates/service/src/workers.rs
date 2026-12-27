@@ -329,6 +329,16 @@ pub(crate) fn capability_errors(info: &WorkerInfo, manifest: &ShotManifest) -> V
                 .versions(encoder, renderer.encoders.join(", ")),
         );
     }
+    if let Some(codec) = settings.codec
+        && !renderer.encoders.is_empty()
+        && !renderer.encoders.iter().any(|e| codec.is_written_by(e))
+    {
+        let message = format!("The worker has no encoder for {}.", codec.name());
+        errors.push(
+            error(ErrorCode::UnsupportedSetting, message)
+                .versions(codec.name(), renderer.encoders.join(", ")),
+        );
+    }
     for (name, extension) in manifest.extensions.iter().filter(|(_, e)| e.required) {
         let newest = renderer.extensions.get(name).copied().unwrap_or(0);
         if extension.version > newest {

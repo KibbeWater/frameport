@@ -1,4 +1,4 @@
-//! Checks a finished MP4 against the shot that asked for it.
+//! Checks a finished MP4 or MOV against the shot that asked for it.
 //!
 //! The container is always checked. Representative frames are decoded with a
 //! built-in H.264 decoder, and with ffmpeg for anything that decoder cannot
@@ -14,7 +14,6 @@ use frameport_core::{
     Digest, Error, ErrorCode, Result, Stage,
     job::{MediaCheck, MediaInfo},
     manifest::FRAME_TOLERANCE,
-    profile::VideoCodec,
     traits::{MediaExpectation, MediaVerifier},
 };
 use mp4::{Movie, ProbeError};
@@ -234,7 +233,7 @@ fn unusable(reason: &str) -> Error {
     Error::new(
         ErrorCode::OutputInvalid,
         Stage::Validate,
-        format!("The rendered file is not a usable MP4: {reason}."),
+        format!("The rendered file is not a usable video: {reason}."),
     )
 }
 
@@ -242,11 +241,7 @@ fn compare(info: &MediaInfo, expect: &MediaExpectation) -> Vec<String> {
     let want = &expect.settings;
     let mut found = Vec::new();
 
-    let codec = match expect.codec {
-        VideoCodec::H264 => "h264",
-        VideoCodec::H265 => "h265",
-        VideoCodec::Av1 => "av1",
-    };
+    let codec = expect.codec.name();
     if info.video_codec != codec {
         found.push(format!("Expected {codec} video, found {}.", info.video_codec));
     }

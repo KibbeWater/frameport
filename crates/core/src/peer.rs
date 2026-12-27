@@ -2,8 +2,9 @@
 
 use crate::{
     ApprovalId, Digest, Error, JobId, PeerId, Timestamp,
-    job::{JobState, MediaCheck, Progress, Timing},
+    job::{Applied, ExtraFile, JobState, MediaCheck, Progress, Timing},
     profile::ContentSource,
+    scene::SceneReport,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -156,6 +157,12 @@ pub struct WorkerResult {
     /// one that follows from the settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frames: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied: Option<Applied>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene: Option<SceneReport>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<ExtraFile>,
     pub timing: Timing,
     pub log_bytes: u64,
 }
@@ -166,6 +173,8 @@ pub enum ArtifactKind {
     Video,
     /// Sanitized attempt log.
     Log,
+    /// Index into `WorkerResult::files`.
+    File(u32),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

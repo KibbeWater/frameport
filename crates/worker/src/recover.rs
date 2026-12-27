@@ -22,7 +22,7 @@ pub async fn reconcile(inner: &Arc<Inner>) -> Result<()> {
     let jobs = blocking(move || db.unacknowledged_worker_jobs()).await?;
     let mut dirs = Vec::new();
     for job in jobs {
-        let dir = JobDir::new(&inner.config.jobs_dir, &(job.offer.job_id.clone(), job.offer.attempt));
+        let dir = JobDir::of(&inner.config.jobs_dir, &job.offer);
         dirs.push(dir.clone());
         let outcome = decide(inner, &job, &dir).await?;
         let inner = inner.clone();
@@ -86,8 +86,9 @@ async fn salvage(inner: &Arc<Inner>, job: &WorkerJob, dir: &JobDir) -> Result<Op
     let (db, digest, files) = (inner.store.db.clone(), job.offer.profile_revision.clone(), dir.clone());
     let found = blocking(move || Ok(files.rendered().zip(db.worker_revision(&digest)?))).await?;
     let Some((rendered, revision)) = found else { return Ok(None) };
+    let codec = job.offer.manifest.export(&revision.spec.export)?.codec;
     let settings = job.offer.manifest.settings.clone();
-    let expect = MediaExpectation { settings, codec: revision.spec.export.codec, frames: rendered.frames };
+    let expect = MediaExpectation { settings, codec, frames: rendered.frames };
     Ok(Some(check(inner, dir, &expect).await.map(|media| worker_result(rendered, media))))
 }
 

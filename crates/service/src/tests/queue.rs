@@ -9,8 +9,12 @@ async fn a_submitted_shot_is_rendered_and_delivered() {
     let job = desk.completes(id).await;
 
     let path = |name| Path::new("renders").join(name).to_str().unwrap().to_owned();
-    let artifacts =
-        Artifacts { video: path("intro.mp4"), report: path("intro.json"), log: Some(path("intro.log")) };
+    let artifacts = Artifacts {
+        video: path("intro.mp4"),
+        report: path("intro.json"),
+        log: Some(path("intro.log")),
+        files: Vec::new(),
+    };
     assert_eq!(job.artifacts, Some(artifacts));
     assert_eq!(desk.delivered(), three("intro"));
     use JobState::*;

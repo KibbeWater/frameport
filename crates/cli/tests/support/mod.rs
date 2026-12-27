@@ -217,8 +217,12 @@ pub fn progress(job: &str, frames: u64) -> EventBody {
 }
 
 pub fn completed(job: &str, batch: Option<&str>) -> EventBody {
-    let artifacts =
-        Artifacts { video: format!("renders/{job}.mp4"), report: format!("renders/{job}.json"), log: None };
+    let artifacts = Artifacts {
+        video: format!("renders/{job}.mp4"),
+        report: format!("renders/{job}.json"),
+        log: None,
+        files: Vec::new(),
+    };
     EventBody::JobCompleted { batch_id: batch.map(Into::into), job_id: job.into(), attempt: 1, artifacts }
 }
 

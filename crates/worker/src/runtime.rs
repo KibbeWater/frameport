@@ -94,7 +94,7 @@ impl Inner {
     /// Deletes what a finished attempt no longer needs. A device that lost its
     /// trust can never acknowledge, so that is done for it.
     pub fn retire(&self, caller: &Caller, status: &WorkerJobStatus) -> Result<()> {
-        let dir = JobDir::new(&self.config.jobs_dir, &(status.job_id.clone(), status.attempt));
+        let dir = JobDir::to_clean(&self.config.jobs_dir, &(status.job_id.clone(), status.attempt));
         match status.state {
             JobState::Returning => dir.trim(),
             state if state.is_terminal() => dir.discard(),
@@ -340,7 +340,7 @@ impl WorkerEndpoint for WorkerRuntime {
             inner.access.own_job(caller, &job, attempt)?;
             let status = inner.ledger.cancel(&job, attempt)?;
             if status.state == JobState::Cancelled {
-                JobDir::new(&inner.config.jobs_dir, &(job, attempt)).discard();
+                JobDir::to_clean(&inner.config.jobs_dir, &(job, attempt)).discard();
             }
             Ok(status)
         })
@@ -376,7 +376,8 @@ impl WorkerEndpoint for WorkerRuntime {
     ) -> Result<ByteStream> {
         let job = job.clone();
         self.call(caller, move |inner, caller| {
-            let state = inner.access.own_job(caller, &job, attempt)?.status.state;
+            let own = inner.access.own_job(caller, &job, attempt)?;
+            let state = own.status.state;
             let past_end = || Error::invalid("The offset is past the end of the file.").at(Stage::Return);
             match kind {
                 ArtifactKind::Log => {
@@ -389,8 +390,17 @@ impl WorkerEndpoint for WorkerRuntime {
                     log.set_position(offset);
                     Ok(Box::pin(log) as ByteStream)
                 }
-                ArtifactKind::Video if state == JobState::Returning => {
-                    let path = JobDir::new(&inner.config.jobs_dir, &(job, attempt)).output();
+                ArtifactKind::Video | ArtifactKind::File(_) if state == JobState::Returning => {
+                    let dir = JobDir::of(&inner.config.jobs_dir, &own.offer);
+                    let path = match kind {
+                        ArtifactKind::File(index) => {
+                            let files = own.status.result.iter().flat_map(|r| &r.files);
+                            let file = files.into_iter().nth(index as usize);
+                            let missing = || Error::not_found(format!("File {index} of this attempt"));
+                            dir.files().join(&file.ok_or_else(missing)?.name)
+                        }
+                        _ => dir.output(),
+                    };
                     let io = |e: std::io::Error| Error::from(e).at(Stage::Return);
                     let mut file = std::fs::File::open(path).map_err(io)?;
                     if offset > file.metadata().map_err(io)?.len() {
@@ -399,10 +409,10 @@ impl WorkerEndpoint for WorkerRuntime {
                     file.seek(SeekFrom::Start(offset)).map_err(io)?;
                     Ok(Box::pin(tokio::fs::File::from_std(file)) as ByteStream)
                 }
-                ArtifactKind::Video if state == JobState::Cancelled => {
+                ArtifactKind::Video | ArtifactKind::File(_) if state == JobState::Cancelled => {
                     Err(cancelled_error().at(Stage::Return))
                 }
-                ArtifactKind::Video => {
+                ArtifactKind::Video | ArtifactKind::File(_) => {
                     let message = if state == JobState::Completed {
                         "The video was received and acknowledged before, so the worker deleted it."
                     } else {

@@ -12,6 +12,7 @@ pub mod manifest;
 pub mod paths;
 pub mod peer;
 pub mod profile;
+pub mod scene;
 pub mod traits;
 
 pub use error::{Error, ErrorCode, ExitCode, Result, Stage};

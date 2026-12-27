@@ -7,10 +7,12 @@ use common::{offer, revision};
 use frameport_core::{
     Digest, Error, ErrorCode,
     api::FlashbackSetup,
-    profile::EncoderPolicy,
+    manifest::OutputFormat,
+    profile::{EncoderPolicy, VideoCodec},
     traits::{RenderEvent, RenderOutcome, RenderRequest, Renderer},
 };
 use frameport_render::{FlashbackConfig, FlashbackRenderer, Timeouts};
+use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     io::Write,
@@ -111,6 +113,7 @@ impl Rig {
             instance_dir: self.dir.path().join("instance"),
             job_dir: self.dir.path().to_owned(),
             output: self.dir.path().join(format!("{job}.mp4")),
+            files: self.dir.path().join("files"),
         }
     }
 
@@ -187,7 +190,7 @@ async fn renders_and_stays_warm() {
         rig.notes(),
         ["launch", "start job_a warmup=60", "start job_b warmup=0", "start job_c warmup=60", "shutdown"]
     );
-    assert_eq!(rig.renderer.probe().await.unwrap().encoders, ["h264_fast", "libx264"]);
+    assert_eq!(rig.renderer.probe().await.unwrap().encoders, ["h264_fast", "libx264", "prores_ks"]);
 }
 
 #[tokio::test]
@@ -383,4 +386,96 @@ async fn probe_lists_exact_problems() {
     assert!(rig.notes().is_empty(), "probing must not launch anything");
     let text = serde_json::to_string(&info).unwrap();
     assert!(!text.contains(rig.dir.path().to_str().unwrap()), "{text}");
+}
+
+fn with_scene(mut request: RenderRequest, change: impl FnOnce(&mut Value)) -> RenderRequest {
+    let mut scene = json!({
+        "version": 1, "required": true,
+        "data": {"provider": "com.example.staging", "provider_api": 2, "options": {"actor_speed": 0.85}},
+        "assets": {"cast": "scene/cast.tsv"}
+    });
+    change(&mut scene);
+    let scene = serde_json::from_value(scene).unwrap();
+    request.offer.manifest.extensions.insert("dev.frameport.scene".into(), scene);
+    let cast = request.job_dir.join("cast.tsv");
+    write(&cast, "a line");
+    request.inputs.insert("ext/dev.frameport.scene/cast".into(), cast);
+    request
+}
+
+#[tokio::test]
+async fn a_scene_reaches_its_provider() {
+    let rig = Rig::new("ok", quick());
+    let files = rig.dir.path().join("files");
+    std::fs::create_dir(&files).unwrap();
+    assert_eq!(rig.renderer.probe().await.unwrap().extensions["dev.frameport.scene"], 1);
+
+    let outcome = rig.run(with_scene(rig.request("job_a"), |_| {}), false).await.0.unwrap();
+    let seen: Value = serde_json::from_slice(&std::fs::read(files.join("scene.json")).unwrap()).unwrap();
+    let cast = rig.dir.path().join("cast.tsv");
+    let expected = json!({
+        "provider": "com.example.staging", "provider_api": 2, "options": {"actor_speed": 0.85},
+        "assets": {"cast": cast}
+    });
+    assert_eq!(seen, expected);
+    let scene = outcome.scene.unwrap();
+    assert_eq!((scene.mod_id.as_str(), scene.assets), ("staging", 1));
+    assert_eq!(scene.warnings, ["The scene has a warning. See the job log."]);
+
+    // A new scene has to settle, even if the replay is still open.
+    rig.run(with_scene(rig.request("job_b"), |_| {}), false).await.0.unwrap();
+    let plain = rig.run(rig.request("job_c"), false).await.0.unwrap();
+    assert_eq!(plain.scene, None);
+    let mut asked = rig.request("job_d");
+    asked.offer.manifest.settings.warmup_frames = Some(9);
+    rig.run(asked, false).await.0.unwrap();
+    assert_eq!(
+        rig.notes()[1..],
+        ["start job_a warmup=60", "start job_b warmup=60", "start job_c warmup=0", "start job_d warmup=9"]
+    );
+}
+
+#[tokio::test]
+async fn a_scene_that_no_mod_can_stage_never_renders_quietly() {
+    let rig = Rig::new("ok", quick());
+    type Change = fn(&mut Value);
+    let cases: [(Change, &str); 4] = [
+        (|s| s["data"]["provider"] = json!("com.example.missing"), "No mod in the profile"),
+        (|s| s["data"]["provider"] = json!("com.example.old"), "another version of Frameport"),
+        (|s| s["data"]["provider"] = json!("com.example.twice"), "both offer"),
+        (|s| s["data"]["provider_api"] = json!(3), "does not read this version"),
+    ];
+    for (index, (change, message)) in cases.into_iter().enumerate() {
+        let error = rig.run(with_scene(rig.request("job_a"), change), false).await.0.unwrap_err();
+        assert_eq!(error.code, ErrorCode::UnsupportedExtension);
+        assert!(error.message.contains(message), "{error:?}");
+
+        let optional = |scene: &mut Value| {
+            change(scene);
+            scene["required"] = json!(false);
+        };
+        let outcome =
+            rig.run(with_scene(rig.request(&format!("job_{index}")), optional), false).await.0.unwrap();
+        assert_eq!(outcome.scene, None);
+        assert!(outcome.substitutions[0].contains("was left out"), "{:?}", outcome.substitutions);
+    }
+    let rig = Rig::new("no_scenes", quick());
+    let error = rig.run(with_scene(rig.request("job_a"), |_| {}), false).await.0.unwrap_err();
+    assert!(error.message.contains("too old for scenes"), "{error:?}");
+}
+
+#[tokio::test]
+async fn a_shot_can_override_the_export_settings() {
+    let rig = Rig::new("ok", quick());
+    let mut request = rig.request("job_a");
+    request.output.set_extension("mov");
+    request.offer.manifest.output.format = OutputFormat::Mov;
+    request.offer.manifest.settings.codec = Some(VideoCodec::Prores);
+    // The profile's own encoder is for another codec.
+    request.revision.spec.export.encoder = EncoderPolicy::Exact("libx264".into());
+    assert_eq!(rig.run(request, false).await.0.unwrap().encoder, "prores_ks");
+
+    let mut request = rig.request("job_b");
+    request.offer.manifest.settings.codec = Some(VideoCodec::Prores);
+    assert_eq!(rig.run(request, false).await.0.unwrap_err().code, ErrorCode::InvalidManifest);
 }

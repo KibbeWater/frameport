@@ -6,6 +6,7 @@ use frameport_core::{
     job::{Job, RenderReport},
     manifest::{BatchManifest, ShotManifest},
     profile::ProfileSpec,
+    scene::SceneData,
 };
 use schemars::schema_for;
 
@@ -14,6 +15,7 @@ pub fn files() -> Result<Vec<(String, String)>> {
     let documents = [
         ("shot", schema_for!(ShotManifest)),
         ("batch", schema_for!(BatchManifest)),
+        ("scene", schema_for!(SceneData)),
         ("profile", schema_for!(ProfileSpec)),
         ("event", schema_for!(Event)),
         ("job", schema_for!(Job)),

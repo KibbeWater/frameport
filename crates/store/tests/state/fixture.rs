@@ -129,7 +129,7 @@ pub fn delivery() -> Delivery {
 }
 
 pub fn artifacts() -> Artifacts {
-    Artifacts { video: "out/shot.mp4".into(), report: "out/shot.json".into(), log: None }
+    Artifacts { video: "out/shot.mp4".into(), report: "out/shot.json".into(), log: None, files: Vec::new() }
 }
 
 pub fn completed() -> Change {
@@ -186,6 +186,9 @@ pub fn worker_result(video: Digest) -> WorkerResult {
         renderer_version: "1".into(),
         encoder: "simulated".into(),
         substitutions: Vec::new(),
+        applied: None,
+        scene: None,
+        files: Vec::new(),
         timing: Timing::default(),
         frames: None,
         log_bytes: 0,

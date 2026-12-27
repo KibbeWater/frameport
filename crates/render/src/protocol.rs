@@ -1,9 +1,15 @@
 //! Messages between Frameport and the in-game bridge.
 //! docs/bridge-protocol.md is the specification.
 
-use frameport_core::{Digest, ErrorCode, JobId, manifest::CameraPose, profile::VideoCodec};
+use frameport_core::{
+    Digest, ErrorCode, JobId,
+    job::Applied,
+    manifest::CameraPose,
+    profile::VideoCodec,
+    scene::{SceneData, SceneReport},
+};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 /// JVM system property holding the path of the connection file.
 pub const CONNECTION_PROPERTY: &str = "frameport.bridge";
@@ -67,10 +73,28 @@ pub struct StartJob {
     pub supersampling: bool,
     pub initial_camera: Option<CameraPose>,
     pub warmup_frames: u32,
+    pub transparent: bool,
+    pub depth: bool,
+    /// A shader pack has to draw. The bridge fails the job if none does.
+    pub shaders: bool,
+    /// Empty directory for files that belong to the video.
+    pub files_path: PathBuf,
+    pub camera_track: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene: Option<StartScene>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StartScene {
+    #[serde(flatten)]
+    pub data: SceneData,
+    /// Absolute paths by the asset's name.
+    pub assets: BTreeMap<String, PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)] // There is only ever one of them.
 pub enum BridgeMessage {
     Accepted(JobKey),
     Progress {
@@ -92,6 +116,10 @@ pub enum BridgeMessage {
         substitutions: Vec<String>,
         #[serde(default)]
         timings: Option<BridgeTimings>,
+        #[serde(default)]
+        applied: Option<Applied>,
+        #[serde(default)]
+        scene: Option<SceneReport>,
     },
     Failed {
         #[serde(flatten)]
@@ -135,6 +163,21 @@ pub struct Hello {
     pub versions: Versions,
     pub encoders: Vec<EncoderInfo>,
     pub max_texture_size: u32,
+    /// Absent from bridges that cannot stage scenes.
+    #[serde(default)]
+    pub scene_providers: Option<Vec<SceneProvider>>,
+}
+
+/// A loaded mod that can stage scenes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SceneProvider {
+    pub provider: String,
+    /// Version of the Java interfaces it was built for.
+    pub interface: u32,
+    pub api: Vec<u32>,
+    #[serde(rename = "mod")]
+    pub mod_id: String,
+    pub version: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,6 +235,8 @@ pub enum FailureCode {
     EditorStateInvalid,
     UnsupportedSetting,
     UnsupportedEncoder,
+    SceneUnsupported,
+    SceneFailed,
     EncoderFailed,
     OutOfDisk,
     ExportFailed,
@@ -205,7 +250,8 @@ impl FailureCode {
             Self::InvalidRequest | Self::Busy | Self::Internal => ErrorCode::Internal,
             Self::ReplayLoadFailed | Self::EditorStateInvalid => ErrorCode::InvalidInput,
             Self::UnsupportedSetting | Self::UnsupportedEncoder => ErrorCode::UnsupportedSetting,
-            Self::EncoderFailed | Self::ExportFailed => ErrorCode::RenderFailed,
+            Self::SceneUnsupported => ErrorCode::UnsupportedExtension,
+            Self::EncoderFailed | Self::ExportFailed | Self::SceneFailed => ErrorCode::RenderFailed,
             Self::OutOfDisk => ErrorCode::InsufficientDisk,
         }
     }
@@ -218,6 +264,7 @@ impl FailureCode {
                 | Self::EditorStateInvalid
                 | Self::UnsupportedSetting
                 | Self::UnsupportedEncoder
+                | Self::SceneUnsupported
         )
     }
 
@@ -230,6 +277,8 @@ impl FailureCode {
             Self::EditorStateInvalid => "Flashback could not read the editor state.",
             Self::UnsupportedSetting => "Flashback cannot use one of the export settings.",
             Self::UnsupportedEncoder => "Flashback cannot use the requested encoder.",
+            Self::SceneUnsupported => "No loaded mod can stage this scene.",
+            Self::SceneFailed => "The mod that stages the scene stopped with an error.",
             Self::EncoderFailed => "The video encoder stopped with an error.",
             Self::OutOfDisk => "The disk is full.",
             Self::ExportFailed => "Flashback ended the export without a usable file.",

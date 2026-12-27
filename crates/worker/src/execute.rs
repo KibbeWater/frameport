@@ -13,6 +13,7 @@ use frameport_core::{
     job::{JobOffer, JobState, MediaCheck},
     peer::{Caller, WorkerResult},
     profile::ProfileRevision,
+    scene::SceneReport,
     traits::{MediaExpectation, RenderEvent, RenderRequest, Renderer},
 };
 use frameport_profiles::objects::is_worker_provided;
@@ -110,7 +111,7 @@ async fn release(inner: &Arc<Inner>, current: Option<PathBuf>) {
 
 async fn attempt(inner: &Arc<Inner>, job: Accepted, cancel: watch::Receiver<bool>, warm: &mut Option<Warm>) {
     let started = Instant::now();
-    let dir = JobDir::new(&inner.config.jobs_dir, &job.key());
+    let dir = JobDir::of(&inner.config.jobs_dir, &job.offer);
     let mut log = JobLog::new(inner.store.db.clone(), job.key(), inner.sanitizer.clone());
     let mut phase = inner.phase.subscribe();
     let rendered = {
@@ -154,8 +155,20 @@ async fn attempt(inner: &Arc<Inner>, job: Accepted, cancel: watch::Receiver<bool
 }
 
 pub fn worker_result(rendered: Rendered, media: MediaCheck) -> WorkerResult {
-    let Rendered { renderer_version, encoder, substitutions, frames, timing } = rendered;
-    WorkerResult { media, renderer_version, encoder, substitutions, frames, timing, log_bytes: 0 }
+    let Rendered { renderer_version, encoder, substitutions, frames, applied, scene, files, timing } =
+        rendered;
+    WorkerResult {
+        media,
+        renderer_version,
+        encoder,
+        substitutions,
+        frames,
+        applied,
+        scene,
+        files,
+        timing,
+        log_bytes: 0,
+    }
 }
 
 /// Journals the outcome, then removes what is no longer needed.
@@ -218,6 +231,7 @@ fn prepare(inner: &Inner, caller: &Caller, offer: JobOffer, dir: &JobDir) -> Res
             instance_dir: instance.dir,
             job_dir: dir.work(),
             output: dir.output(),
+            files: dir.files(),
             offer,
             revision,
         },
@@ -279,7 +293,7 @@ async fn execute(
     release(inner, Some(instance.clone())).await;
     *warm = Some(Warm { renderer: renderer.clone(), instance });
 
-    let codec = request.revision.spec.export.codec;
+    let codec = offer.manifest.export(&request.revision.spec.export)?.codec;
     let outcome = render(inner, &*renderer, request, &cancel, log).await;
     {
         let mut health = lock(&inner.health);
@@ -299,11 +313,24 @@ async fn execute(
     for note in &rendered.substitutions {
         log.line(note);
     }
-    {
-        let (dir, rendered) = (dir.clone(), rendered.clone());
-        blocking(move || dir.save_rendered(&rendered).map_err(|e| Error::from(e).at(Stage::Validate)))
-            .await?;
+    if let Some(scene) = &rendered.scene {
+        log.line(&format!(
+            "The scene {} was staged by {} {} in {} ms.",
+            scene.provider, scene.mod_id, scene.mod_version, scene.setup_ms
+        ));
+        for warning in &scene.warnings {
+            log.line(&format!("Scene: {warning}"));
+        }
     }
+    let rendered = {
+        let dir = dir.clone();
+        blocking(move || {
+            rendered.files = dir.collect_files()?;
+            dir.save_rendered(&rendered).map_err(|e| Error::from(e).at(Stage::Validate))?;
+            Ok(rendered)
+        })
+        .await?
+    };
     advance(inner, JobState::Validating).await?;
     let checking = Instant::now();
     let media = tokio::select! {
@@ -373,6 +400,12 @@ async fn render(
             encoder: done.encoder,
             substitutions: done.substitutions.iter().map(|s| inner.sanitizer.clean(s)).collect(),
             frames: done.frames,
+            applied: done.applied,
+            scene: done.scene.map(|scene| SceneReport {
+                warnings: scene.warnings.iter().map(|w| inner.sanitizer.clean(w)).collect(),
+                ..scene
+            }),
+            files: Vec::new(),
             timing: done.timing,
         }),
         // Nobody asked for this. Someone may have closed the game.

@@ -7,7 +7,7 @@ pub use session::Timeouts;
 
 use crate::{
     job::{OutputGuard, cancelled_error, check_request, emit},
-    protocol::{EncoderInfo, Hello, JobKey, StartJob},
+    protocol::{EncoderInfo, Hello, JobKey, SceneProvider, StartJob, StartScene},
     sleep::SleepGuard,
 };
 use async_trait::async_trait;
@@ -15,8 +15,10 @@ use frameport_core::{
     Digest, Error, ErrorCode, RENDERER_FLASHBACK, Result, Stage,
     api::FlashbackSetup,
     job::Timing,
+    manifest::Pass,
     peer::RendererInfo,
     profile::{EncoderPolicy, ProfileRevision, VideoCodec},
+    scene::{self, SceneData},
     supports_flashback,
     traits::{RenderEvent, RenderOutcome, RenderRequest, Renderer},
 };
@@ -161,7 +163,7 @@ impl Renderer for FlashbackRenderer {
             available: problems.is_empty(),
             problems,
             encoders: known.map_or_else(Vec::new, |c| c.encoders.into_iter().map(|e| e.name).collect()),
-            extensions: BTreeMap::new(),
+            extensions: BTreeMap::from([(scene::EXTENSION.into(), scene::VERSION)]),
             max_width: max,
             max_height: max,
             reports_frames: true,
@@ -177,8 +179,12 @@ impl Renderer for FlashbackRenderer {
         let started = Instant::now();
         let mut slot = self.warm.lock().await;
         emit(&events, RenderEvent::Preparing).await;
-        check_request(&request, &[])?;
+        check_request(&request, &[(scene::EXTENSION, scene::VERSION)])?;
+        let has_scene = scene::of(&request.offer.manifest).is_some();
         for name in request.offer.manifest.extensions.keys() {
+            if has_scene && name == scene::EXTENSION {
+                continue;
+            }
             emit(&events, RenderEvent::Log(format!("The optional extension '{name}' was ignored."))).await;
         }
         let length_may_change = has_time_keyframes(&request)?;
@@ -233,6 +239,8 @@ impl Renderer for FlashbackRenderer {
             encoder: done.encoder,
             substitutions,
             frames,
+            applied: done.applied,
+            scene: done.scene,
             timing: Timing {
                 startup_ms,
                 warmup_ms: done.timings.warmup_ms,
@@ -405,7 +413,7 @@ fn check_versions(hello: &Hello, revision: &ProfileRevision) -> Result<()> {
 /// Resolves the request against what this client can do.
 fn plan(request: &RenderRequest, warm: &Warm) -> Result<(StartJob, Vec<String>)> {
     let settings = &request.offer.manifest.settings;
-    let export = &request.revision.spec.export;
+    let export = request.offer.manifest.export(&request.revision.spec.export)?;
     let hello = &warm.session.hello;
     let input = |name: &str| {
         request.inputs.get(name).ok_or_else(|| {
@@ -428,10 +436,11 @@ fn plan(request: &RenderRequest, warm: &Warm) -> Result<(StartJob, Vec<String>)>
         .versions(side.to_string(), hello.max_texture_size.to_string()));
     }
     let mut substitutions = Vec::new();
-    let exact = settings.encoder.clone().map(EncoderPolicy::Exact);
-    let policy = exact.as_ref().unwrap_or(&export.encoder);
-    let encoder = choose_encoder(&hello.encoders, export.codec, policy, &mut substitutions)?;
-    let warmup_frames = if warm.replay.as_ref() == Some(&replay_digest) { 0 } else { export.warmup_frames };
+    let encoder = choose_encoder(&hello.encoders, export.codec, &export.encoder, &mut substitutions)?;
+    let scene = plan_scene(request, hello, &mut substitutions)?;
+    // The previous shot of the same replay has warmed up everything but a new scene.
+    let is_warm = warm.replay.as_ref() == Some(&replay_digest) && scene.is_none();
+    let warmup_frames = if is_warm && settings.warmup_frames.is_none() { 0 } else { export.warmup_frames };
     let start = StartJob {
         key: JobKey { job_id: request.offer.job_id.clone(), attempt: request.offer.attempt },
         replay_path: std::path::absolute(input("replay")?)?,
@@ -443,15 +452,78 @@ fn plan(request: &RenderRequest, warm: &Warm) -> Result<(StartJob, Vec<String>)>
         width: settings.width,
         height: settings.height,
         fps: settings.fps,
-        bitrate: settings.bitrate.unwrap_or(export.bitrate),
+        bitrate: export.bitrate,
         codec: export.codec,
         encoder,
         audio: settings.audio,
         supersampling: export.supersampling,
         initial_camera: settings.initial_camera,
         warmup_frames,
+        transparent: settings.transparent,
+        depth: settings.pass == Pass::Depth,
+        shaders: request.revision.spec.shader.as_ref().is_some_and(|s| s.enabled),
+        files_path: std::path::absolute(&request.files)?,
+        camera_track: settings.camera_track,
+        scene,
     };
     Ok((start, substitutions))
+}
+
+/// Finds the mod that can stage the shot's scene. An optional scene that no mod
+/// can stage is left out.
+fn plan_scene(
+    request: &RenderRequest,
+    hello: &Hello,
+    substitutions: &mut Vec<String>,
+) -> Result<Option<StartScene>> {
+    let Some((extension, data)) = scene::of(&request.offer.manifest) else { return Ok(None) };
+    if let Err(e) = find_provider(&data, hello.scene_providers.as_deref()) {
+        if extension.required {
+            return Err(e);
+        }
+        substitutions.push(format!("The optional scene was left out. {}", e.message));
+        return Ok(None);
+    }
+    let mut assets = BTreeMap::new();
+    for name in extension.assets.keys() {
+        match request.inputs.get(&format!("ext/{}/{name}", scene::EXTENSION)) {
+            Some(path) => drop(assets.insert(name.clone(), std::path::absolute(path)?)),
+            // Only an optional scene gets this far without one.
+            None => {
+                substitutions.push(format!("The optional scene was left out. It has no asset '{name}'."));
+                return Ok(None);
+            }
+        }
+    }
+    Ok(Some(StartScene { data, assets }))
+}
+
+fn find_provider(data: &SceneData, loaded: Option<&[SceneProvider]>) -> Result<()> {
+    let unsupported = |message: String| Error::new(ErrorCode::UnsupportedExtension, Stage::Prepare, message);
+    let Some(loaded) = loaded else {
+        return Err(unsupported(format!("The bridge mod is too old for scenes. {REPLACE_BRIDGE}")));
+    };
+    let name = &data.provider;
+    let found: Vec<_> = loaded.iter().filter(|p| p.provider == *name).collect();
+    match found[..] {
+        [] => Err(unsupported(format!(
+            "No mod in the profile offers the scene provider '{name}'. Add the mod to the profile."
+        ))),
+        [one] if one.interface != scene::INTERFACE_VERSION => {
+            Err(unsupported(format!("The mod {} was built for another version of Frameport.", one.mod_id))
+                .versions(scene::INTERFACE_VERSION.to_string(), one.interface.to_string()))
+        }
+        [one] if !one.api.contains(&data.provider_api) => {
+            let versions: Vec<_> = one.api.iter().map(u32::to_string).collect();
+            Err(unsupported(format!("The mod {} does not read this version of its scenes.", one.mod_id))
+                .versions(data.provider_api.to_string(), versions.join(", ")))
+        }
+        [_] => Ok(()),
+        [one, other, ..] => Err(unsupported(format!(
+            "The mods {} and {} both offer the scene provider '{name}'. Remove one from the profile.",
+            one.mod_id, other.mod_id
+        ))),
+    }
 }
 
 /// Picks from the bridge's list, which is ordered best first.
@@ -481,6 +553,11 @@ fn choose_encoder(
         EncoderPolicy::PreferSoftware => false,
         EncoderPolicy::PreferHardware => true,
     };
+    if codec == VideoCodec::Prores {
+        // The fullest of them, and hardly any computer has one in hardware.
+        let best = usable.iter().find(|e| e.name == "prores_ks").unwrap_or(first);
+        return Ok(best.name.clone());
+    }
     // libx264 is the reference for H.264, so it wins over other software.
     let preferred = usable
         .iter()

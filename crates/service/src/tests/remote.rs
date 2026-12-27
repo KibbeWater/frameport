@@ -205,6 +205,17 @@ async fn an_interrupted_upload_continues_where_it_stopped() {
 }
 
 #[tokio::test]
+async fn further_files_come_back_from_a_paired_device() {
+    let pair = Pair::new().await;
+    let mut tracked = shot("intro");
+    tracked.settings.camera_track = true;
+    let job = pair.submit(tracked).await;
+    let done = pair.desk.completes(&job.id).await;
+    assert_eq!(done.artifacts.unwrap().files.len(), 1);
+    assert_eq!(names(&pair.desk.renders().join("intro.files")), ["camera.json"]);
+}
+
+#[tokio::test]
 async fn an_interrupted_download_continues_where_it_stopped() {
     let pair = Pair::new().await;
     let mut long = shot("intro");

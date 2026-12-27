@@ -7,7 +7,8 @@ use frameport_core::{
     manifest::ShotManifest,
     paths,
     peer::{Caller, RendererInfo, WorkerJobStatus},
-    profile::{DiffReport, EncoderPolicy, PackContent, ProfileRevision, ProfileSpec},
+    profile::{DiffReport, EncoderPolicy, PackContent, ProfileRevision, ProfileSpec, VideoCodec},
+    scene,
 };
 use frameport_profiles::{Activation, ActiveInstance, ObjectStore, WorkerState, diff::config_bytes};
 use frameport_store::Objects;
@@ -23,6 +24,8 @@ use zip::ZipArchive;
 const MAX_ARCHIVE_ENTRIES: usize = 1 << 20;
 /// Bits per second, more than any AAC setting in use.
 const AUDIO_BITRATE: f64 = 512_000.0;
+/// What ProRes 4444 needs for detailed pictures.
+const PRORES_BITS_PER_PIXEL: f64 = 6.0;
 
 pub struct ProfileObjects(pub Objects);
 
@@ -224,7 +227,9 @@ impl Inner {
             )
             .versions(&manifest.renderer, &revision.spec.renderer));
         }
+        manifest.export(&revision.spec.export)?;
         check_renderer(manifest, renderers)?;
+        scene::check_sizes(&offer.inputs)?;
 
         let mut total = 0u64;
         for input in offer.inputs.values() {
@@ -300,8 +305,16 @@ fn too_large(what: &str, limit: u64, size: u64) -> Error {
 
 pub fn output_estimate(offer: &JobOffer, revision: &ProfileRevision) -> u64 {
     let settings = &offer.manifest.settings;
-    let bitrate = f64::from(settings.bitrate.unwrap_or(revision.spec.export.bitrate)) + AUDIO_BITRATE;
-    (settings.duration_seconds() * bitrate / 8.0 * 1.2) as u64
+    let export = offer.manifest.export(&revision.spec.export);
+    let bitrate = match export {
+        // ProRes has a fixed quality and no bitrate.
+        Ok(e) if e.codec == VideoCodec::Prores => {
+            f64::from(settings.width) * f64::from(settings.height) * settings.fps * PRORES_BITS_PER_PIXEL
+        }
+        Ok(e) => f64::from(e.bitrate),
+        Err(_) => 0.0,
+    };
+    (settings.duration_seconds() * (bitrate + AUDIO_BITRATE) / 8.0 * 1.2) as u64
 }
 
 /// Checks that need nothing but the offer.

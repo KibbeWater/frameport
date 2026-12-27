@@ -1,5 +1,31 @@
 {
   "$defs": {
+    "Applied": {
+      "description": "Settings as the renderer really used them.",
+      "properties": {
+        "shader_pack": {
+          "description": "The shader pack that was drawing.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "supersampling": {
+          "type": "boolean"
+        },
+        "warmup_frames": {
+          "description": "Frames that were rendered and thrown away before the first real one.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "warmup_frames",
+        "supersampling"
+      ],
+      "type": "object"
+    },
     "CameraPose": {
       "additionalProperties": false,
       "properties": {
@@ -64,6 +90,28 @@
       },
       "required": [
         "version"
+      ],
+      "type": "object"
+    },
+    "ExtraFile": {
+      "description": "A file that comes with a video, such as its camera track.",
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "digest",
+        "bytes"
       ],
       "type": "object"
     },
@@ -173,10 +221,19 @@
       "type": "object"
     },
     "OutputFormat": {
-      "enum": [
-        "mp4"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "mp4"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "mov",
+          "description": "QuickTime, which can also hold ProRes.",
+          "type": "string"
+        }
+      ]
     },
     "OutputSpec": {
       "additionalProperties": false,
@@ -192,6 +249,82 @@
       "required": [
         "filename",
         "format"
+      ],
+      "type": "object"
+    },
+    "Pass": {
+      "description": "Renders of the same shot fit on top of each other, so passes can be\ncombined later.",
+      "oneOf": [
+        {
+          "enum": [
+            "color"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "depth",
+          "description": "Distance from the camera as grey. Black is the near plane, white the\nfar one.",
+          "type": "string"
+        }
+      ]
+    },
+    "SceneReport": {
+      "description": "What became of a scene.",
+      "properties": {
+        "assets": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "blocks": {
+          "description": "Blocks that the scene changed.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mod": {
+          "description": "The mod that offered the provider.",
+          "type": "string"
+        },
+        "mod_version": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "provider_api": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "setup_ms": {
+          "description": "From the start of the provider until it was ready.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "textures": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "provider",
+        "provider_api",
+        "mod",
+        "mod_version",
+        "assets",
+        "setup_ms",
+        "blocks",
+        "textures",
+        "warnings"
       ],
       "type": "object"
     },
@@ -260,6 +393,21 @@
             "null"
           ]
         },
+        "camera_track": {
+          "description": "Also delivers `camera.json` with the camera of every frame.",
+          "type": "boolean"
+        },
+        "codec": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VideoCodec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Overrides the profile's codec."
+        },
         "encoder": {
           "description": "Exact encoder name, for example `libx264`. Never silently replaced.",
           "type": [
@@ -296,11 +444,36 @@
           ],
           "description": "Used before the first camera keyframe."
         },
+        "pass": {
+          "$ref": "#/$defs/Pass",
+          "description": "What the picture shows."
+        },
         "start_tick": {
           "description": "First replay tick, inclusive. There are 20 ticks per second.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "supersampling": {
+          "description": "Overrides whether the profile renders at twice the size and scales down.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "transparent": {
+          "description": "Keeps the alpha channel. Needs `prores`, and an editor state that does\nnot draw the sky.",
+          "type": "boolean"
+        },
+        "warmup_frames": {
+          "description": "Overrides the profile's number of frames that are rendered and thrown\naway first.",
+          "format": "uint32",
+          "maximum": 3600,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "width": {
           "format": "uint32",
@@ -387,11 +560,38 @@
         }
       },
       "type": "object"
+    },
+    "VideoCodec": {
+      "oneOf": [
+        {
+          "enum": [
+            "h264",
+            "h265",
+            "av1"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "prores",
+          "description": "Nearly lossless, for editing. Only in MOV files.",
+          "type": "string"
+        }
+      ]
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Written next to the MP4 as JSON before the MP4 is published.",
+  "description": "Written next to the video as JSON before the video is published.",
   "properties": {
+    "applied": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Applied"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "attempt": {
       "format": "uint32",
       "minimum": 0,
@@ -403,6 +603,13 @@
     },
     "external_id": {
       "type": "string"
+    },
+    "files": {
+      "description": "What the directory next to the video holds.",
+      "items": {
+        "$ref": "#/$defs/ExtraFile"
+      },
+      "type": "array"
     },
     "input_digest": {
       "$ref": "#/$defs/Digest"
@@ -430,6 +637,16 @@
     },
     "renderer_version": {
       "type": "string"
+    },
+    "scene": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SceneReport"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "schema_version": {
       "format": "uint32",

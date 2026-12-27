@@ -92,7 +92,9 @@ async fn a_watch_survives_a_dropped_stream_without_a_gap_or_a_repeat() {
     assert_eq!(seen, undisturbed);
     // One submission, and after that nothing but the stream and its resumption.
     assert_eq!(relay.methods(), ["submit_batch", "watch", "watch"]);
-    assert_eq!(relay.requests()[2]["params"]["after"], seen[0]["cursor"]);
+    // Further events may have arrived right before the cut.
+    let resumed = &relay.requests()[2]["params"]["after"];
+    assert!(seen.iter().any(|e| e["cursor"] == *resumed), "{resumed} is not one of {seen:?}");
 }
 
 #[tokio::test]

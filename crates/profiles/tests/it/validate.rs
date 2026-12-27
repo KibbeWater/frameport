@@ -1,6 +1,8 @@
 use crate::*;
-use frameport_core::{RENDERER_SIMULATED, manifest::ValidationReport, profile::ContentSource};
-use frameport_profiles::{Facts, presets::default_runtime, validate};
+use frameport_core::{
+    RENDERER_SIMULATED, manifest::ValidationReport, profile::ContentSource, scene::SceneData,
+};
+use frameport_profiles::{Facts, check_scene, presets::default_runtime, validate};
 
 fn check(world: &World, spec: &ProfileSpec) -> ValidationReport {
     validate(spec, &Facts::load(spec, &world.store, &Limits::default()).unwrap())
@@ -165,4 +167,60 @@ fn worker_provided_mods_are_reported_as_unverified() {
     assert!(report.valid && report.unverified[1].contains("helper needs fabric-api"), "{report:?}");
     spec.renderer = RENDERER_SIMULATED.into();
     assert_eq!(messages(&check(&world, &spec)), ["helper needs fabric-api. Add it to the profile's mods."]);
+}
+
+#[test]
+fn a_scene_needs_one_mod_that_understands_it() {
+    let world = World::new();
+    let provider = |name: &str, interface: u32, api: &str| {
+        format!(
+            r#","custom":{{"frameport:scene":{{"interface":{interface},"provider":"{name}","api":{api}}}}}"#
+        )
+    };
+    let mut spec = world.spec();
+    for (id, name, interface, api) in [
+        ("staging", "com.example.staging", 1, "[1,2]"),
+        ("old", "com.example.old", 9, "[1]"),
+        ("one", "com.example.twice", 1, "1"),
+        ("two", "com.example.twice", 1, "1"),
+        ("off", "com.example.off", 1, "1"),
+        ("odd", "com.example.odd", 1, "\"x\""),
+    ] {
+        let mut entry = world.add_mod(id, "1.0.0", &provider(name, interface, api));
+        entry.enabled = id != "off";
+        spec.mods.push(entry);
+    }
+    let on_worker = |id: &str| {
+        let mut entry = world.add_mod(id, "1.0.0", "");
+        entry.asset.source = ContentSource::WorkerProvided { label: id.into() };
+        entry
+    };
+    // Always on the worker, but never the one.
+    spec.mods.push(on_worker("flashback"));
+    let find = |spec: &ProfileSpec, name: &str, api: u32, required: bool| {
+        let facts = Facts::load(spec, &world.store, &Limits::default()).unwrap();
+        let data = SceneData { provider: name.into(), provider_api: api, options: Default::default() };
+        let mut report = ValidationReport::default();
+        check_scene(spec, &facts, &data, required, &mut report);
+        report
+    };
+    let fine = find(&spec, "com.example.staging", 2, true);
+    assert!(fine.errors.is_empty() && fine.unverified[0].contains("needs the running game"), "{fine:?}");
+    for (name, api, expected) in [
+        ("com.example.staging", 3, "does not read this version"),
+        ("com.example.old", 1, "another version of Frameport"),
+        ("com.example.twice", 1, "both offer"),
+        ("com.example.off", 1, "odd describes its provider"),
+    ] {
+        let report = find(&spec, name, api, true);
+        assert!(report.errors[0].message.contains(expected), "{expected}: {report:?}");
+        let report = find(&spec, name, api, false);
+        assert!(report.errors.is_empty() && report.warnings[0].contains(expected), "{expected}: {report:?}");
+    }
+    spec.mods.retain(|m| m.id != "odd");
+    let report = find(&spec, "com.example.off", 1, true);
+    assert!(report.errors[0].message.contains("Add the mod or turn it on"), "{report:?}");
+    spec.mods.push(on_worker("secret"));
+    let report = find(&spec, "com.example.off", 1, true);
+    assert!(report.errors.is_empty() && report.unverified[0].ends_with("for secret."), "{report:?}");
 }

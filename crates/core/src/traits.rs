@@ -2,10 +2,11 @@
 
 use crate::{
     Digest, Error, JobId, Result,
-    job::{JobOffer, MediaCheck, Progress, Timing},
+    job::{Applied, JobOffer, MediaCheck, Progress, Timing},
     manifest::ShotSettings,
     peer::{ArtifactKind, BlobNeed, Caller, RendererInfo, WorkerInfo, WorkerJobStatus},
     profile::{DiffReport, ProfileRevision, VideoCodec},
+    scene::SceneReport,
 };
 use async_trait::async_trait;
 use futures::stream::BoxStream;
@@ -99,6 +100,8 @@ pub struct RenderRequest {
     pub job_dir: PathBuf,
     /// The renderer must write exactly this file.
     pub output: PathBuf,
+    /// Empty directory for files that go to the caller together with the video.
+    pub files: PathBuf,
 }
 
 #[derive(Clone, Debug)]
@@ -118,6 +121,8 @@ pub struct RenderOutcome {
     /// Frames the renderer made, if the shot's own content changed the number
     /// that follows from its settings. Speed keyframes do that.
     pub frames: Option<u64>,
+    pub applied: Option<Applied>,
+    pub scene: Option<SceneReport>,
     /// Only the fields the renderer measured.
     pub timing: Timing,
 }

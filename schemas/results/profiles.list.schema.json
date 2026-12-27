@@ -579,12 +579,21 @@
       "type": "string"
     },
     "VideoCodec": {
-      "enum": [
-        "h264",
-        "h265",
-        "av1"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "h264",
+            "h265",
+            "av1"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "prores",
+          "description": "Nearly lossless, for editing. Only in MOV files.",
+          "type": "string"
+        }
+      ]
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",

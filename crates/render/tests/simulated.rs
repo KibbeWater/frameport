@@ -24,6 +24,7 @@ fn request(dir: &Path, simulation: Option<Value>) -> RenderRequest {
         instance_dir: dir.to_owned(),
         job_dir: dir.to_owned(),
         output: dir.join("out.mp4"),
+        files: dir.to_owned(),
     }
 }
 

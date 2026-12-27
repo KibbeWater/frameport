@@ -7,13 +7,14 @@ use crate::job::{OutputGuard, cancelled, cancelled_error, check_request, emit};
 use async_trait::async_trait;
 use frameport_core::{
     Error, ErrorCode, RENDERER_SIMULATED, Result, Stage,
-    job::{Progress, Timing},
-    manifest::ShotSettings,
+    job::{CAMERA_TRACK, Progress, Timing},
+    manifest::{ShotSettings, TICKS_PER_SECOND},
     peer::RendererInfo,
     profile::{EncoderPolicy, VideoCodec},
     traits::{RenderEvent, RenderOutcome, RenderRequest, Renderer},
 };
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::{
     collections::BTreeMap,
     io::SeekFrom,
@@ -123,7 +124,7 @@ fn unsupported(message: impl Into<String>) -> Error {
 /// Returns the substitutions to report.
 fn check_settings(request: &RenderRequest, frames: u64) -> Result<Vec<String>> {
     let settings = &request.offer.manifest.settings;
-    let export = &request.revision.spec.export;
+    let export = request.offer.manifest.export(&request.revision.spec.export)?;
     if export.codec != VideoCodec::H264 {
         return Err(unsupported("The simulated renderer only produces H.264."));
     }
@@ -150,15 +151,11 @@ fn check_settings(request: &RenderRequest, frames: u64) -> Result<Vec<String>> {
         }
         _ => {}
     }
-    let exact = settings.encoder.as_deref().or(match &export.encoder {
-        EncoderPolicy::Exact(name) => Some(name.as_str()),
-        _ => None,
-    });
-    match exact {
-        Some(name) if name != ENCODER => {
+    match export.encoder {
+        EncoderPolicy::Exact(name) if name != ENCODER => {
             Err(unsupported("The requested encoder is not available.").versions(name, ENCODER))
         }
-        None if export.encoder == EncoderPolicy::PreferHardware => {
+        EncoderPolicy::PreferHardware => {
             Ok(vec![format!("No hardware encoder is available, so {ENCODER} was used.")])
         }
         _ => Ok(Vec::new()),
@@ -202,6 +199,9 @@ impl Renderer for SimulatedRenderer {
 
         let guard = OutputGuard::new(&request.output)?;
         encode(&request, &simulation, &events, &mut cancel).await?;
+        if settings.camera_track {
+            std::fs::write(request.files.join(CAMERA_TRACK), camera_track(settings, frames))?;
+        }
         guard.keep();
         let elapsed = started.elapsed().as_millis() as u64;
         Ok(RenderOutcome {
@@ -209,6 +209,8 @@ impl Renderer for SimulatedRenderer {
             encoder: ENCODER.into(),
             substitutions,
             frames: (frames != settings.frame_count()).then_some(frames),
+            applied: None,
+            scene: None,
             timing: Timing { export_ms: Some(elapsed), total_ms: Some(elapsed), ..Timing::default() },
         })
     }
@@ -216,6 +218,26 @@ impl Renderer for SimulatedRenderer {
     async fn shutdown(&self) -> Result<()> {
         Ok(())
     }
+}
+
+/// A camera that looks north and moves one block per second.
+fn camera_track(s: &ShotSettings, frames: u64) -> String {
+    let frames: Vec<_> = (0..frames)
+        .map(|n| {
+            let seconds = n as f64 / s.fps;
+            json!({
+                "tick": f64::from(s.start_tick) + seconds * TICKS_PER_SECOND,
+                "position": [seconds, 64.0, 0.0],
+                "rotation": [0.0, 0.0, 0.0, 1.0],
+                "yaw": 180.0, "pitch": 0.0, "fov": 70.0
+            })
+        })
+        .collect();
+    let track = json!({
+        "version": 1, "width": s.width, "height": s.height, "fps": s.fps, "start_tick": s.start_tick,
+        "frames": frames, "near": 0.05, "far": 1024.0
+    });
+    track.to_string()
 }
 
 async fn encode(

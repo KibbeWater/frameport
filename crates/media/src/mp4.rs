@@ -43,7 +43,7 @@ pub struct Movie {
 
 #[derive(Debug)]
 pub struct VideoTrack {
-    /// `h264`, `h265`, `av1`, or the raw sample entry name.
+    /// `h264`, `h265`, `av1`, `prores`, or the raw sample entry name.
     pub codec: String,
     pub width: u32,
     pub height: u32,
@@ -190,6 +190,7 @@ fn read_video(mdia: &[u8]) -> Result<VideoTrack> {
         b"avc1" | b"avc3" => "h264".into(),
         b"hvc1" | b"hev1" => "h265".into(),
         b"av01" => "av1".into(),
+        b"apco" | b"apcs" | b"apcn" | b"apch" | b"ap4h" | b"ap4x" => "prores".into(),
         other => other.escape_ascii().to_string(),
     };
     let avc_config =

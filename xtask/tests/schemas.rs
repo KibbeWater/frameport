@@ -55,7 +55,7 @@ fn the_schemas_reject_mistakes() {
     let edits: [(&str, Value); 4] = [
         ("/settings/width", json!(0)),
         ("/settings/fps", json!("60")),
-        ("/output/format", json!("mov")),
+        ("/output/format", json!("avi")),
         ("/inputs", json!({"replay": "a.zip"})),
     ];
     for (place, value) in edits {

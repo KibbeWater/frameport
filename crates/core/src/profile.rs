@@ -189,6 +189,31 @@ pub enum VideoCodec {
     H264,
     H265,
     Av1,
+    /// Nearly lossless, for editing. Only in MOV files.
+    Prores,
+}
+
+impl VideoCodec {
+    /// As it is written in manifests.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::H264 => "h264",
+            Self::H265 => "h265",
+            Self::Av1 => "av1",
+            Self::Prores => "prores",
+        }
+    }
+
+    /// Whether FFmpeg's encoder of this name writes the codec.
+    pub fn is_written_by(self, encoder: &str) -> bool {
+        let parts: &[&str] = match self {
+            Self::H264 => &["264"],
+            Self::H265 => &["265", "hevc"],
+            Self::Av1 => &["av1", "librav1e"],
+            Self::Prores => &["prores"],
+        };
+        parts.iter().any(|part| encoder.contains(part))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

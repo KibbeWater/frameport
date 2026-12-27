@@ -53,6 +53,17 @@ pub(crate) fn move_new(temp: &Path, target: &Path) -> io::Result<()> {
     }
 }
 
+/// The same for a directory.
+pub(crate) fn move_new_dir(temp: &Path, target: &Path) -> io::Result<()> {
+    match platform::rename_new(temp, target) {
+        Err(e) if e.kind() == ErrorKind::Unsupported => {}
+        done => return done,
+    }
+    // An empty directory claims the name and may be replaced by another one.
+    fs::create_dir(target)?;
+    fs::rename(temp, target).inspect_err(|_| drop(fs::remove_dir(target)))
+}
+
 /// Publishes a small file. One with the same content counts as published.
 pub(crate) fn write_new(dir: &Path, name: &str, temp: &Path, content: &[u8]) -> Result<()> {
     let target = dir.join(name);
@@ -143,6 +154,22 @@ mod tests {
         move_new(&temp, &target).unwrap();
         assert!(!temp.exists());
         assert_eq!(fs::read(&target).unwrap(), b"new");
+    }
+
+    #[test]
+    fn a_directory_never_replaces_either() {
+        let dir = tempfile::tempdir().unwrap();
+        let (temp, target) = (dir.path().join("temp"), dir.path().join("take.files"));
+        for path in [&temp, &target] {
+            fs::create_dir(path).unwrap();
+            fs::write(path.join("camera.json"), path.file_name().unwrap().to_str().unwrap()).unwrap();
+        }
+        assert_eq!(move_new_dir(&temp, &target).unwrap_err().kind(), ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(target.join("camera.json")).unwrap(), b"take.files");
+        fs::remove_dir_all(&target).unwrap();
+        move_new_dir(&temp, &target).unwrap();
+        assert_eq!(fs::read(target.join("camera.json")).unwrap(), b"temp");
+        assert!(!temp.exists());
     }
 
     #[test]

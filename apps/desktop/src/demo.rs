@@ -291,6 +291,7 @@ fn artifacts(job: &Job) -> Artifacts {
         video: format!("{base}{}.mp4", job.external_id),
         report: format!("{base}{}.report.json", job.external_id),
         log: None,
+        files: Vec::new(),
     }
 }
 

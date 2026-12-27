@@ -73,7 +73,8 @@ fn a_snapshot_replaces_everything_and_events_move_a_job_along() {
     assert_eq!((a.state, &a.progress), (JobState::Transferring, &progress));
     assert_eq!(a.started_at, Some(Timestamp::from_unix_millis(11_000)));
 
-    let artifacts = Artifacts { video: "a.mp4".into(), report: "a.json".into(), log: None };
+    let artifacts =
+        Artifacts { video: "a.mp4".into(), report: "a.json".into(), log: None, files: Vec::new() };
     let done = EventBody::JobCompleted {
         batch_id: None,
         job_id: "a".into(),
