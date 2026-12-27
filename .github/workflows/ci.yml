@@ -94,6 +94,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.rust == 'true'
     strategy:
+      # A failure on one system says nothing about the other.
+      fail-fast: false
       matrix:
         os: [macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
