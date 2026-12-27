@@ -2331,7 +2331,7 @@ dependencies = [
 
 [[package]]
 name = "frameport-cli"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "async-trait",
  "clap",
@@ -2358,7 +2358,7 @@ dependencies = [
 
 [[package]]
 name = "frameport-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "async-trait",
  "blake3",
@@ -2374,7 +2374,7 @@ dependencies = [
 
 [[package]]
 name = "frameport-desktop"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "async-trait",
  "auto-launch",
@@ -2401,7 +2401,7 @@ dependencies = [
 
 [[package]]
 name = "frameport-ipc"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "async-trait",
  "directories",
@@ -2420,7 +2420,7 @@ dependencies = [
 
 [[package]]
 name = "frameport-media"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "async-trait",
  "blake3",
@@ -2433,7 +2433,7 @@ dependencies = [
 
 [[package]]
 name = "frameport-net"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "apple-native-keyring-store",
  "async-trait",
@@ -2463,7 +2463,7 @@ dependencies = [
 
 [[package]]
 name = "frameport-profiles"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "blake3",
  "bzip2",
@@ -2480,7 +2480,7 @@ dependencies = [
 
 [[package]]
 name = "frameport-render"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "async-trait",
  "frameport-core",
@@ -2499,7 +2499,7 @@ dependencies = [
 
 [[package]]
 name = "frameport-service"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "async-trait",
  "blake3",
@@ -2529,7 +2529,7 @@ dependencies = [
 
 [[package]]
 name = "frameport-store"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "blake3",
  "frameport-core",
@@ -2544,7 +2544,7 @@ dependencies = [
 
 [[package]]
 name = "frameport-update"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -2570,7 +2570,7 @@ dependencies = [
 
 [[package]]
 name = "frameport-worker"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "async-trait",
  "blake3",
@@ -10378,7 +10378,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "clap",

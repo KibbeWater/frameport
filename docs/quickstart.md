@@ -27,7 +27,7 @@ frameport --version
 ```
 
 ```text
-frameport 1.0.0
+frameport 1.0.1
 ```
 
 ## 2. Turn on the simulated renderer
