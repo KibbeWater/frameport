@@ -245,6 +245,8 @@ impl Device {
             while self.json(&["service", "status"]).await["running"] != wanted {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
+            // It stops answering before it has closed its files.
+            while !wanted && InstanceLock::acquire(&self.layout()).await.is_err() {}
         };
         timeout(LIMIT, state).await.expect("the service does not change its state");
     }

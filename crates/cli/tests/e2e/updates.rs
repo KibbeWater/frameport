@@ -1,7 +1,6 @@
 //! The launch check after an update, with the real program in an app bundle.
 
 use crate::harness::*;
-use frameport_ipc::InstanceLock;
 use frameport_store::Store;
 use serde_json::json;
 use std::{fs, os::unix::fs::MetadataExt, path::Path};
@@ -32,10 +31,7 @@ async fn a_command_gets_the_previous_version_when_the_new_one_does_not_work() {
     let updates = device.data().join("updates");
     let backup = updates.join("rollback/state");
     fs::create_dir_all(&backup).unwrap();
-    // The service answers no more, but may still be closing its files.
-    let closed = InstanceLock::acquire(&device.layout()).await.unwrap();
     Store::open(&device.data()).unwrap().db.backup_to(&backup.join("state.sqlite")).unwrap();
-    drop(closed);
     let new_bundle = fs::metadata(&app).unwrap().ino();
     let record = json!({
         "from": "0.0.1", "to": env!("CARGO_PKG_VERSION"), "install_path": app,
