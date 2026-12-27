@@ -24,7 +24,17 @@ if command -v cygpath >/dev/null; then
     PATH=$work/bin:$PATH
 fi
 export FRAMEPORT_HOME=$native/home
-trap '"$frameport" service stop --now >/dev/null 2>&1 || true; cd /; rm -rf "$work"' EXIT
+clean_up() {
+    "$frameport" service stop --now >/dev/null 2>&1 || true
+    cd /
+    # Windows keeps the files of the service busy until it has ended.
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        rm -rf "$work" 2>/dev/null && return
+        sleep 1
+    done
+    echo "$work could not be removed." >&2
+}
+trap clean_up EXIT
 cp -R examples "$work/project"
 cd "$work/project"
 
