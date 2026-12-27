@@ -187,3 +187,61 @@ async fn a_received_file_that_vanished_does_not_condemn_the_export() {
     assert_eq!(desk.renders_started(&job.id), 1);
     assert_eq!(desk.delivered(), three("a"));
 }
+
+fn fetch(job: &Job, dir: &Path) -> Request {
+    Request::JobsFetch { job_id: job.id.clone(), output: dir.to_str().unwrap().into() }
+}
+
+#[tokio::test]
+async fn fetching_into_the_output_directory_waits_for_the_delivery() {
+    let desk = Device::new().await;
+    desk.stop_at(Step::Planned);
+    let job = desk.submit(shot("a")).await;
+    desk.stops_at(Step::Planned).await;
+    let renders = desk.renders();
+    let mut fetched = Box::pin(desk.try_call::<Artifacts>(fetch(&job, &renders)));
+    let early = tokio::time::timeout(Duration::from_millis(500), &mut fetched).await;
+    assert!(early.is_err(), "two deliveries at once: {early:?}");
+    desk.go_on();
+    soon(fetched).await.unwrap();
+    assert_eq!(desk.completes(&job.id).await.attempt, 1);
+    assert_eq!(desk.delivered(), three("a"));
+}
+
+/// A job whose export is still on the worker, because its delivery failed.
+async fn undelivered(desk: &Device) -> Job {
+    desk.break_writes("INSERT ON deliveries", PLANNED);
+    let job = desk.submit(shot("a")).await;
+    desk.fails(&job.id).await;
+    desk.repair_writes();
+    job
+}
+
+#[tokio::test]
+async fn fetching_into_the_output_directory_can_be_followed_by_a_retry() {
+    let desk = Device::with(Settings { max_retries: 0, ..settings("Desk") }).await;
+    let job = undelivered(&desk).await;
+    let _: Artifacts = desk.call(fetch(&job, &desk.renders())).await;
+    let _: Job = desk.call(Request::JobsRetry { job_id: job.id.clone() }).await;
+    desk.completes(&job.id).await;
+    assert_eq!((desk.renders_started(&job.id), desk.delivered()), (1, three("a")));
+}
+
+#[tokio::test]
+async fn a_retry_during_a_fetch_accepts_the_fetched_files() {
+    let desk = Device::with(Settings { max_retries: 0, ..settings("Desk") }).await;
+    let job = undelivered(&desk).await;
+    desk.stop_at(Step::ReportPublished);
+    let renders = desk.renders();
+    let fetching = desk.call::<Artifacts>(fetch(&job, &renders));
+    let retrying = async {
+        desk.stops_at(Step::ReportPublished).await;
+        let _: Job = desk.call(Request::JobsRetry { job_id: job.id.clone() }).await;
+        desk.reaches(&job.id, JobState::Returning).await;
+        desk.go_on();
+    };
+    tokio::join!(fetching, retrying);
+    // The files in place name the first attempt.
+    assert_eq!(desk.completes(&job.id).await.attempt, 2);
+    assert_eq!((desk.renders_started(&job.id), desk.delivered()), (1, three("a")));
+}

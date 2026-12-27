@@ -375,17 +375,9 @@ impl Inner {
     /// error and leaves the job as it is.
     async fn work(self: &Arc<Self>, record: &JobRecord, worker: &Worker) -> Result<()> {
         let job = &record.job;
-        let (id, attempt) = (job.id.clone(), job.attempt);
-        match self.with_store(move |s| delivery::finish_published(s, &id, attempt)).await {
-            Ok(false) => {}
-            Ok(true) => {
-                // The next turn acknowledges the export.
-                self.progress.forget(&job.id);
-                return Ok(());
-            }
-            // Paused or cancelled meanwhile.
-            Err(e) if e.code == ErrorCode::InvalidState => return Ok(()),
-            Err(e) => return Err(e),
+        if self.is_published(job).await? {
+            // The next turn acknowledges the export.
+            return Ok(());
         }
         let status = worker.job_status(SELF, &job.id, job.attempt).await?;
         self.reach(Step::Chosen).await;
@@ -574,6 +566,22 @@ impl Inner {
         }
     }
 
+    /// Completes the job if its files are in place already. Returns whether
+    /// nothing is left to deliver.
+    async fn is_published(&self, job: &Job) -> Result<bool> {
+        let (id, attempt) = (job.id.clone(), job.attempt);
+        match self.with_store(move |s| delivery::finish_published(s, &id, attempt)).await {
+            Ok(false) => Ok(false),
+            Ok(true) => {
+                self.progress.forget(&job.id);
+                Ok(true)
+            }
+            // Paused or cancelled meanwhile.
+            Err(e) if e.code == ErrorCode::InvalidState => Ok(true),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Delivers a finished export.
     async fn ship(self: &Arc<Self>, shipment: Shipment) -> Result<()> {
         let (job, source) = (&shipment.record.job, shipment.source);
@@ -581,7 +589,17 @@ impl Inner {
             return Ok(());
         }
         let dir = Path::new(&shipment.record.output_dir);
-        let ready = tokio::select! {
+        // Kept to the end, because a fetch may use the same temporary file.
+        let mut turn = None;
+        let receiving = async {
+            turn = Some(self.deliveries.turn(&job.id).await);
+            // A fetch may have put the files in place.
+            if self.is_published(job).await? {
+                return Ok(None);
+            }
+            shipment.receive(self, dir).await.map(Some)
+        };
+        let received = tokio::select! {
             biased;
             () = self.cancellation(job) => {
                 shipment.worker.cancel(SELF, &job.id, source).await?;
@@ -590,10 +608,11 @@ impl Inner {
                 self.close_quietly(&shipment.worker, &job.id, source).await;
                 return Ok(());
             }
-            ready = shipment.receive(self, dir) => ready,
+            received = receiving => received,
         };
-        let completed = match ready {
-            Ok(ready) => shipment.complete(self, ready).await,
+        let completed = match received {
+            Ok(None) => return Ok(()),
+            Ok(Some(ready)) => shipment.complete(self, ready).await,
             Err(e) => Err(e),
         };
         if let Err(e) = completed {
@@ -610,6 +629,7 @@ impl Inner {
         self.close_quietly(&shipment.worker, &job.id, source).await;
         let tidy = self.clone();
         self.spawn(async move { tidy.enforce_cache_limit().await });
+        drop(turn);
         Ok(())
     }
 

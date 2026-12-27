@@ -1,6 +1,7 @@
 use crate::{
     attempts::OpenAttempts,
-    blocking, delivery,
+    blocking,
+    delivery::{self, Deliveries},
     handler::Api,
     lock,
     peers::Network,
@@ -84,6 +85,7 @@ pub(crate) struct Inner {
     pub network: Network,
     pub progress: Arc<ProgressBoard>,
     pub open_attempts: OpenAttempts,
+    pub deliveries: Deliveries,
     pub backoff: Backoff,
     pub cut_uploads: CutUploads,
     /// Keeps the checks of one submission and its record together.
@@ -272,6 +274,7 @@ impl Service {
             network: Network::default(),
             progress: Arc::default(),
             open_attempts: OpenAttempts::default(),
+            deliveries: Deliveries::default(),
             backoff: Backoff::default(),
             cut_uploads: CutUploads::default(),
             submitting: tokio::sync::Mutex::default(),

@@ -20,13 +20,15 @@ use frameport_core::{
 };
 use frameport_store::{Change, Delivery, JobRecord, LogRole, Store, ensure_space};
 use std::{
+    collections::HashMap,
     io::{ErrorKind, SeekFrom},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
+    sync::OwnedMutexGuard,
     time::timeout,
 };
 
@@ -60,6 +62,22 @@ pub(crate) struct Shipment {
     pub transfer_ms: Option<u64>,
 }
 
+/// Lets one delivery of a job run at a time. The lane and a fetch may use the
+/// same output directory, and with it the same temporary file.
+#[derive(Default)]
+pub(crate) struct Deliveries(Mutex<HashMap<JobId, Arc<tokio::sync::Mutex<()>>>>);
+
+impl Deliveries {
+    pub async fn turn(&self, job: &JobId) -> OwnedMutexGuard<()> {
+        let turn = {
+            let mut jobs = crate::lock(&self.0);
+            jobs.retain(|_, turn| Arc::strong_count(turn) > 1);
+            jobs.entry(job.clone()).or_default().clone()
+        };
+        turn.lock_owned().await
+    }
+}
+
 /// Received, checked and ready to appear.
 pub(crate) struct Ready {
     dir: PathBuf,
@@ -75,7 +93,7 @@ fn report_key(job: &JobId, attempt: u32) -> String {
     format!("service.report.{job}.{attempt}")
 }
 
-/// Marks a failed database write. The export is fine, so trying again helps.
+/// Marks a failed use of the database. The export is fine, so trying again helps.
 fn unrecorded(stage: Stage) -> impl FnOnce(Error) -> Error {
     move |e| e.at(stage).retryable(true)
 }
@@ -247,7 +265,8 @@ impl Shipment {
     /// Checks the received file on this device, whatever the worker said.
     async fn check(&self, inner: &Inner, file: &Path) -> Result<MediaCheck> {
         let revision = self.record.job.profile_revision.clone();
-        let revision = inner.with_store(move |s| s.db.revision(&revision)).await?;
+        let revision = inner.with_store(move |s| s.db.revision(&revision)).await;
+        let revision = revision.map_err(unrecorded(Stage::Return))?;
         let settings = self.record.manifest.settings.clone();
         let expect = MediaExpectation { settings, codec: revision.spec.export.codec };
         let check = inner.options.verifier.verify(file, &expect).await?;
@@ -385,8 +404,9 @@ impl Inner {
         if !dir.is_absolute() {
             return Err(Error::invalid("The output directory must be an absolute path."));
         }
-        let job = id.clone();
-        let record = self.with_store(move |s| s.db.job_record(&job)).await?;
+        // The lane may deliver it meanwhile, so the job is read afterwards.
+        let _turn = self.deliveries.turn(&id).await;
+        let record = self.with_store(move |s| s.db.job_record(&id)).await?;
         let paths = artifacts(&Names::of(&record.manifest), &output);
         let ready = if record.job.state == JobState::Completed {
             let to = dir.clone();
