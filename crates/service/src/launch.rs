@@ -8,7 +8,13 @@ use crate::{
 use frameport_core::{Error, Result};
 use frameport_ipc::Layout;
 use frameport_update::{LaunchState, Recovery};
-use std::{path::Path, process::Command};
+use std::{
+    path::Path,
+    process::Command,
+    time::{Duration, SystemTime},
+};
+
+const LOOK_EVERY: Duration = Duration::from_secs(2);
 
 /// Returns a `Recovery` if this start has to confirm an update. The caller
 /// holds the instance lock and has not opened the database.
@@ -34,6 +40,31 @@ pub(crate) async fn check(home: &Layout, options: &RunOptions) -> Result<Option<
             Err(NotStarted::StartAgain)
         }
     }
+}
+
+/// Returns once another file is at `program`, because someone installed another
+/// version by hand. The updater stops the service first, so it never gets here.
+pub(crate) async fn replaced(program: &Path) {
+    let started_from = fingerprint(program);
+    let mut before = started_from;
+    loop {
+        tokio::time::sleep(LOOK_EVERY).await;
+        let now = fingerprint(program);
+        // Twice the same: the new file is not still being written.
+        if now.is_some() && now != started_from && now == before {
+            return;
+        }
+        before = now;
+    }
+}
+
+fn fingerprint(program: &Path) -> Option<(u64, u64, SystemTime)> {
+    let file = std::fs::metadata(program).ok()?;
+    #[cfg(unix)]
+    let id = std::os::unix::fs::MetadataExt::ino(&file);
+    #[cfg(windows)]
+    let id = 0;
+    Some((id, file.len(), file.modified().ok()?))
 }
 
 /// Continues as the program that is now installed at `program`, with the same

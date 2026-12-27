@@ -40,7 +40,8 @@ const SELF: &Caller = &Caller::Local;
 /// Logs to `logs/` unless the program installed its own logger before.
 ///
 /// If an update has to be undone, the previous version takes over: in this
-/// process on Unix, in a new one on Windows.
+/// process on Unix, in a new one on Windows. A version that was installed by
+/// hand takes over in the same way, after the active shots.
 pub async fn run(home: Layout, options: RunOptions) -> Result<()> {
     home.create()?;
     logging::init(&home);
@@ -59,9 +60,23 @@ pub async fn run(home: Layout, options: RunOptions) -> Result<()> {
             Err(e) => tracing::warn!(kind = %e.kind(), "stop signals are not handled"),
         }
     });
+    let new_version = tokio::spawn({
+        let (stop, program) = (service.stopper(), program.clone());
+        async move {
+            let Some(program) = program else { return };
+            launch::replaced(&program).await;
+            tracing::info!("another version was installed, it takes over after the active shots");
+            stop.request(StopMode::Drain);
+        }
+    });
     service.wait().await;
     watcher.abort();
+    new_version.abort();
     tracing::info!("the service has stopped");
+    // It only ends by itself when it asked for the stop.
+    if program.is_some() && new_version.await.is_ok() {
+        return launch::again(&home, program.as_deref()).await;
+    }
     Ok(())
 }
 

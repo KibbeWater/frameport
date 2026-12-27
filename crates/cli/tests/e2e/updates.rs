@@ -48,3 +48,37 @@ async fn a_command_gets_the_previous_version_when_the_new_one_does_not_work() {
     assert!(!updates.join("install.json").exists() && !workspace.exists());
     device.run(&["service", "stop", "--now"]).await.ok();
 }
+
+/// Replacing the app in the Finder leaves the old service running.
+#[tokio::test]
+async fn a_service_hands_over_to_a_version_that_was_installed_by_hand() {
+    let device = Device::blank();
+    device.set("discovery", "false").await;
+    device.run(&["service", "stop", "--now"]).await.ok();
+    device.until_running(false).await;
+
+    let app = fs::canonicalize(device.project()).unwrap().join("Frameport.app");
+    write_app(&app, "old");
+    let mut command = device.program(app.join(PROGRAM));
+    command.args(["settings", "get"]);
+    finish(command).await.ok();
+    let starts = || {
+        let logs = fs::read_dir(device.data().join("logs")).unwrap();
+        let text: String = logs.map(|f| fs::read_to_string(f.unwrap().path()).unwrap_or_default()).collect();
+        text.matches("the service is ready").count()
+    };
+    let before = starts();
+
+    fs::remove_dir_all(&app).unwrap();
+    write_app(&app, "new");
+    for _ in 0..200 {
+        if starts() > before {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(starts(), before + 1);
+    device.until_running(true).await;
+    device.run(&["service", "stop", "--now"]).await.ok();
+    device.until_running(false).await;
+}
