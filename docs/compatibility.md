@@ -58,6 +58,7 @@ The workflow [Game](../.github/workflows/game.yml) starts Minecraft 26.3 with Fl
 | Shadows of staged figures with Iris | yes, with a small shader pack made for the test |
 | Transparent background, depth pass, camera track | yes |
 | No visible game window, and the same video as with one | yes |
+| A [second game](cli.md#the-next-shot) that loads the next shot, and the same video as without one | yes, with `spare_game` set to `on` |
 
 By hand, with macOS on Apple silicon as controller and a Windows 11 computer with an NVIDIA card as worker, in one local network, with versions from shortly before 1.0.0:
 
@@ -71,6 +72,7 @@ By hand, with macOS on Apple silicon as controller and a Windows 11 computer wit
 ## Not verified
 
 - **Scenes together with a large shader pack on a graphics card.** Both were tested, but apart from each other. Render a short shot first.
+- **A second game on a graphics card.** The measurements that `spare_game` needs for `automatic`, and how much time it saves.
 - **The same frames as an export by hand in Flashback.** [Manifest](manifest.md#ticks-and-frames) has the rule that Frameport uses. An export by hand can have one frame more at the end.
 - **The same picture on different computers.** Graphics cards, drivers and shaders can differ.
 - **Hardware encoders other than `h264_nvenc`.** HEVC and AV1 with NVENC, and the encoders of AMD, Intel and Apple.

@@ -492,7 +492,7 @@ dependencies = [
 
 [[package]]
 name = "frameport-core"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "async-trait",
  "blake3",
@@ -529,7 +529,7 @@ dependencies = [
 
 [[package]]
 name = "frameport-update"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "async-trait",
  "aws-lc-rs",

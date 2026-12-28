@@ -76,7 +76,7 @@ Compile against `frameport-scene-api-VERSION.jar` from the release, or against `
 ```groovy
 dependencies {
 	minecraft "com.mojang:minecraft:26.3"
-	compileOnly files("libs/frameport-scene-api-1.0.1.jar")
+	compileOnly files("libs/frameport-scene-api-1.0.2.jar")
 }
 ```
 

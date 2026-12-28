@@ -1,6 +1,6 @@
 # Command reference
 
-Frameport 1.0.1. Generated from the command definitions.
+Frameport 1.0.2. Generated from the command definitions.
 
 | Global option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
