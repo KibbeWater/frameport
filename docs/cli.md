@@ -53,7 +53,7 @@ frameport queue pause
 frameport queue resume
 ```
 
-`cancel` returns before the render has stopped. Wait for the `job.cancelled` event. `queue pause` lets active renders finish and starts no new ones.
+`cancel` returns before the render has stopped. Wait for the `job.cancelled` event. `queue pause` lets active renders finish and starts no new ones. A shot that was only loaded early goes back to the queue as a new attempt.
 
 ## Settings
 
@@ -76,12 +76,27 @@ A value is JSON. Plain text needs no JSON quotes.
 | `notifications` | true | Used by the desktop app |
 | `prevent_sleep_while_rendering` | true | Keeps the computer and display awake during a render |
 | `hide_game_window` | true | Renders without a visible game window. Only on Windows. `false` shows it |
+| `spare_game` | `automatic` | Whether a second game loads the next shot while the current one renders. `automatic`, `on` or `off`. See [the next shot](#the-next-shot) |
 | `discovery` | true | Find other devices on the network and be found. See [privacy](privacy.md#discovery) |
 | `listen_port` | 0 | UDP port for paired devices. 0 picks a free one at each start |
 | `update_channel` | `stable` | `stable` or `beta` |
 | `automatic_updates` | true | Used by the desktop app |
 | `flashback` | null | Where Minecraft with Flashback is installed. See the [quick start](quickstart.md#real-footage) |
 | `simulated_renderer` | false | Offers the [test renderer](simulated-worker.md) |
+
+## The next shot
+
+A worker renders one shot at a time. On Windows, a second Minecraft can load the replay and the scene of the next shot meanwhile, so that its export starts as soon as the graphics card is free. The waiting game draws nothing, but it needs graphics memory and as much memory as the profile allows.
+
+| `spare_game` | What happens |
+| --- | --- |
+| `automatic` | Frameport measures the current export, and starts the second game only if both fit |
+| `on` | The second game always starts. Good for graphics cards with 12 GB or more |
+| `off` | Shots are loaded one after the other |
+
+`frameport status` on the worker shows its graphics card and the recommended value. If the graphics memory runs full or the second game fails, Frameport renders the shot again without it and starts no other one until the worker restarts. Elsewhere than on Windows nothing can be measured, so `automatic` means `off`.
+
+Each report shows under `usage` how busy the computer was. `timing.held_ms` is how long a loaded shot waited for its turn.
 
 ## The service
 

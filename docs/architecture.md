@@ -46,6 +46,7 @@ state.sqlite      jobs, events, profiles, peers, approvals
 objects/          immutable files by BLAKE3 digest
 staging/          partial transfers
 instances/        isolated game directories by revision
+instances-spare/  the same for the game that loads the next shot
 jobs/             one private directory per attempt
 run/              service lock and local socket
 logs/

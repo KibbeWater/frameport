@@ -8,7 +8,7 @@
 | `waiting_for_worker` | The chosen worker is not connected. The job starts when it returns |
 | `paused` | The queue is paused |
 | `transferring` | Inputs and profile content go to the worker |
-| `preparing` | The worker sets up the game |
+| `preparing` | The worker has the shot. It sets up the game, or waits for the shot before it |
 | `rendering` | The export runs |
 | `validating` | The worker checks the video |
 | `returning` | The video comes back and is checked again |
@@ -19,12 +19,14 @@
 
 A job is `completed` only after the video, report, log and extra files are complete, checked and in the output directory. The video appears last.
 
+A worker gets the next shot while the current one renders, so two shots can be active at once. Only one of them is `rendering`.
+
 ## Files
 
 For `shot-001-v1.mp4` you get:
 
 - `shot-001-v1.mp4`, the video
-- `shot-001-v1.json`, the report: the manifest, measured media values, replaced settings and timing. `frameport schema report` prints its schema
+- `shot-001-v1.json`, the report: the manifest, measured media values, replaced settings, timing and the load of the computer. `frameport schema report` prints its schema
 - `shot-001-v1.log`, the log of the attempt
 
 If the shot asked for a [camera track](manifest.md#camera-track), or the mod of its [scene](scenes.md#files) wrote files, they are in `shot-001-v1.files/`. The report lists them with size and digest.

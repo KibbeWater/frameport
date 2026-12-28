@@ -512,6 +512,24 @@
             "null"
           ]
         },
+        "held_ms": {
+          "description": "How long the loaded shot waited for the one before it. Only shots that\na spare game loaded ahead of time have this.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "load_ms": {
+          "description": "Opening the replay, seeking, loading the world and staging the scene.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "queued_ms": {
           "format": "uint64",
           "minimum": 0,
@@ -561,6 +579,62 @@
           ]
         },
         "warmup_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Usage": {
+      "description": "How busy the rendering computer was during the export, all programs\ntogether. What could not be measured is absent.",
+      "properties": {
+        "cpu_percent": {
+          "description": "Average load of all processor cores.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "gpu_memory_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "gpu_memory_peak_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "gpu_percent": {
+          "description": "Average load of the busiest part of the graphics card.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memory_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memory_peak_bytes": {
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -673,6 +747,16 @@
     },
     "timing": {
       "$ref": "#/$defs/Timing"
+    },
+    "usage": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Usage"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [

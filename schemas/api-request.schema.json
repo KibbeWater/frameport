@@ -887,6 +887,11 @@
           "description": "Enables the simulated renderer.",
           "type": "boolean"
         },
+        "spare_game": {
+          "$ref": "#/$defs/SpareGame",
+          "default": "automatic",
+          "description": "Load the next shot in a second game while the current one renders."
+        },
         "update_channel": {
           "$ref": "#/$defs/UpdateChannel",
           "default": "stable"
@@ -1098,6 +1103,26 @@
         "end_tick"
       ],
       "type": "object"
+    },
+    "SpareGame": {
+      "oneOf": [
+        {
+          "enum": [
+            "off"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "automatic",
+          "description": "Measures each shot and starts a second game if there is room for it.",
+          "type": "string"
+        },
+        {
+          "const": "on",
+          "description": "Without looking at the free memory.",
+          "type": "string"
+        }
+      ]
     },
     "StopMode": {
       "oneOf": [

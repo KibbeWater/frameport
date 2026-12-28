@@ -85,6 +85,46 @@
       ],
       "type": "string"
     },
+    "Hardware": {
+      "description": "This computer's parts, and what they are good for.",
+      "properties": {
+        "advice": {
+          "description": "Why, in one or two sentences.",
+          "type": "string"
+        },
+        "gpu": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gpu_memory_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memory_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "spare_game": {
+          "$ref": "#/$defs/SpareGame",
+          "description": "The recommended setting."
+        }
+      },
+      "required": [
+        "spare_game",
+        "advice"
+      ],
+      "type": "object"
+    },
     "JobId": {
       "description": "One shot in the queue.",
       "type": "string"
@@ -114,6 +154,26 @@
         "worker"
       ],
       "type": "object"
+    },
+    "SpareGame": {
+      "oneOf": [
+        {
+          "enum": [
+            "off"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "automatic",
+          "description": "Measures each shot and starts a second game if there is room for it.",
+          "type": "string"
+        },
+        {
+          "const": "on",
+          "description": "Without looking at the free memory.",
+          "type": "string"
+        }
+      ]
     },
     "Stage": {
       "description": "Where in the pipeline a failure happened.",
@@ -151,6 +211,17 @@
     },
     "cursor": {
       "$ref": "#/$defs/Cursor"
+    },
+    "hardware": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Hardware"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "This computer, if it renders."
     },
     "hosted": {
       "default": 0,

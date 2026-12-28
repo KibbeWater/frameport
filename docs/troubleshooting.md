@@ -17,6 +17,7 @@ frameport jobs logs JOB_ID
 | `waiting_for_worker` | The worker is off, asleep or out of reach | Turn it on. The job starts by itself |
 | `paused` | The queue is paused | `frameport queue resume` |
 | `queued` for a long time | Another shot is rendering | Wait. A worker renders one shot at a time |
+| `preparing` for a long time | The shot before it is rendering | Wait. Its files are on the worker already |
 | "Choose one of: …" | You have several workers | Add `--worker NAME` |
 
 ## The worker has no renderer
@@ -56,6 +57,7 @@ The column `RENDERERS` is empty until you set one up. Use the [simulated rendere
 - `RENDER_FAILED` or `RENDERER_CRASHED`: read `frameport jobs logs JOB_ID`.
 - `OUTPUT_INVALID`: the video differs from the request. `details` in the error says how.
 - `AUTHORIZATION_REQUIRED`: [approve the content](pairing.md#approvals) on the worker, then retry the job.
+- **The computer is short of memory while it renders.** A second game may be loading the next shot. `frameport settings set spare_game off` on the worker stops that. See [the next shot](cli.md#the-next-shot).
 - **You want to watch the game.** On Windows it renders without a visible window. `frameport settings set hide_game_window false` on the worker shows it.
 - `INSUFFICIENT_DISK`: check both computers. `frameport cache evict` frees space.
 
