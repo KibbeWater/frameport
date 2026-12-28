@@ -194,6 +194,26 @@ fn late_results_of_an_old_attempt_are_rejected() {
 }
 
 #[test]
+fn a_waiting_shot_can_be_taken_back() {
+    let h = Home::new();
+    let job = h.submit("a");
+    // Nothing was offered to a worker yet.
+    assert!(h.db.change_job(&job.id, 1, Change::TakeBack).is_err());
+    h.set(&job.id, JobState::Preparing);
+    let (back, events) = h.db.change_job(&job.id, 1, Change::TakeBack).unwrap();
+    assert_eq!((back.state, back.attempt, back.started_at), (JobState::Queued, 2, None));
+    assert_eq!(events.len(), 1);
+    assert!(matches!(events[0].body, EventBody::JobState { attempt: 2, state: JobState::Queued, .. }));
+    let attempts = h.db.attempts(&job.id).unwrap();
+    assert_eq!(attempts.iter().map(|a| a.state).collect::<Vec<_>>(), [JobState::Cancelled, JobState::Queued]);
+    assert!(attempts[0].finished_at.is_some());
+
+    // A render that began is never thrown away.
+    h.set(&job.id, JobState::Rendering);
+    assert_eq!(h.db.change_job(&job.id, 2, Change::TakeBack).unwrap_err().code, ErrorCode::InvalidState);
+}
+
+#[test]
 fn last_member_finishes_the_batch() {
     let h = Home::new();
     let shots = [h.shot("a", "a"), h.shot("b", "b"), h.shot("c", "c")];

@@ -224,7 +224,10 @@ async fn cancelling_waiting_and_running_shots() {
     let [a, b, c] = [0, 1, 2].map(|n| batch.jobs[n].id.clone());
     desk.reaches(&a, JobState::Rendering).await;
     let waiting: Job = desk.call(Request::JobsCancel { job_id: b.clone() }).await;
-    assert_eq!(waiting.state, JobState::Cancelled);
+    // The worker may have it already, to load it early.
+    assert!(matches!(waiting.state, JobState::Cancelled | JobState::Cancelling), "{:?}", waiting.state);
+    assert_eq!(desk.outcome(&b).await.state, JobState::Cancelled);
+    assert_eq!(desk.renders_started(&b), 0);
     let running: Job = desk.call(Request::JobsCancel { job_id: a.clone() }).await;
     assert_eq!(running.state, JobState::Cancelling);
     assert_eq!(desk.outcome(&a).await.state, JobState::Cancelled);

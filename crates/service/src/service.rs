@@ -102,7 +102,7 @@ pub(crate) struct Inner {
     pub submitting: tokio::sync::Mutex<()>,
     /// Goes up when the queue, a connection or a request changed.
     wake: watch::Sender<u64>,
-    stop: watch::Sender<Option<StopMode>>,
+    pub stop: watch::Sender<Option<StopMode>>,
     /// Another version waits to take over.
     hand_over: AtomicBool,
     work: watch::Sender<Work>,
@@ -199,6 +199,7 @@ impl Inner {
             }
             stronger
         });
+        self.poke();
     }
 
     /// Shrinks the object store to its limit.

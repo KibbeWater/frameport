@@ -297,7 +297,7 @@ async fn revoking_a_worker_ends_its_shots() {
 }
 
 #[tokio::test]
-async fn the_inputs_of_the_next_shot_are_sent_during_a_render() {
+async fn the_next_shot_is_sent_during_a_render() {
     let pair = Pair::new().await;
     let running = pair.submit(endless("a")).await;
     std::fs::write(pair.desk.files().join("replay.zip"), b"another synthetic replay").unwrap();
@@ -310,8 +310,28 @@ async fn the_inputs_of_the_next_shot_are_sent_during_a_render() {
         }
     })
     .await;
-    assert_eq!(pair.desk.job(&next.id).await.state, JobState::Queued);
+    pair.desk.reaches(&next.id, JobState::Preparing).await;
+    let third = pair.submit(shot("c")).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(pair.desk.job(&third.id).await.state, JobState::Queued, "only one shot goes ahead");
     let _: Job = pair.desk.call(Request::JobsCancel { job_id: running.id }).await;
+    pair.desk.completes(&next.id).await;
+    pair.desk.completes(&third.id).await;
+}
+
+#[tokio::test]
+async fn pausing_takes_back_the_shot_that_was_sent_early() {
+    let pair = Pair::new().await;
+    let running = pair.submit(endless("a")).await;
+    let next = pair.submit(shot("b")).await;
+    pair.desk.reaches(&running.id, JobState::Rendering).await;
+    pair.desk.reaches(&next.id, JobState::Preparing).await;
+    let _: Status = pair.desk.call(Request::QueuePause).await;
+    pair.desk.reaches(&next.id, JobState::Paused).await;
+    assert_eq!(pair.desk.job(&running.id).await.state, JobState::Rendering, "the current shot goes on");
+    let _: Job = pair.desk.call(Request::JobsCancel { job_id: running.id.clone() }).await;
+    pair.desk.outcome(&running.id).await;
+    let _: Status = pair.desk.call(Request::QueueResume).await;
     pair.desk.completes(&next.id).await;
 }
 

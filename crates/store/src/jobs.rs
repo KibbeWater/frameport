@@ -84,6 +84,9 @@ pub enum Change {
     Cancelled(Error),
     /// Starts a new attempt of a failed or cancelled job.
     Retry,
+    /// Puts a job that did not render yet back in the queue as a new attempt,
+    /// because a worker takes every attempt only once.
+    TakeBack,
 }
 
 impl Change {
@@ -93,7 +96,7 @@ impl Change {
             Self::Completed { .. } => JobState::Completed,
             Self::Failed(_) => JobState::Failed,
             Self::Cancelled(_) => JobState::Cancelled,
-            Self::Retry => JobState::Queued,
+            Self::Retry | Self::TakeBack => JobState::Queued,
         }
     }
 }
@@ -583,6 +586,7 @@ fn apply(tx: &Transaction<'_>, id: &JobId, attempt: u32, change: &Change) -> Out
     let shape_ok = match change {
         Change::State(s) => !s.is_terminal() && !job.state.is_terminal(),
         Change::Retry => job.state.is_terminal(),
+        Change::TakeBack => matches!(job.state, JobState::Transferring | JobState::Preparing),
         _ => true,
     };
     if !shape_ok || !job.state.can_become(next) {
@@ -597,7 +601,13 @@ fn apply(tx: &Transaction<'_>, id: &JobId, attempt: u32, change: &Change) -> Out
     let batch_id = job.batch_id.clone();
     let job_id = id.clone();
     let body = match change {
-        Change::Retry => {
+        Change::Retry | Change::TakeBack => {
+            if matches!(change, Change::TakeBack) {
+                tx.prepare_cached(
+                    "UPDATE attempts SET state = 'cancelled', finished_at = ?3 WHERE job_id = ?1 AND attempt = ?2",
+                )?
+                .execute(params![id.as_str(), attempt, Timestamp::now().0])?;
+            }
             let attempt = attempt + 1;
             let mut inputs =
                 tx.prepare_cached("SELECT name, digest, size FROM job_inputs WHERE job_id = ?1")?;
@@ -646,7 +656,7 @@ fn apply(tx: &Transaction<'_>, id: &JobId, attempt: u32, change: &Change) -> Out
     }
     .map(|t| t.0);
     let finished_at = next.is_terminal().then(|| event.at.0.clone());
-    let current = if matches!(change, Change::Retry) { attempt + 1 } else { attempt };
+    let current = if matches!(change, Change::Retry | Change::TakeBack) { attempt + 1 } else { attempt };
     tx.prepare_cached(
         "UPDATE jobs SET state = ?2, updated_at = ?3, started_at = ?4, finished_at = ?5, error = ?6,
              artifacts = ?7, cursor = ?8 WHERE id = ?1",

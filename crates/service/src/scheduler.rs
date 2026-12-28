@@ -1,8 +1,10 @@
 //! Moves jobs from the queue to their workers.
 //!
-//! Every worker has one lane. A lane works on one job at a time, in queue
-//! order, and sends the inputs of the next one meanwhile. Whatever interrupts
-//! it, it continues by asking the worker what became of the attempt.
+//! Every worker has one lane. A lane hands out jobs in queue order. The next
+//! one goes to the worker while the current one renders, so that the worker can
+//! load it early, and finished videos are fetched meanwhile. Whatever
+//! interrupts a job, it continues by asking the worker what became of the
+//! attempt.
 
 use crate::{
     SELF,
@@ -14,16 +16,15 @@ use crate::{
 };
 use frameport_core::{
     Error, ErrorCode, JobId, PeerId, Result, Stage, Timestamp,
-    api::JobFilter,
+    api::{JobFilter, StopMode},
     job::{Job, JobState, Progress, WorkerTarget},
     peer::WorkerJobStatus,
     traits::{WorkerEndpoint, unavailable},
 };
 use frameport_store::{Change, JobRecord, LogRole};
-use futures::StreamExt;
+use futures::{StreamExt, stream::FuturesUnordered};
 use std::{
     collections::HashMap,
-    convert::Infallible,
     path::Path,
     sync::{Arc, Mutex},
     time::Duration,
@@ -34,6 +35,11 @@ const MAX_DELAY: Duration = Duration::from_secs(300);
 /// Failed calls in a row to a connected worker before an attempt that makes
 /// no progress is given up. Waiting for an unreachable worker has no limit.
 const MAX_STRIKES: u32 = 12;
+/// Jobs that a worker has without having rendered them: the one that renders
+/// and the one after it.
+const MAX_AHEAD: usize = 2;
+/// Jobs in progress for one worker, also those whose video is on its way.
+const MAX_OPEN: usize = 5;
 /// Offers of one attempt while the worker keeps losing its inputs.
 const MAX_OFFERS: usize = 3;
 /// How long a worker keeps an export that could not be delivered.
@@ -75,10 +81,12 @@ pub(crate) async fn start_lanes(inner: &Arc<Inner>) -> Result<()> {
 }
 
 /// What a lane does next.
-enum Next {
-    Work(Box<JobRecord>),
-    /// Nothing before this moment, or before the next change.
-    Wait(Option<Instant>),
+#[derive(Default)]
+struct Next {
+    /// Begin or go on with these.
+    work: Vec<JobRecord>,
+    /// Look again at this moment, or at the next change.
+    until: Option<Instant>,
 }
 
 impl Inner {
@@ -160,6 +168,56 @@ impl Inner {
             // The sender lives in `self`, so this cannot fail.
             let _ = wakes.changed().await;
         }
+    }
+
+    /// Whether `job` should not render now although its worker may have it: the
+    /// queue was paused or the service stops, and another shot comes first.
+    async fn is_put_off(&self, job: &Job) -> Result<bool> {
+        let stops = *self.stop.borrow() == Some(StopMode::Drain);
+        let (id, target) = (job.id.clone(), job.worker.clone());
+        self.with_store(move |s| {
+            if !stops && !s.db.queue_paused()? {
+                return Ok(false);
+            }
+            let jobs = s.db.jobs(&JobFilter { states: open_states(), ..Default::default() })?;
+            let waits = |j: &Job| matches!(j.state, JobState::Transferring | JobState::Preparing);
+            let mut lane = jobs.iter().filter(|j| j.worker == target && j.state.is_active());
+            // In queue order, so among waiting shots the first one is next.
+            let first = lane.clone().find(|j| waits(j)).is_some_and(|j| j.id == id);
+            let renders = lane.any(|j| matches!(j.state, JobState::Rendering | JobState::Cancelling));
+            Ok(!first || renders)
+        })
+        .await
+    }
+
+    /// Resolves when `job` is put off.
+    async fn put_off(&self, job: &Job) {
+        let mut wakes = self.wakes();
+        loop {
+            wakes.borrow_and_update();
+            if self.is_put_off(job).await.unwrap_or(false) {
+                return;
+            }
+            let _ = wakes.changed().await;
+        }
+    }
+
+    /// Puts a job that its worker did not begin to render back in the queue.
+    async fn take_back(&self, job: &Job, worker: &Worker) -> Result<()> {
+        let (id, attempt) = (job.id.clone(), job.attempt);
+        self.with_store(move |s| match s.db.change_job(&id, attempt, Change::TakeBack) {
+            // Someone cancelled it meanwhile, which the next turn handles.
+            Err(e) if e.code == ErrorCode::InvalidState => Ok(()),
+            other => other.map(drop),
+        })
+        .await?;
+        self.progress.forget(&job.id);
+        // If this fails, the lane settles the old attempt later.
+        if let Err(e) = worker.cancel(SELF, &job.id, attempt).await {
+            tracing::debug!(job = %job.id, code = ?e.code, "a waiting shot is withdrawn later: {e}");
+        }
+        self.poke();
+        Ok(())
     }
 
     /// Records the end of an attempt, and starts another one if that can help.
@@ -262,12 +320,15 @@ impl Inner {
         self.with_store(move |s| s.db.settle_queue(&target, connected)).await
     }
 
-    /// Picks the job to work on. One that was started before always goes on.
-    async fn next(&self, target: &WorkerTarget, connected: bool) -> Result<Next> {
+    /// Picks the jobs to work on beside those in `busy`. Ones that were started
+    /// before always go on.
+    async fn next(&self, target: &WorkerTarget, connected: bool, busy: &[JobId]) -> Result<Next> {
         let jobs = self.settle_queue(target, connected).await?;
-        if let Some(job) = jobs.iter().find(|j| j.state.is_active()) {
+        let mut next = Next::default();
+        for job in jobs.iter().filter(|j| j.state.is_active() && !busy.contains(&j.id)) {
             if connected {
-                return self.work_on(job).await;
+                next.work.push(self.record_of(job).await?);
+                continue;
             }
             let open = OpenAttempts::all(&self.store.db)?;
             if !open.iter().any(|o| o.job == job.id && o.attempt == job.attempt) {
@@ -278,27 +339,43 @@ impl Inner {
                     JobState::Transferring => {
                         self.advance(job, JobState::WaitingForWorker).await?;
                     }
-                    _ => return Ok(Next::Wait(None)),
+                    _ => continue,
                 }
                 self.poke();
             }
-            return Ok(Next::Wait(None));
+        }
+        let taken = |j: &&Job| j.state.is_active() || busy.contains(&j.id);
+        let unrendered = jobs
+            .iter()
+            .filter(taken)
+            .filter(|j| !matches!(j.state, JobState::Validating | JobState::Returning));
+        // Shots often share files. Two uploads of one file would undo each
+        // other's progress, so the last shot has to be accepted first.
+        let accepted = |j: &Job| {
+            !matches!(j.state, JobState::Queued | JobState::WaitingForWorker | JobState::Transferring)
+        };
+        let is_full = unrendered.clone().count() >= MAX_AHEAD || !unrendered.clone().all(accepted);
+        if !connected || is_full || jobs.iter().filter(taken).count() >= MAX_OPEN {
+            return Ok(next);
         }
         let now = Instant::now();
-        let mut soonest: Option<Instant> = None;
-        for job in jobs.iter().filter(|j| j.state == JobState::Queued) {
+        for job in jobs.iter().filter(|j| j.state == JobState::Queued && !busy.contains(&j.id)) {
             let at = lock(&self.backoff.not_before).get(&job.id).copied().filter(|at| *at > now);
             match at {
-                None => return self.work_on(job).await,
-                Some(at) => soonest = Some(soonest.map_or(at, |s| s.min(at))),
+                None => {
+                    next.work.push(self.record_of(job).await?);
+                    next.until = None;
+                    break;
+                }
+                Some(at) => next.until = Some(next.until.map_or(at, |s| s.min(at))),
             }
         }
-        Ok(Next::Wait(soonest))
+        Ok(next)
     }
 
-    async fn work_on(&self, job: &Job) -> Result<Next> {
+    async fn record_of(&self, job: &Job) -> Result<JobRecord> {
         let id = job.id.clone();
-        self.with_store(move |s| s.db.job_record(&id)).await.map(|record| Next::Work(Box::new(record)))
+        self.with_store(move |s| s.db.job_record(&id)).await
     }
 
     /// Ends every open job of a worker that will never take them.
@@ -344,9 +421,12 @@ impl Inner {
     }
 
     /// Settles attempts that ended here without the worker hearing about it.
-    async fn settle_attempts(&self, target: &WorkerTarget, worker: &Worker) -> Result<()> {
+    async fn settle_attempts(&self, target: &WorkerTarget, worker: &Worker, busy: &[JobId]) -> Result<()> {
         for open in OpenAttempts::all(&self.store.db)?.into_iter().filter(|o| o.worker == *target) {
             let OpenAttempt { job: id, attempt, .. } = open;
+            if busy.contains(&id) {
+                continue;
+            }
             let copy = id.clone();
             let job = match self.with_store(move |s| s.db.job(&copy)).await {
                 Err(e) if e.code == ErrorCode::NotFound => None,
@@ -414,6 +494,12 @@ impl Inner {
             tokio::select! {
                 biased;
                 () = self.cancellation(job) => return Ok(None),
+                () = self.put_off(job) => {
+                    // Nothing was offered, so it is still the same attempt.
+                    self.advance(job, JobState::Queued).await?;
+                    self.poke();
+                    return Ok(None);
+                }
                 prepared = self.prepare_worker(record, worker) => prepared?,
             }
             let open = OpenAttempt { worker: job.worker.clone(), job: job.id.clone(), attempt: job.attempt };
@@ -508,6 +594,10 @@ impl Inner {
                 if !asked_to_cancel && self.state_of(job).await? == JobState::Cancelling {
                     asked_to_cancel = true;
                     break worker.cancel(SELF, &job.id, job.attempt).await?;
+                }
+                let begun = !matches!(status.state, JobState::Queued | JobState::Preparing);
+                if !begun && !asked_to_cancel && self.is_put_off(job).await? {
+                    return self.take_back(job, worker).await;
                 }
                 let updates = match &mut updates {
                     Some(updates) => updates,
@@ -632,46 +722,6 @@ impl Inner {
         drop(turn);
         Ok(())
     }
-
-    /// Sends the inputs of waiting jobs while another one renders.
-    async fn prefetch(&self, current: &JobId, target: &WorkerTarget, worker: &Worker) -> Infallible {
-        let mut wakes = self.wakes();
-        let mut done = Vec::new();
-        loop {
-            wakes.borrow_and_update();
-            match self.prefetch_next(current, target, worker, &done).await {
-                Ok(Some(id)) => done.push(id),
-                Ok(None) => {}
-                Err(e) => tracing::debug!(code = ?e.code, "inputs are sent later: {e}"),
-            }
-            let _ = wakes.changed().await;
-        }
-    }
-
-    async fn prefetch_next(
-        &self,
-        current: &JobId,
-        target: &WorkerTarget,
-        worker: &Worker,
-        done: &[JobId],
-    ) -> Result<Option<JobId>> {
-        let jobs = self.settle_queue(target, true).await?;
-        // Shots often share files. Two uploads of one file would undo each
-        // other's progress, so the current shot has to be accepted first.
-        let accepted = |j: &Job| j.id == *current && j.state.is_active() && j.state != JobState::Transferring;
-        if !jobs.iter().any(accepted) {
-            return Ok(None);
-        }
-        let Some(job) = jobs.into_iter().find(|j| j.state == JobState::Queued) else { return Ok(None) };
-        if done.contains(&job.id) {
-            return Ok(None);
-        }
-        let id = job.id.clone();
-        let record = self.with_store(move |s| s.db.job_record(&id)).await?;
-        let inputs: Vec<_> = record.inputs.values().map(|i| (i.digest.clone(), i.size)).collect();
-        transfer::upload(self, &**worker, &inputs, Arc::new(|_, _| {})).await?;
-        Ok(Some(job.id))
-    }
 }
 
 /// Whether a failed delivery of this job may still be repeated.
@@ -697,23 +747,62 @@ fn merge(ours: &mut Progress, theirs: &Progress) {
 async fn lane(inner: Arc<Inner>, target: WorkerTarget) {
     let mut wakes = inner.wakes();
     let mut strikes = 0;
+    let mut rest: Option<Instant> = None;
+    let mut work = FuturesUnordered::new();
+    let mut busy: Vec<JobId> = Vec::new();
+    let mut settle = true;
     loop {
         wakes.borrow_and_update();
-        match turn(&inner, &target, &mut strikes).await {
-            Ok(Turn::Again) => {}
-            Ok(Turn::Wait(until)) => wait(&mut wakes, until).await,
-            Err(e) => {
-                tracing::error!(code = ?e.code, "the queue could not be processed: {e}");
-                wait(&mut wakes, Some(Instant::now() + delay(inner.options.retry_delay, strikes))).await;
-                strikes += 1;
+        let mut over = Vec::new();
+        let mut until = rest.filter(|at| *at > Instant::now());
+        let mut problem = None;
+        if until.is_none() {
+            rest = None;
+            let looked = {
+                let look = inner.look(&target, &busy, settle || busy.is_empty());
+                tokio::pin!(look);
+                // The jobs go on meanwhile. A download that nobody reads would
+                // fill the connection, and the worker's answers with it.
+                loop {
+                    tokio::select! {
+                        looked = &mut look => break looked,
+                        Some(done) = work.next(), if !work.is_empty() => over.push(done),
+                    }
+                }
+            };
+            match looked {
+                Ok(next) => {
+                    settle = false;
+                    until = next.until;
+                    for record in next.work {
+                        busy.push(record.job.id.clone());
+                        work.push(pursue(&inner, record));
+                    }
+                }
+                Err(e) => problem = Some(e),
             }
         }
+        if problem.is_none() && over.is_empty() {
+            tokio::select! {
+                biased;
+                Some(done) = work.next(), if !work.is_empty() => over.push(done),
+                () = wait(&mut wakes, until) => {}
+            }
+        }
+        for (id, worked) in over {
+            busy.retain(|b| *b != id);
+            settle = true;
+            match worked {
+                Ok(()) => strikes = 0,
+                Err(e) => problem = Some(e),
+            }
+        }
+        if let Some(e) = problem {
+            tracing::error!(code = ?e.code, "the queue could not be processed: {e}");
+            rest = Some(Instant::now() + delay(inner.options.retry_delay, strikes));
+            strikes += 1;
+        }
     }
-}
-
-enum Turn {
-    Again,
-    Wait(Option<Instant>),
 }
 
 async fn wait(wakes: &mut tokio::sync::watch::Receiver<u64>, until: Option<Instant>) {
@@ -729,53 +818,71 @@ async fn wait(wakes: &mut tokio::sync::watch::Receiver<u64>, until: Option<Insta
     }
 }
 
-async fn turn(inner: &Arc<Inner>, target: &WorkerTarget, strikes: &mut u32) -> Result<Turn> {
-    if let Some(error) = inner.rejection(target).await? {
-        inner.fail_all(target, &error).await?;
-        return Ok(Turn::Wait(None));
+impl Inner {
+    /// Settles what is over and picks what comes next. With `settle`, attempts
+    /// that ended without the worker hearing about it are closed first.
+    async fn look(self: &Arc<Self>, target: &WorkerTarget, busy: &[JobId], settle: bool) -> Result<Next> {
+        if let Some(error) = self.rejection(target).await? {
+            // Jobs in progress lose their connection and end by themselves.
+            if busy.is_empty() {
+                self.fail_all(target, &error).await?;
+            }
+            return Ok(Next::default());
+        }
+        let worker = self.endpoint(target);
+        let Some(_open) = self.begin_work() else {
+            // The service is stopping.
+            return Ok(Next::default());
+        };
+        if let Some(worker) = worker.as_ref().filter(|_| settle)
+            && let Err(e) = self.settle_attempts(target, worker, busy).await
+        {
+            tracing::debug!(code = ?e.code, "earlier attempts are settled later: {e}");
+        }
+        self.next(target, worker.is_some(), busy).await
     }
-    let worker = inner.endpoint(target);
-    if let Some(worker) = &worker
-        && let Err(e) = inner.settle_attempts(target, worker).await
-    {
-        tracing::debug!(code = ?e.code, "earlier attempts are settled later: {e}");
-    }
-    let record = match inner.next(target, worker.is_some()).await? {
-        Next::Wait(until) => return Ok(Turn::Wait(until)),
-        Next::Work(record) => record,
-    };
-    let (Some(worker), Some(_busy)) = (worker, inner.begin_work()) else { return Ok(Turn::Wait(None)) };
-    let before = inner.bytes_moved(&record.job);
-    let worked = tokio::select! {
-        worked = inner.work(&record, &worker) => worked,
-        never = inner.prefetch(&record.job.id, target, &worker) => match never {},
-    };
-    let Err(error) = worked else {
-        *strikes = 0;
-        return Ok(Turn::Again);
-    };
-    if inner.is_undecided(&error, &record.job, &worker).await? {
-        if inner.endpoint(target).is_none() {
-            *strikes = 0;
-            return Ok(Turn::Wait(None));
+}
+
+/// Works on one job until this attempt ends or the worker goes away.
+async fn pursue(inner: &Arc<Inner>, record: JobRecord) -> (JobId, Result<()>) {
+    let id = record.job.id.clone();
+    (id, try_pursue(inner, record).await)
+}
+
+async fn try_pursue(inner: &Arc<Inner>, mut record: JobRecord) -> Result<()> {
+    let target = record.job.worker.clone();
+    let mut strikes = 0;
+    loop {
+        let (Some(worker), Some(_busy)) = (inner.endpoint(&target), inner.begin_work()) else {
+            return Ok(());
+        };
+        let before = inner.bytes_moved(&record.job);
+        let Err(error) = inner.work(&record, &worker).await else { return Ok(()) };
+        if !inner.is_undecided(&error, &record.job, &worker).await? {
+            return inner.fail(&record, error).await;
+        }
+        if inner.endpoint(&target).is_none() {
+            return Ok(());
         }
         let moved = inner.bytes_moved(&record.job) != before;
-        *strikes = if moved { 1 } else { *strikes + 1 };
+        strikes = if moved { 1 } else { strikes + 1 };
         // A worker that is busy with its settings says so and may take long.
         // An accepted render may still run, so it is never given up here.
-        if *strikes < MAX_STRIKES
-            || error.code == ErrorCode::WorkerUnavailable
-            || inner.may_be_running(&record.job).await?
+        if strikes >= MAX_STRIKES
+            && error.code != ErrorCode::WorkerUnavailable
+            && !inner.may_be_running(&record.job).await?
         {
-            tracing::debug!(job = %record.job.id, code = ?error.code, "interrupted: {error}");
-            pause_after_interruption(inner, &record.job, delay(inner.options.retry_delay / 10, *strikes))
-                .await;
-            return Ok(Turn::Again);
+            return inner.fail(&record, error).await;
         }
+        tracing::debug!(job = %record.job.id, code = ?error.code, "interrupted: {error}");
+        pause_after_interruption(inner, &record.job, delay(inner.options.retry_delay / 10, strikes)).await;
+        let now = inner.record_of(&record.job).await?;
+        let goes_on = now.job.state.is_active() || now.job.state == JobState::Queued;
+        if now.job.attempt != record.job.attempt || !goes_on {
+            return Ok(());
+        }
+        record = now;
     }
-    *strikes = 0;
-    inner.fail(&record, error).await?;
-    Ok(Turn::Again)
 }
 
 /// Waits before the same attempt continues. A cancellation or a change of the
