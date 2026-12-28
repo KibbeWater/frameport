@@ -1,8 +1,9 @@
 //! Submitting, finding and controlling shots with separate processes.
 
 use crate::harness::*;
+use frameport_ipc::{InstanceLock, Server};
 use serde_json::{Value, json};
-use std::{path::Path, process::Stdio};
+use std::{path::Path, process::Stdio, time::Duration};
 use tokio::io::AsyncWriteExt;
 
 #[tokio::test]
@@ -157,6 +158,24 @@ async fn commands_share_one_service_and_can_stop_it() {
     assert_eq!(device.json(&["service", "stop"]).await["stopping"], true);
     device.until_running(false).await;
     assert_eq!(device.delivered(), three("last"));
+}
+
+/// A stopping service can take a connection and close it without an answer.
+#[tokio::test]
+async fn a_service_that_closes_meanwhile_is_not_running() {
+    for command in ["status", "stop"] {
+        let device = Device::blank();
+        let lock = InstanceLock::acquire(&device.layout()).await.unwrap();
+        let server = Server::bind(&lock).unwrap();
+        let args = ["service", command];
+        let asked = device.json(&args);
+        tokio::pin!(asked);
+        let early = tokio::time::timeout(Duration::from_secs(1), &mut asked).await;
+        assert!(early.is_err(), "nobody answers yet");
+        drop(server);
+        let state = asked.await;
+        assert_eq!((&state["running"], &state["stopping"]), (&json!(false), &json!(false)), "{command}");
+    }
 }
 
 #[tokio::test]

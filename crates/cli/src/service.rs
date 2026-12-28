@@ -36,8 +36,15 @@ pub async fn status_or_stop(session: &Session, command: Command) -> Result<Reply
         }
         Err(e) => return Err(e),
     };
+    match client.call(Request::Status).await {
+        Ok(status) => state.status = Some(status),
+        // It was closing and took the connection without answering.
+        Err(e) if e.code == ErrorCode::ServiceUnavailable => {
+            return Reply::new(&state, text::service(&state));
+        }
+        Err(e) => return Err(e),
+    }
     state.running = true;
-    state.status = Some(client.call(Request::Status).await?);
     if let Command::Stop(mode) = command {
         client.call::<Empty>(Request::ServiceStop { mode }).await?;
         state.stopping = true;
