@@ -5,6 +5,7 @@
 	"name": "Frameport Bridge",
 	"description": "Lets Frameport open replays and run Flashback exports in this game.",
 	"license": "MIT",
+	"icon": "assets/frameport-bridge/icon.png",
 	"environment": "client",
 	"entrypoints": {
 		"client": [

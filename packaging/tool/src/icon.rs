@@ -14,20 +14,36 @@ const ICNS: &[(&[u8; 4], u32)] = &[
     (b"ic09", 512),
     (b"ic10", 1024),
 ];
+/// Widths of the installer's pictures at 100, 150, 200 and 250 percent.
+const WIZARD_SMALL: &[u32] = &[58, 87, 116, 145];
+const WIZARD_SIDE: &[u32] = &[164, 246, 328, 410];
 const ICO: &[u32] = &[16, 20, 24, 32, 40, 48, 64, 256];
 
-pub fn write(svg: &Path, out: &Path) -> Result<()> {
-    let source = fs::read(svg).context("the SVG cannot be read")?;
-    let tree = usvg::Tree::from_data(&source, &usvg::Options::default(), &usvg::Resolvers::default())?;
+pub fn write(svg: &Path, side: &Path, out: &Path) -> Result<()> {
+    let tree = read(svg)?;
+    let side = read(side)?;
     fs::create_dir_all(out)?;
     fs::write(out.join("Frameport.icns"), icns(&tree)?)?;
     fs::write(out.join("Frameport.ico"), ico(&tree)?)?;
+    fs::write(out.join("Frameport.png"), png(&tree, 128)?)?;
+    for width in WIZARD_SMALL {
+        fs::write(out.join(format!("wizard-small-{width}.png")), png(&tree, *width)?)?;
+    }
+    for width in WIZARD_SIDE {
+        fs::write(out.join(format!("wizard-side-{width}.png")), png(&side, *width)?)?;
+    }
     Ok(())
 }
 
-fn png(tree: &usvg::Tree, size: u32) -> Result<Vec<u8>> {
-    let mut pixels = tiny_skia::Pixmap::new(size, size).context("the icon size is not valid")?;
-    let scale = size as f32 / tree.size().width();
+fn read(svg: &Path) -> Result<usvg::Tree> {
+    let source = fs::read(svg).with_context(|| format!("{} cannot be read", svg.display()))?;
+    Ok(usvg::Tree::from_data(&source, &usvg::Options::default(), &usvg::Resolvers::default())?)
+}
+
+fn png(tree: &usvg::Tree, width: u32) -> Result<Vec<u8>> {
+    let scale = width as f32 / tree.size().width();
+    let height = (tree.size().height() * scale).round() as u32;
+    let mut pixels = tiny_skia::Pixmap::new(width, height).context("the icon size is not valid")?;
     resvg::render(tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixels.as_mut());
     Ok(pixels.encode_png()?)
 }

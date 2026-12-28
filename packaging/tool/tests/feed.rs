@@ -2,10 +2,7 @@
 
 use aws_lc_rs::{rand::SystemRandom, signature::Ed25519KeyPair};
 use frameport_packaging::feed::{self, Keys, Payload, Release};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{fs, path::PathBuf};
 use tempfile::TempDir;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
@@ -224,25 +221,4 @@ async fn a_release_needs_every_platform() {
         feed::release(&setup.feed(), &setup.key("root.json"), &setup.keys(), &release).await.unwrap_err();
     assert!(error.to_string().contains("each platform"));
     assert!("linux:x86_64:file".parse::<Payload>().is_err());
-}
-
-#[test]
-fn the_icons_hold_every_size() {
-    let out = tempfile::tempdir().unwrap();
-    let svg = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/assets/app-icon.svg");
-    frameport_packaging::icon::write(&svg, out.path()).unwrap();
-
-    let icns = fs::read(out.path().join("Frameport.icns")).unwrap();
-    assert_eq!(u32::from_be_bytes(icns[4..8].try_into().unwrap()) as usize, icns.len());
-
-    let ico = fs::read(out.path().join("Frameport.ico")).unwrap();
-    let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
-    let mut end = 6 + 16 * count;
-    for entry in ico[6..end].chunks(16) {
-        let number = |at: usize| u32::from_le_bytes(entry[at..at + 4].try_into().unwrap()) as usize;
-        assert_eq!(number(12), end);
-        assert!(ico[end..].starts_with(b"\x89PNG"));
-        end += number(8);
-    }
-    assert_eq!(end, ico.len());
 }

@@ -30,5 +30,5 @@ else
     echo "Without the bridge mod. This package cannot render with Flashback."
 fi
 cargo run --quiet --locked --manifest-path packaging/tool/Cargo.toml -- \
-    icon apps/desktop/assets/app-icon.svg dist/icon
+    icon apps/desktop/assets/app-icon.svg packaging/windows/wizard.svg dist/icon
 find "$out" -name .DS_Store -delete

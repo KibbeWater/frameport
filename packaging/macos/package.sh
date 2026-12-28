@@ -89,7 +89,15 @@ ditto -c -k --keepParent "$app" "$name.zip"
 mkdir "$work/image"
 ditto "$app" "$work/image/Frameport.app"
 ln -s /Applications "$work/image/Applications"
-hdiutil create -quiet -volname Frameport -srcfolder "$work/image" -fs HFS+ -format ULFO "$name.dmg"
+cp dist/icon/Frameport.icns "$work/image/.VolumeIcon.icns"
+hdiutil create -quiet -volname Frameport -srcfolder "$work/image" -fs HFS+ -format UDRW "$work/image.dmg"
+# Finder only uses the icon of a disk with this attribute, which cannot be set
+# before there is a disk.
+mkdir "$work/disk"
+hdiutil attach -quiet -nobrowse -mountpoint "$work/disk" "$work/image.dmg"
+SetFile -a C "$work/disk"
+hdiutil detach -quiet "$work/disk"
+hdiutil convert -quiet "$work/image.dmg" -format ULFO -o "$name.dmg"
 if $release; then
     sign "$name.dmg"
     notarize "$name.dmg"

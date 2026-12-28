@@ -1,0 +1,2 @@
+// Windows shows the first icon of a program. GPUI looks for number 1.
+1 ICON "app-icon.ico"

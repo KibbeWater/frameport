@@ -23,6 +23,8 @@ app=$mount/Frameport.app
 contents=$app/Contents
 
 [ "$(readlink "$mount/Applications")" = /Applications ] || fail "the Applications link is missing"
+[ -e "$mount/.VolumeIcon.icns" ] || fail "the icon of the disk is missing"
+[[ $(GetFileInfo -a "$mount") = *C* ]] || fail "Finder does not use the icon of the disk"
 for file in MacOS/Frameport Helpers/frameport; do
     [ -x "$contents/$file" ] || fail "$file is missing"
     [ "$(lipo -archs "$contents/$file")" = arm64 ] || fail "$file is not for Apple silicon only"

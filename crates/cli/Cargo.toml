@@ -33,6 +33,9 @@ tokio.workspace = true
 tracing.workspace = true
 zeroize = "1.9.2"
 
+[build-dependencies]
+embed-resource = "3.0.12"
+
 [dev-dependencies]
 frameport-ipc = { workspace = true, features = ["testing"] }
 frameport-store.workspace = true

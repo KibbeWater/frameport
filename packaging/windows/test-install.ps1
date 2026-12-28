@@ -37,6 +37,14 @@ foreach ($file in 'frameport.exe', 'frameport-desktop.exe', 'unins000.exe', 'LIC
     'THIRD-PARTY-NOTICES.txt', 'docs\command-reference.md', 'skill\frameport\SKILL.md') {
     Assert (Test-Path (Join-Path $app $file)) "$file was not installed."
 }
+$shell = Add-Type -Name Shell -Namespace Frameport -PassThru -MemberDefinition @'
+[DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+public static extern uint ExtractIconEx(string file, int index, IntPtr[] large, IntPtr[] small, uint count);
+'@
+foreach ($file in 'frameport.exe', 'frameport-desktop.exe') {
+    # -1 asks for the number of icons.
+    Assert ($shell::ExtractIconEx((Join-Path $app $file), -1, $null, $null, 0) -ge 1) "$file has no icon."
+}
 Assert (-not (Get-Process frameport-desktop -ErrorAction Ignore)) 'A silent installation started the app.'
 if ($Release) {
     Assert (Test-Path (Join-Path $app 'frameport-bridge.jar')) 'The bridge mod was not installed.'

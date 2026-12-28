@@ -8,8 +8,14 @@ use std::path::PathBuf;
 
 #[derive(Parser)]
 enum Task {
-    /// Write Frameport.icns and Frameport.ico from an SVG
-    Icon { svg: PathBuf, out: PathBuf },
+    /// Write the icons and the pictures of the Windows installer
+    Icon {
+        /// The app icon
+        svg: PathBuf,
+        /// The side of the installer's last page
+        side: PathBuf,
+        out: PathBuf,
+    },
     /// Work on the update feed that docs/updates.md describes
     #[command(subcommand)]
     Feed(Feed),
@@ -83,7 +89,7 @@ enum Feed {
 #[tokio::main]
 async fn main() -> Result<()> {
     match Task::parse() {
-        Task::Icon { svg, out } => icon::write(&svg, &out),
+        Task::Icon { svg, side, out } => icon::write(&svg, &side, &out),
         Task::Feed(Feed::Release { feed, root, version, notes_url, targets_key, online_key, payloads }) => {
             let keys = feed::Keys { online: online_key, targets: Some(targets_key) };
             let release = feed::Release { version, notes_url, payloads };

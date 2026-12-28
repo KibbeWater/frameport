@@ -2335,6 +2335,7 @@ version = "1.0.1"
 dependencies = [
  "async-trait",
  "clap",
+ "embed-resource",
  "frameport-core",
  "frameport-ipc",
  "frameport-net",
@@ -2380,6 +2381,7 @@ dependencies = [
  "auto-launch",
  "aws-lc-rs",
  "clap",
+ "embed-resource",
  "frameport-core",
  "frameport-ipc",
  "frameport-update",
