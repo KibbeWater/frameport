@@ -7,7 +7,7 @@ use crate::{
     model::{Offer, Op, UpdateState},
     updates::UpdateCommand,
 };
-use frameport_core::api::{FlashbackSetup, Settings, UpdateChannel};
+use frameport_core::api::{FlashbackSetup, Hardware, Settings, SpareGame, UpdateChannel};
 use gpui_kit::{
     AnyElement, App, Context, IntoElement, ParentElement, PathPromptOptions, Render, SharedString, Styled,
     Subscription, Window,
@@ -300,6 +300,28 @@ fn updates(s: &Settings, store: &Store, cx: &App) -> AnyElement {
     section("Updates", None, children, cx)
 }
 
+fn spare_game(s: &Settings, hardware: Option<&Hardware>, cx: &App) -> AnyElement {
+    let name = |value| match value {
+        SpareGame::Automatic => "Automatic",
+        SpareGame::On => "Always",
+        SpareGame::Off => "Never",
+    };
+    let recommended = hardware.map(|h| h.spare_game);
+    let options = [SpareGame::Automatic, SpareGame::On, SpareGame::Off].map(|value| {
+        let hint = if recommended == Some(value) { " (recommended)" } else { "" };
+        (value, format!("{}{hint}", name(value)).into())
+    });
+    let advice = hardware.map_or(String::new(), |h| format!(". {}", h.advice.trim_end_matches('.')));
+    row(
+        "Load the next shot early",
+        format!("A second Minecraft gets it ready while the current shot renders{advice}"),
+        choice("spare-game", "Load the next shot early", &s.spare_game, options.into(), |value, _, cx| {
+            app::edit_settings(cx, move |s| s.spare_game = value)
+        }),
+        cx,
+    )
+}
+
 impl Render for SettingsScreen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let store = app::store(cx);
@@ -382,6 +404,10 @@ impl Render for SettingsScreen {
                 cx,
             ),
         ];
+        if s.roles.worker {
+            let hardware = app_state.model.status.as_ref().and_then(|s| s.hardware.as_ref());
+            rendering.push(spare_game(s, hardware, cx));
+        }
         if cfg!(windows) {
             rendering.push(switch(
                 "hide-window",

@@ -378,6 +378,7 @@ mod tests {
             pending_approvals: 0,
             cursor: Cursor(0),
             problems: vec![Error::new(ErrorCode::RendererUnavailable, Stage::Render, "é".repeat(80))],
+            hardware: None,
         });
         let v = show(&m);
         assert_eq!(v.state, OverallState::Attention);

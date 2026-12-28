@@ -12,7 +12,7 @@ use crate::{
 use frameport_core::{
     JobId,
     api::Request,
-    job::{Job, JobState, RenderReport, Timing},
+    job::{Job, JobState, RenderReport, Timing, Usage},
 };
 use gpui_kit::{
     AnyElement, App, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, PathPromptOptions,
@@ -193,6 +193,8 @@ fn timing(t: &Timing, cx: &App) -> AnyElement {
     let items = [
         ("Sending files", t.transfer_ms),
         ("Starting", t.startup_ms),
+        ("Loading", t.load_ms),
+        ("Loaded early, waited", t.held_ms),
         ("Warm-up", t.warmup_ms),
         ("Exporting", t.export_ms),
         ("Checking", t.validation_ms),
@@ -201,6 +203,22 @@ fn timing(t: &Timing, cx: &App) -> AnyElement {
     ];
     let known = items.into_iter().filter_map(|(name, ms)| Some((name, text(format::duration(ms? as i64)))));
     section("Time", None, vec![facts(known.collect(), cx)], cx)
+}
+
+fn usage(u: &Usage, cx: &App) -> AnyElement {
+    let percent = |p: Option<u32>| p.map(|p| format!("{p} %"));
+    let memory = |peak: Option<u64>, total: Option<u64>| {
+        let of = total.map_or(String::new(), |t| format!(" of {}", format::bytes(t)));
+        peak.map(|p| format!("{}{of}", format::bytes(p)))
+    };
+    let items = [
+        ("Graphics card", percent(u.gpu_percent)),
+        ("Graphics memory", memory(u.gpu_memory_peak_bytes, u.gpu_memory_bytes)),
+        ("Processor", percent(u.cpu_percent)),
+        ("Memory", memory(u.memory_peak_bytes, u.memory_bytes)),
+    ];
+    let known = items.into_iter().filter_map(|(name, value)| Some((name, text(value?))));
+    section("Load during the export", None, vec![facts(known.collect(), cx)], cx)
 }
 
 fn log(job: &Job, model: &AppModel, cx: &App) -> AnyElement {
@@ -293,6 +311,7 @@ fn detail(job: &Job, model: &AppModel, cx: &App) -> AnyElement {
     if let Some(report) = model.reports.get(&job.id) {
         body.push(check(report, cx));
         body.push(timing(&report.timing, cx));
+        body.extend(report.usage.as_ref().map(|u| usage(u, cx)));
     } else if busy(cx, &Op::Report(job.id.clone())) {
         body.push(dim("Reading the report…", cx));
     }

@@ -10,8 +10,8 @@ use async_trait::async_trait;
 use frameport_core::{
     API_VERSION, EVENT_VERSION, Error, ErrorCode, JobId, MANIFEST_VERSION, Result, Stage,
     api::{
-        AttemptLog, Capabilities, Empty, ImportKind, ImportResult, JobFilter, OverallState, Request,
-        Settings, ShaderReport, Status, WatchRequest, WatchSnapshot,
+        AttemptLog, Capabilities, Empty, Hardware, ImportKind, ImportResult, JobFilter, OverallState,
+        Request, Settings, ShaderReport, Status, WatchRequest, WatchSnapshot,
     },
     job::{Job, JobState},
     profile::{DiffReport, ProfileRevision, ProfileSpec},
@@ -21,7 +21,12 @@ use frameport_profiles::{Facts, Limits, modrinth::Modrinth};
 use frameport_store::{LogRole, MAX_LOG_BYTES};
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::{fs::File, io::Read, path::PathBuf, sync::Arc};
+use std::{
+    fs::File,
+    io::Read,
+    path::PathBuf,
+    sync::{Arc, LazyLock},
+};
 
 const MAX_NAME_CHARS: usize = 64;
 const MAX_AUTOMATIC_RETRIES: u32 = 20;
@@ -149,6 +154,9 @@ impl Handler for Api {
     }
 }
 
+/// It does not change while the service runs.
+static HARDWARE: LazyLock<Hardware> = LazyLock::new(frameport_render::hardware);
+
 impl Inner {
     pub async fn status(&self) -> Result<Status> {
         let open = JobState::ALL.into_iter().filter(|s| !s.is_terminal()).collect();
@@ -169,6 +177,7 @@ impl Inner {
             problems.push(Error::new(ErrorCode::RendererUnavailable, Stage::Preflight, message));
         }
         problems.extend(here.iter().filter(|r| !r.available).flat_map(|r| r.problems.clone()));
+        let hardware = settings.roles.worker.then(|| HARDWARE.clone());
         let reachable = !here.is_empty() || self.network.any_connected();
         let state = if !problems.is_empty() || approvals > 0 {
             OverallState::Attention
@@ -193,6 +202,7 @@ impl Inner {
             pending_approvals: approvals as u32,
             cursor,
             problems,
+            hardware,
         })
     }
 

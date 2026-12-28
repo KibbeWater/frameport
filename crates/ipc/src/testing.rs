@@ -230,6 +230,7 @@ impl State {
             pending_approvals: 0,
             cursor: Cursor(self.last),
             problems: Vec::new(),
+            hardware: None,
         }
     }
 

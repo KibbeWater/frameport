@@ -11,9 +11,9 @@ use frameport_core::{
     Digest, Error, ErrorCode, JobId, PEER_PROTOCOL_MIN, PEER_PROTOCOL_VERSION, PeerId, Result, Stage,
     Timestamp,
     api::{
-        AttemptLog, CacheInfo, CatalogProject, Discovery, ImportKind, ImportResult, PairingSession, Request,
-        Settings, ShaderOption, ShaderReport, Status, SupportBundle, WatchRequest, WatchSnapshot,
-        WorkerEntry,
+        AttemptLog, CacheInfo, CatalogProject, Discovery, Hardware, ImportKind, ImportResult, PairingSession,
+        Request, Settings, ShaderOption, ShaderReport, SpareGame, Status, SupportBundle, WatchRequest,
+        WatchSnapshot, WorkerEntry,
     },
     event::{BatchSummary, EventBody},
     job::{Artifacts, Job, JobState, Progress, RenderReport, WorkerTarget},
@@ -334,8 +334,13 @@ pub fn report(job: &Job) -> RenderReport {
             vec![]
         },
         "timing": {
-            "queued_ms": 2100, "transfer_ms": 5400, "startup_ms": 41_000, "warmup_ms": 3800,
-            "export_ms": 276_000, "validation_ms": 1900, "return_ms": 6200, "total_ms": 336_400
+            "queued_ms": 2100, "transfer_ms": 5400, "startup_ms": 41_000, "load_ms": 6100,
+            "held_ms": 12_000, "warmup_ms": 3800, "export_ms": 276_000, "validation_ms": 1900,
+            "return_ms": 6200, "total_ms": 354_500
+        },
+        "usage": {
+            "gpu_percent": 96, "gpu_memory_peak_bytes": 6_120_000_000_u64, "gpu_memory_bytes": 8_589_934_592_u64,
+            "cpu_percent": 31, "memory_peak_bytes": 21_400_000_000_u64, "memory_bytes": 34_359_738_368_u64
         }
     }))
     .expect("the demo report is valid")
@@ -412,6 +417,15 @@ impl DemoHandler {
             roles: state.settings.roles,
             queue_paused: state.paused,
             pending_approvals: state.approvals.len() as u32,
+            hardware: Some(Hardware {
+                gpu: Some("Example graphics card".into()),
+                gpu_memory_bytes: Some(8 << 30),
+                memory_bytes: Some(32 << 30),
+                spare_game: SpareGame::Automatic,
+                advice: "8 GB of graphics memory has room for a second game with some shaders and sizes. \
+                         Frameport measures each shot and decides."
+                    .into(),
+            }),
             ..status
         })
     }

@@ -214,6 +214,9 @@ pub struct Status {
     pub pending_approvals: u32,
     pub cursor: Cursor,
     pub problems: Vec<Error>,
+    /// This computer, if it renders.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hardware: Option<Hardware>,
 }
 
 /// Drives the tray icon.

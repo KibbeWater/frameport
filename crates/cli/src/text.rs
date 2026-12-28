@@ -4,8 +4,8 @@ use crate::{output::describe, service::ServiceState};
 use frameport_core::{
     Error,
     api::{
-        AttemptLog, CacheInfo, Capabilities, CatalogProject, Discovery, ImportResult, OverallState,
-        PairingSession, ShaderReport, Status, Submitted, WorkerEntry,
+        AttemptLog, CacheInfo, Capabilities, CatalogProject, Discovery, Hardware, ImportResult, OverallState,
+        PairingSession, ShaderReport, SpareGame, Status, Submitted, WorkerEntry,
     },
     event::{Event, EventBody},
     job::{Artifacts, Job, Progress, WorkerTarget},
@@ -95,8 +95,23 @@ pub fn status(s: &Status) -> String {
         } else {
             String::new()
         },
+        s.hardware.as_ref().map(hardware).unwrap_or_default(),
         errors("Problems", &s.problems),
     ])
+}
+
+fn hardware(h: &Hardware) -> String {
+    let gpu = match (&h.gpu, h.gpu_memory_bytes) {
+        (Some(name), Some(memory)) => format!("{name} with {}. ", bytes(memory)),
+        (Some(name), None) => format!("{name}. "),
+        _ => String::new(),
+    };
+    let setting = match h.spare_game {
+        SpareGame::Automatic => "automatic",
+        SpareGame::On => "on",
+        SpareGame::Off => "off",
+    };
+    format!("Graphics: {gpu}{} Recommended `spare_game`: {setting}.", h.advice)
 }
 
 pub fn service(s: &ServiceState) -> String {
