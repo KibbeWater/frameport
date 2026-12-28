@@ -1,4 +1,4 @@
-//! Accepted attempts: the FIFO queue, the running one and their journal.
+//! Accepted attempts: the FIFO queue, the running ones and their journal.
 //!
 //! Every state change goes through here under one lock. A cancellation and a
 //! result that arrive together therefore have exactly one outcome.
@@ -34,18 +34,24 @@ impl Accepted {
 #[derive(Default)]
 struct State {
     queue: VecDeque<Accepted>,
-    running: Option<(Key, watch::Sender<bool>)>,
+    running: Vec<(Key, watch::Sender<bool>)>,
     /// From `begin` to `done`, which is after the files were cleaned up.
-    busy: bool,
+    busy: Vec<Key>,
     /// Why new work is refused.
     refusing: Option<String>,
 }
 
-/// The running attempt with progress that is not in the journal.
+/// A running attempt with progress that is not in the journal.
 struct Live {
     caller: Caller,
     status: WorkerJobStatus,
     told: Option<Instant>,
+}
+
+impl Live {
+    fn is(&self, id: &JobId, attempt: u32) -> bool {
+        self.status.job_id == *id && self.status.attempt == attempt
+    }
 }
 
 pub struct Ledger {
@@ -53,8 +59,9 @@ pub struct Ledger {
     /// Held across database writes, so only blocking code takes it.
     state: Mutex<State>,
     /// Held briefly. Taken after `state`.
-    live: Mutex<Option<Live>>,
+    live: Mutex<Vec<Live>>,
     outstanding: watch::Sender<usize>,
+    waiting: watch::Sender<usize>,
     progress: watch::Sender<u64>,
     progress_interval: Duration,
 }
@@ -66,6 +73,7 @@ impl Ledger {
             state: Mutex::default(),
             live: Mutex::default(),
             outstanding: watch::Sender::new(0),
+            waiting: watch::Sender::new(0),
             progress: watch::Sender::new(0),
             progress_interval,
         }
@@ -74,6 +82,11 @@ impl Ledger {
     /// Attempts that are queued or running.
     pub fn outstanding(&self) -> watch::Receiver<usize> {
         self.outstanding.subscribe()
+    }
+
+    /// Attempts that are queued.
+    pub fn waiting(&self) -> watch::Receiver<usize> {
+        self.waiting.subscribe()
     }
 
     /// Changes when live progress should be read again.
@@ -118,8 +131,6 @@ impl Ledger {
     /// Takes the oldest queued attempt. The receiver turns true on cancellation.
     pub fn begin(&self) -> Result<Option<(Accepted, watch::Receiver<bool>)>> {
         let mut state = lock(&self.state);
-        // Only one attempt runs at a time, so the previous one is over even if it panicked.
-        (state.running, state.busy) = (None, false);
         let Some(job) = state.queue.front() else {
             self.count(&state);
             return Ok(None);
@@ -131,18 +142,21 @@ impl Ledger {
             self.count(&state);
             return Ok(None);
         };
-        *lock(&self.live) = Some(Live { caller: job.caller.clone(), status, told: None });
+        lock(&self.live).push(Live { caller: job.caller.clone(), status, told: None });
         let (stop, stopped) = watch::channel(false);
-        state.running = Some((job.key(), stop));
-        state.busy = true;
+        state.running.push((job.key(), stop));
+        state.busy.push(job.key());
+        self.count(&state);
         Ok(Some((job, stopped)))
     }
 
-    /// Journals the next stage of the running attempt. Fails with `CANCELLED`
+    /// Journals the next stage of a running attempt. Fails with `CANCELLED`
     /// once a cancellation was journaled.
-    pub fn advance(&self, next: JobState) -> Result<()> {
+    pub fn advance(&self, key: &Key, next: JobState) -> Result<()> {
         let state = lock(&self.state);
-        let Some(((id, attempt), stop)) = &state.running else { return Ok(()) };
+        let Some(((id, attempt), stop)) = state.running.iter().find(|(k, _)| k == key) else {
+            return Ok(());
+        };
         if *stop.borrow() {
             return Err(cancelled_error());
         }
@@ -152,9 +166,9 @@ impl Ledger {
     }
 
     /// Keeps the numbers in memory and wakes watchers at a limited rate.
-    pub fn report(&self, progress: Progress) {
+    pub fn report(&self, key: &Key, progress: Progress) {
         let mut live = lock(&self.live);
-        let Some(live) = live.as_mut() else { return };
+        let Some(live) = live.iter_mut().find(|l| l.is(&key.0, key.1)) else { return };
         live.status.progress = progress;
         if live.told.is_none_or(|at| at.elapsed() >= self.progress_interval) {
             live.told = Some(Instant::now());
@@ -162,12 +176,12 @@ impl Ledger {
         }
     }
 
-    /// Ends the running attempt. A cancellation wins over any outcome, so a
+    /// Ends a running attempt. A cancellation wins over any outcome, so a
     /// result that comes too late is never offered.
-    pub fn finish(&self, outcome: Result<WorkerResult>) -> Result<WorkerJobStatus> {
+    pub fn finish(&self, key: &Key, outcome: Result<WorkerResult>) -> Result<WorkerJobStatus> {
         let mut state = lock(&self.state);
-        let Some(((id, attempt), stop)) = &state.running else {
-            return Err(Error::internal("No attempt is running."));
+        let Some(((id, attempt), stop)) = state.running.iter().find(|(k, _)| k == key) else {
+            return Err(Error::internal("The attempt is not running."));
         };
         let (next, error, result) = match outcome {
             _ if *stop.borrow() => (JobState::Cancelled, Some(cancelled_error()), None),
@@ -185,16 +199,21 @@ impl Ledger {
                 other => break other,
             }
         };
-        state.running = None;
-        *lock(&self.live) = None;
+        self.forget(&mut state, key);
         written
     }
 
-    /// The attempt taken by `begin` needs nothing any more.
-    pub fn done(&self) {
+    /// An attempt taken by `begin` needs nothing any more, even if it panicked.
+    pub fn done(&self, key: &Key) {
         let mut state = lock(&self.state);
-        state.busy = false;
+        self.forget(&mut state, key);
+        state.busy.retain(|k| k != key);
         self.count(&state);
+    }
+
+    fn forget(&self, state: &mut State, key: &Key) {
+        state.running.retain(|(k, _)| k != key);
+        lock(&self.live).retain(|l| !l.is(&key.0, key.1));
     }
 
     /// Requests cancellation, or cancels at once if nothing is running for it.
@@ -210,7 +229,7 @@ impl Ledger {
             return Ok(known);
         }
         let is_this = |key: &Key| key.0 == *id && key.1 == attempt;
-        if let Some((_, stop)) = state.running.as_ref().filter(|(key, _)| is_this(key)) {
+        if let Some((_, stop)) = state.running.iter().find(|(key, _)| is_this(key)) {
             let status = self.write(id, attempt, JobState::Cancelling, None, None)?;
             self.set_live(status.clone());
             stop.send_replace(true);
@@ -238,11 +257,11 @@ impl Ledger {
     pub fn with_progress(&self, status: WorkerJobStatus) -> WorkerJobStatus {
         let live = lock(&self.live);
         // Sequence numbers are unique, so this is the same attempt and stage.
-        live.as_ref().filter(|l| l.status.seq == status.seq).map_or(status, |l| l.status.clone())
+        live.iter().find(|l| l.status.seq == status.seq).map_or(status, |l| l.status.clone())
     }
 
-    pub fn running(&self, caller: &Caller) -> Option<WorkerJobStatus> {
-        lock(&self.live).as_ref().filter(|l| l.caller == *caller).map(|l| l.status.clone())
+    pub fn running(&self, caller: &Caller) -> Vec<WorkerJobStatus> {
+        lock(&self.live).iter().filter(|l| l.caller == *caller).map(|l| l.status.clone()).collect()
     }
 
     fn write(
@@ -254,19 +273,20 @@ impl Ledger {
         result: Option<WorkerResult>,
     ) -> Result<WorkerJobStatus> {
         let live = lock(&self.live);
-        let same = live.as_ref().filter(|l| l.status.job_id == *id && l.status.attempt == attempt);
+        let same = live.iter().find(|l| l.is(id, attempt));
         let progress = same.map(|l| l.status.progress.clone()).unwrap_or_default();
         drop(live);
         self.db.update_worker_job(id, attempt, WorkerUpdate { state, progress, error, result })
     }
 
     fn set_live(&self, status: WorkerJobStatus) {
-        if let Some(live) = lock(&self.live).as_mut() {
+        if let Some(live) = lock(&self.live).iter_mut().find(|l| l.is(&status.job_id, status.attempt)) {
             live.status = status;
         }
     }
 
     fn count(&self, state: &State) {
-        self.outstanding.send_replace(state.queue.len() + usize::from(state.busy));
+        self.waiting.send_replace(state.queue.len());
+        self.outstanding.send_replace(state.queue.len() + state.busy.len());
     }
 }

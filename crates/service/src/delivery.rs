@@ -498,6 +498,7 @@ fn report(
             total_ms: millis_between(created, Some(&Timestamp::now())),
             ..result.timing
         },
+        usage: result.usage,
         log: Some(Names::of(&record.manifest).log),
     };
     let mut text = serde_json::to_string_pretty(&report)

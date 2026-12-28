@@ -18,11 +18,14 @@ public final class Bridge {
 	private static final Logger LOGGER = LoggerFactory.getLogger("frameport-bridge");
 	private static final long CONNECT_RETRY_MS = 30_000;
 	private static final long CONNECT_PAUSE_MS = 250;
+	/** How long an idle game rests between two frames. It would otherwise draw as fast as it can. */
+	private static final long IDLE_FRAME_MS = 200;
 
 	private final ConnectionFile file;
 	private final ExportBackend backend;
 	private final LongSupplier millis;
 	private final long connectRetryMs;
+	private final long idleFrameMs;
 	private final ReplaySlot slot = new ReplaySlot();
 
 	private volatile Connection connection;
@@ -39,14 +42,16 @@ public final class Bridge {
 	private boolean quit;
 
 	public Bridge(ConnectionFile file, ExportBackend backend) {
-		this(file, backend, () -> System.nanoTime() / 1_000_000, CONNECT_RETRY_MS);
+		this(file, backend, () -> System.nanoTime() / 1_000_000, CONNECT_RETRY_MS, IDLE_FRAME_MS);
 	}
 
-	Bridge(ConnectionFile file, ExportBackend backend, LongSupplier millis, long connectRetryMs) {
+	Bridge(ConnectionFile file, ExportBackend backend, LongSupplier millis, long connectRetryMs,
+			long idleFrameMs) {
 		this.file = file;
 		this.backend = backend;
 		this.millis = millis;
 		this.connectRetryMs = connectRetryMs;
+		this.idleFrameMs = idleFrameMs;
 	}
 
 	/** Called on the client thread at the start of every frame, also for frames inside another call. */
@@ -75,9 +80,24 @@ public final class Bridge {
 				greeted = true;
 				ClientInfo info = backend.describe();
 				Thread.ofPlatform().daemon().name("frameport-bridge").start(() -> serve(info));
+			} else if (connection != null) {
+				rest();
 			}
 		} finally {
 			inFrame = false;
+		}
+	}
+
+	/** Leaves the graphics card to another game until there is something to do. */
+	private void rest() {
+		synchronized (lock) {
+			if (active == null && !quitRequested) {
+				try {
+					lock.wait(idleFrameMs);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+			}
 		}
 	}
 
@@ -121,6 +141,7 @@ public final class Bridge {
 			case HostMessage.Ping ping -> connection.send(BridgeMessage.pong(ping.seq()));
 			case HostMessage.Start start -> start(start);
 			case HostMessage.Cancel cancel -> cancel(cancel.key());
+			case HostMessage.Proceed proceed -> proceed(proceed.key());
 			case HostMessage.Shutdown shutdown -> {
 				LOGGER.info("Frameport asked the game to close.");
 				stop();
@@ -148,6 +169,7 @@ public final class Bridge {
 				active = new JobRunner(request, backend, slot, json -> sendFor(key, json),
 						(text, error) -> warn(key, text, error), millis);
 				activeKey = key;
+				lock.notifyAll();
 			} catch (JobFailure e) {
 				LOGGER.warn("Refusing {} attempt {}: {}", key.jobId(), key.attempt(), e.getMessage());
 				connection.send(BridgeMessage.failed(key, e));
@@ -155,6 +177,16 @@ public final class Bridge {
 			}
 			LOGGER.info("Accepted {} attempt {}.", key.jobId(), key.attempt());
 			connection.send(BridgeMessage.accepted(key));
+		}
+	}
+
+	private void proceed(JobKey key) {
+		synchronized (lock) {
+			if (key.equals(activeKey)) {
+				active.proceed();
+			} else {
+				LOGGER.debug("Ignoring a proceed for an attempt that is not active.");
+			}
 		}
 	}
 
@@ -196,6 +228,7 @@ public final class Bridge {
 	private void stop() {
 		synchronized (lock) {
 			quitRequested = true;
+			lock.notifyAll();
 			if (active != null) {
 				active.cancel();
 			}

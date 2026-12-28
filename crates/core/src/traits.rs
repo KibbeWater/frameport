@@ -2,7 +2,7 @@
 
 use crate::{
     Digest, Error, JobId, Result,
-    job::{Applied, JobOffer, MediaCheck, Progress, Timing},
+    job::{Applied, JobOffer, MediaCheck, Progress, Timing, Usage},
     manifest::ShotSettings,
     peer::{ArtifactKind, BlobNeed, Caller, RendererInfo, WorkerInfo, WorkerJobStatus},
     profile::{DiffReport, ProfileRevision, VideoCodec},
@@ -96,6 +96,9 @@ pub struct RenderRequest {
     pub inputs: BTreeMap<String, PathBuf>,
     /// Isolated game directory for the active revision.
     pub instance_dir: PathBuf,
+    /// Another directory with the same content, for an attempt that starts
+    /// while one more game is running.
+    pub spare_dir: Option<PathBuf>,
     /// Scratch space for this attempt.
     pub job_dir: PathBuf,
     /// The renderer must write exactly this file.
@@ -125,9 +128,13 @@ pub struct RenderOutcome {
     pub scene: Option<SceneReport>,
     /// Only the fields the renderer measured.
     pub timing: Timing,
+    pub usage: Option<Usage>,
 }
 
 /// Runs one export at a time and may stay warm between them.
+///
+/// A renderer with [`room`](Self::room) takes a second call to `render` early.
+/// It loads that shot and starts its export when the running one is over.
 #[async_trait]
 pub trait Renderer: Send + Sync {
     fn id(&self) -> &str;
@@ -142,6 +149,11 @@ pub trait Renderer: Send + Sync {
         events: mpsc::Sender<RenderEvent>,
         cancel: watch::Receiver<bool>,
     ) -> Result<RenderOutcome>;
+
+    /// Whether `render` may be called now although another call still runs.
+    fn room(&self) -> watch::Receiver<bool> {
+        watch::channel(false).1
+    }
 
     /// Stops any warm process. Called when idle, on revision change and on exit.
     async fn shutdown(&self) -> Result<()>;

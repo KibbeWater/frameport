@@ -159,19 +159,9 @@ impl Inner {
         revision: &ProfileRevision,
         use_now: bool,
     ) -> Result<ActiveInstance> {
-        let installed = self.environment.installed()?;
-        let base = self.environment.base_config(&revision.spec.runtime.minecraft);
         // Held to the end: only one activation or cleanup may run at a time.
         let mut in_use = lock(&self.instances_in_use);
-        let instance = frameport_profiles::activate(&Activation {
-            revision,
-            instances: &self.config.instances_dir,
-            store: &ProfileObjects(self.store.objects.clone()),
-            installed: &installed,
-            base: &base,
-            limits: &self.config.limits,
-            authorize: &|spec| self.access.authorize_profile(caller, spec),
-        })?;
+        let instance = self.instance_in(&self.config.instances_dir, caller, revision)?;
         if use_now && !in_use.contains(&instance.dir) {
             in_use.push(instance.dir.clone());
         }
@@ -180,6 +170,36 @@ impl Inner {
             tracing::warn!(code = ?e.code, "could not remove an old instance");
         }
         Ok(instance)
+    }
+
+    /// The same directory again, for a second game beside the first.
+    pub fn build_spare(&self, caller: &Caller, revision: &ProfileRevision) -> Result<PathBuf> {
+        let _alone = lock(&self.instances_in_use);
+        let instance = self.instance_in(&self.config.spare_instances_dir, caller, revision)?;
+        // Keeps the previous revision, whose game may still be closing.
+        if let Err(e) = frameport_profiles::prune(&self.config.spare_instances_dir, &[]) {
+            tracing::warn!(code = ?e.code, "could not remove an old spare instance");
+        }
+        Ok(instance.dir)
+    }
+
+    fn instance_in(
+        &self,
+        instances: &Path,
+        caller: &Caller,
+        revision: &ProfileRevision,
+    ) -> Result<ActiveInstance> {
+        let installed = self.environment.installed()?;
+        let base = self.environment.base_config(&revision.spec.runtime.minecraft);
+        frameport_profiles::activate(&Activation {
+            revision,
+            instances,
+            store: &ProfileObjects(self.store.objects.clone()),
+            installed: &installed,
+            base: &base,
+            limits: &self.config.limits,
+            authorize: &|spec| self.access.authorize_profile(caller, spec),
+        })
     }
 
     /// No renderer uses any instance except `current` any more.

@@ -38,6 +38,7 @@ final class JobRunner implements ExportObserver {
 	private final LongSupplier millis;
 
 	private volatile boolean cancelled;
+	private volatile boolean held;
 
 	private Step step = Step.OPEN;
 	private long stepStarted;
@@ -52,6 +53,8 @@ final class JobRunner implements ExportObserver {
 	private boolean sceneReady;
 	private boolean worldChanged;
 	private long started;
+	private Long holdStarted;
+	private long heldMs;
 	private Long warmupStarted;
 	private Long exportStarted;
 
@@ -63,6 +66,7 @@ final class JobRunner implements ExportObserver {
 		this.out = out;
 		this.warn = warn;
 		this.millis = millis;
+		held = request.hold();
 	}
 
 	/** Which replay the game has open. Outlives a job so that the next one can reuse it. */
@@ -73,6 +77,11 @@ final class JobRunner implements ExportObserver {
 	/** Safe from any thread. */
 	void cancel() {
 		cancelled = true;
+	}
+
+	/** Safe from any thread. */
+	void proceed() {
+		held = false;
 	}
 
 	boolean ended() {
@@ -229,6 +238,21 @@ final class JobRunner implements ExportObserver {
 	}
 
 	@Override
+	public boolean held() {
+		if (!held) {
+			if (holdStarted != null && heldMs == 0) {
+				heldMs = Math.max(1, millis.getAsLong() - holdStarted);
+			}
+			return false;
+		}
+		if (holdStarted == null) {
+			holdStarted = millis.getAsLong();
+			out.accept(BridgeMessage.held(request.key()));
+		}
+		return true;
+	}
+
+	@Override
 	public boolean stopRequested() {
 		return cancelled;
 	}
@@ -295,8 +319,9 @@ final class JobRunner implements ExportObserver {
 		long loaded = warmupStarted != null ? warmupStarted : exportStarted;
 		step = Step.ENDED;
 		out.accept(BridgeMessage.completed(request.key(), encoder.name(), bytes, framesWritten, substitutions,
-				loaded - started, warmupStarted == null ? null : exportStarted - warmupStarted, now - exportStarted,
-				applied, scene));
+				loaded - started - heldMs, holdStarted == null ? null : heldMs,
+				warmupStarted == null ? null : exportStarted - warmupStarted, now - exportStarted, applied,
+				scene));
 	}
 
 	private void fail(JobFailure failure) {

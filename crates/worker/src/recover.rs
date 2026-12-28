@@ -33,6 +33,7 @@ pub async fn reconcile(inner: &Arc<Inner>) -> Result<()> {
         JobDir::remove_others(&inner.config.jobs_dir, &dirs)?;
         let in_use = lock(&inner.instances_in_use);
         frameport_profiles::prune(&inner.config.instances_dir, &[])?;
+        frameport_profiles::prune(&inner.config.spare_instances_dir, &[])?;
         drop(in_use);
         let before = Timestamp::now().unix_millis().unwrap_or(0) - KEEP_FINISHED_MS;
         inner.store.db.prune_worker_jobs(&Timestamp::from_unix_millis(before)).map(drop)

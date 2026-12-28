@@ -8,7 +8,7 @@ mod recovery;
 
 use async_trait::async_trait;
 use frameport_core::{
-    Digest, Error, ErrorCode, JobId, PeerId, ProfileId, RENDERER_SIMULATED, Result, Timestamp,
+    Digest, Error, ErrorCode, JobId, PeerId, ProfileId, RENDERER_SIMULATED, Result, Stage, Timestamp,
     job::{InputRef, JobOffer, JobState, MediaCheck},
     manifest::{Extension, ShotManifest},
     peer::{
@@ -50,6 +50,11 @@ const PATIENCE: Duration = Duration::from_secs(30);
 #[derive(Default)]
 struct TestRenderer {
     started: Mutex<Vec<String>>,
+    /// Where each of them would have run a second game.
+    spares: Mutex<Vec<Option<PathBuf>>>,
+    room: watch::Sender<bool>,
+    /// Exports wait here for each other.
+    card: tokio::sync::Mutex<()>,
     shutdowns: AtomicUsize,
     /// Never gets past its preparation.
     stuck: AtomicBool,
@@ -73,6 +78,7 @@ impl Renderer for TestRenderer {
         mut cancel: watch::Receiver<bool>,
     ) -> Result<RenderOutcome> {
         self.started.lock().unwrap().push(request.offer.job_id.to_string());
+        self.spares.lock().unwrap().push(request.spare_dir.clone());
         assert!(!self.panics.load(SeqCst), "a bug in the renderer");
         if self.deaf.load(SeqCst) {
             let _ = events.send(RenderEvent::Rendering).await;
@@ -88,7 +94,14 @@ impl Renderer for TestRenderer {
         }
         let secret = format!("Opened {} as PlayerOne", request.inputs["replay"].display());
         let _ = events.send(RenderEvent::Log(secret)).await;
+        let _card = tokio::select! {
+            card = self.card.lock() => card,
+            _ = cancel.wait_for(|c| *c) => return Err(Error::new(ErrorCode::Cancelled, Stage::Render, "")),
+        };
         SimulatedRenderer::new().render(request, events, cancel).await
+    }
+    fn room(&self) -> watch::Receiver<bool> {
+        self.room.subscribe()
     }
     async fn shutdown(&self) -> Result<()> {
         self.shutdowns.fetch_add(1, SeqCst);
@@ -218,6 +231,19 @@ impl World {
         let mut data = self.worker.open_artifact(caller, &id.into(), 1, kind, offset).await?;
         data.read_to_end(&mut out).await.unwrap();
         Ok(out)
+    }
+
+    async fn started(&self, count: usize) {
+        let started = async {
+            while self.renderer.started.lock().unwrap().len() < count {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        timeout(PATIENCE, started).await.expect("the renders start");
+    }
+
+    async fn state(&self, caller: &Caller, id: &str) -> JobState {
+        self.worker.job_status(caller, &id.into(), 1).await.unwrap().unwrap().state
     }
 
     async fn log(&self, caller: &Caller, id: &str) -> String {

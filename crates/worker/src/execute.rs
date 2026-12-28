@@ -1,9 +1,10 @@
-//! Runs accepted attempts one after the other.
+//! Runs accepted attempts in order. Renders never overlap, but the next shot
+//! may load during one, and videos are checked beside it.
 
 use crate::{
     blocking, cancelled_error,
     jobdir::{JobDir, Rendered},
-    ledger::Accepted,
+    ledger::{Accepted, Key},
     lock,
     log::JobLog,
     runtime::{Inner, Phase},
@@ -18,23 +19,27 @@ use frameport_core::{
 };
 use frameport_profiles::objects::is_worker_provided;
 use frameport_store::LogRole;
-use futures::FutureExt;
+use futures::{
+    FutureExt, StreamExt,
+    future::{BoxFuture, select_all},
+    stream::FuturesUnordered,
+};
 use serde_json::json;
 use std::{
     panic::AssertUnwindSafe,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
 };
 use tokio::{
-    sync::{mpsc, watch},
+    sync::{RwLockReadGuard, mpsc, watch},
     time::{MissedTickBehavior, interval, sleep},
 };
 
 const LOG_INTERVAL: Duration = Duration::from_secs(1);
 
 /// A renderer that may still have its client open.
-struct Warm {
+pub struct Warm {
     renderer: Arc<dyn Renderer>,
     instance: PathBuf,
 }
@@ -46,18 +51,67 @@ async fn until<T>(rx: &mut watch::Receiver<T>, wanted: impl FnMut(&T) -> bool) {
     }
 }
 
-pub async fn run(inner: Arc<Inner>) {
-    let mut warm: Option<Warm> = None;
-    let mut phase = inner.phase.subscribe();
-    let mut outstanding = inner.ledger.outstanding();
+/// Attempts that render or load their shot. At most two, and only one of them
+/// has the graphics card.
+struct Seat(Arc<watch::Sender<usize>>);
+
+impl Seat {
+    fn take(taken: &Arc<watch::Sender<usize>>) -> Self {
+        taken.send_modify(|n| *n += 1);
+        Self(taken.clone())
+    }
+}
+
+impl Drop for Seat {
+    fn drop(&mut self) {
+        self.0.send_modify(|n| *n -= 1);
+    }
+}
+
+/// Waits until another attempt may begin: when nothing renders, or when the
+/// renderer has room for one more shot beside the running one.
+async fn free_seat(taken: &mut watch::Receiver<usize>, rooms: &mut [watch::Receiver<bool>]) {
     loop {
-        let is_warm = warm.is_some();
+        let count = *taken.borrow_and_update();
+        let room = rooms.iter_mut().any(|room| *room.borrow_and_update());
+        if count == 0 || count == 1 && room {
+            return;
+        }
+        let mut changes: Vec<BoxFuture<()>> = vec![changed(taken).boxed()];
+        changes.extend(rooms.iter_mut().map(|room| changed(room).boxed()));
+        select_all(changes).await;
+    }
+}
+
+/// Waits for ever if the value can no longer change.
+async fn changed<T>(rx: &mut watch::Receiver<T>) {
+    if rx.changed().await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+pub async fn run(inner: Arc<Inner>) {
+    let mut phase = inner.phase.subscribe();
+    let mut waiting = inner.ledger.waiting();
+    let mut rooms: Vec<_> = inner.renderers.iter().map(|r| r.room()).collect();
+    let seats = Arc::new(watch::Sender::new(0));
+    let mut taken = seats.subscribe();
+    // The end of a render is not the end of its attempt: the next shot renders
+    // while the video of this one is checked.
+    let mut attempts = FuturesUnordered::new();
+    loop {
+        let is_idle = attempts.is_empty() && inner.warm.try_read().is_ok_and(|warm| warm.is_some());
+        let next = async {
+            until(&mut waiting, |n| *n > 0).await;
+            free_seat(&mut taken, &mut rooms).await;
+        };
         tokio::select! {
             biased;
             () = until(&mut phase, |p| *p != Phase::Running) => break,
-            () = until(&mut outstanding, |n| *n > 0) => {}
-            () = sleep(inner.config.idle_timeout), if is_warm => {
-                cool(&inner, &mut warm).await;
+            Some(()) = attempts.next(), if !attempts.is_empty() => continue,
+            () = next => {}
+            () = sleep(inner.config.idle_timeout), if is_idle => {
+                cool(&inner, &mut *inner.warm.write().await).await;
                 release(&inner, None).await;
                 continue;
             }
@@ -67,7 +121,7 @@ pub async fn run(inner: Arc<Inner>) {
             blocking(move || inner.ledger.begin()).await
         };
         match next {
-            Ok(Some((job, cancel))) => attempt(&inner, job, cancel, &mut warm).await,
+            Ok(Some((job, cancel))) => attempts.push(attempt(&inner, job, cancel, Seat::take(&seats))),
             Ok(None) => {}
             Err(e) => {
                 tracing::warn!(code = ?e.code, "could not read the next job");
@@ -75,6 +129,8 @@ pub async fn run(inner: Arc<Inner>) {
             }
         }
     }
+    while attempts.next().await.is_some() {}
+    drop(attempts);
     let never_started = Error::new(
         ErrorCode::WorkerUnavailable,
         Stage::Queue,
@@ -84,7 +140,7 @@ pub async fn run(inner: Arc<Inner>) {
     if let Err(e) = blocking(move || queue.ledger.abandon_queue(&never_started)).await {
         tracing::warn!(code = ?e.code, "waiting jobs are reconciled on the next start");
     }
-    cool(&inner, &mut warm).await;
+    cool(&inner, &mut *inner.warm.write().await).await;
 }
 
 /// Closes the client that is still open, if there is one.
@@ -95,6 +151,31 @@ async fn cool(inner: &Inner, warm: &mut Option<Warm>) {
         tracing::warn!(code = ?e.code, "the renderer did not stop cleanly");
         lock(&inner.health).insert(old.renderer.id().to_owned(), e);
     }
+}
+
+/// Makes `instance` the one that is open. While the result is held, no other
+/// attempt can replace it.
+async fn warm_up<'a>(
+    inner: &'a Arc<Inner>,
+    renderer: &Arc<dyn Renderer>,
+    instance: &Path,
+    log: &mut JobLog,
+) -> RwLockReadGuard<'a, Option<Warm>> {
+    let fits = |w: &Warm| w.instance == instance && w.renderer.id() == renderer.id();
+    let current = inner.warm.read().await;
+    if current.as_ref().is_some_and(fits) {
+        return current;
+    }
+    drop(current);
+    // Waits for the attempt that still uses the old one.
+    let mut current = inner.warm.write().await;
+    if current.as_ref().is_some_and(|w| !fits(w)) {
+        log.line("Restarting the renderer, because the environment changed.");
+        cool(inner, &mut current).await;
+    }
+    release(inner, Some(instance.to_owned())).await;
+    *current = Some(Warm { renderer: renderer.clone(), instance: instance.to_owned() });
+    current.downgrade()
 }
 
 /// Lets old instances be deleted, except the current one. Waits for a running
@@ -109,13 +190,14 @@ async fn release(inner: &Arc<Inner>, current: Option<PathBuf>) {
     let _ = released.await;
 }
 
-async fn attempt(inner: &Arc<Inner>, job: Accepted, cancel: watch::Receiver<bool>, warm: &mut Option<Warm>) {
+async fn attempt(inner: &Arc<Inner>, job: Accepted, cancel: watch::Receiver<bool>, seat: Seat) {
     let started = Instant::now();
+    let key = job.key();
     let dir = JobDir::of(&inner.config.jobs_dir, &job.offer);
     let mut log = JobLog::new(inner.store.db.clone(), job.key(), inner.sanitizer.clone());
     let mut phase = inner.phase.subscribe();
     let rendered = {
-        let work = execute(inner, &job, &dir, cancel, warm, &mut log);
+        let work = execute(inner, &job, &dir, cancel, seat, &mut log);
         tokio::select! {
             biased;
             // Dropping the work also kills a running game.
@@ -142,20 +224,21 @@ async fn attempt(inner: &Arc<Inner>, job: Accepted, cancel: watch::Receiver<bool
     log.flush().await;
     let finished = {
         let (inner, caller) = (inner.clone(), job.caller.clone());
-        blocking(move || {
-            let settled = settle(&inner, &caller, &job.offer, &dir, outcome);
-            inner.ledger.done();
-            settled
-        })
-        .await
+        blocking(move || settle(&inner, &caller, &job.offer, &dir, outcome)).await
     };
+    let ended = inner.clone();
+    let _ = blocking(move || {
+        ended.ledger.done(&key);
+        Ok(())
+    })
+    .await;
     if let Err(e) = finished {
         tracing::error!(code = ?e.code, "could not record how a job ended; the next start reconciles it");
     }
 }
 
 pub fn worker_result(rendered: Rendered, media: MediaCheck) -> WorkerResult {
-    let Rendered { renderer_version, encoder, substitutions, frames, applied, scene, files, timing } =
+    let Rendered { renderer_version, encoder, substitutions, frames, applied, scene, files, timing, usage } =
         rendered;
     WorkerResult {
         media,
@@ -167,6 +250,7 @@ pub fn worker_result(rendered: Rendered, media: MediaCheck) -> WorkerResult {
         scene,
         files,
         timing,
+        usage,
         log_bytes: 0,
     }
 }
@@ -185,7 +269,7 @@ fn settle(
         WorkerResult { log_bytes: log_bytes(inner, offer).unwrap_or(0), ..result }
     });
     let invalid = matches!(&outcome, Err(e) if e.code == ErrorCode::OutputInvalid);
-    let status = inner.ledger.finish(outcome)?;
+    let status = inner.ledger.finish(&(offer.job_id.clone(), offer.attempt), outcome)?;
     if invalid && status.state == JobState::Failed {
         dir.quarantine();
     }
@@ -209,7 +293,10 @@ struct Prepared {
 
 /// Permissions may have changed while the attempt was waiting, so they are
 /// checked again before anything is copied.
-fn prepare(inner: &Inner, caller: &Caller, offer: JobOffer, dir: &JobDir) -> Result<Prepared> {
+///
+/// With `ahead`, another attempt still renders, so this one may need a second
+/// game directory.
+fn prepare(inner: &Inner, caller: &Caller, offer: JobOffer, dir: &JobDir, ahead: bool) -> Result<Prepared> {
     inner.access.authorize_job(caller, &offer)?;
     let revision = inner.store.db.worker_revision(&offer.profile_revision)?.ok_or_else(|| {
         Error::new(
@@ -219,6 +306,10 @@ fn prepare(inner: &Inner, caller: &Caller, offer: JobOffer, dir: &JobDir) -> Res
         )
     })?;
     let instance = inner.build_instance(caller, &revision, true)?;
+    let spare_dir = ahead.then(|| inner.build_spare(caller, &revision)).and_then(|spare| {
+        // The shot can still wait for the first one.
+        spare.inspect_err(|e| tracing::warn!(code = ?e.code, "no directory for a spare game: {e}")).ok()
+    });
     let inputs: u64 = offer.inputs.values().map(|i| i.size).fold(0, u64::saturating_add);
     let needed = inputs.saturating_add(crate::offer::output_estimate(&offer, &revision));
     inner.ensure_space(needed, Stage::Prepare)?;
@@ -229,6 +320,7 @@ fn prepare(inner: &Inner, caller: &Caller, offer: JobOffer, dir: &JobDir) -> Res
         request: RenderRequest {
             inputs,
             instance_dir: instance.dir,
+            spare_dir,
             job_dir: dir.work(),
             output: dir.output(),
             files: dir.files(),
@@ -262,10 +354,11 @@ async fn execute(
     job: &Accepted,
     dir: &JobDir,
     mut cancel: watch::Receiver<bool>,
-    warm: &mut Option<Warm>,
+    seat: Seat,
     log: &mut JobLog,
 ) -> Result<(Rendered, MediaCheck, u64)> {
     let offer = &job.offer;
+    let ahead = *seat.0.borrow() > 1;
     log.line(&format!("Preparing job {} attempt {}.", offer.job_id, offer.attempt));
     let renderer = inner
         .renderers
@@ -275,7 +368,7 @@ async fn execute(
         .clone();
     let Prepared { request, warnings, substitutions } = {
         let (inner, caller, offer, dir) = (inner.clone(), job.caller.clone(), offer.clone(), dir.clone());
-        blocking(move || prepare(&inner, &caller, offer, &dir)).await?
+        blocking(move || prepare(&inner, &caller, offer, &dir, ahead)).await?
     };
     for warning in warnings {
         log.line(&warning);
@@ -285,16 +378,16 @@ async fn execute(
     }
 
     // Every revision has its own directory, so this also covers a new revision.
-    if warm.as_ref().is_some_and(|w| w.instance != request.instance_dir || w.renderer.id() != renderer.id()) {
-        log.line("Restarting the renderer, because the environment changed.");
-        cool(inner, warm).await;
-    }
-    let instance = request.instance_dir.clone();
-    release(inner, Some(instance.clone())).await;
-    *warm = Some(Warm { renderer: renderer.clone(), instance });
+    let mut stop = cancel.clone();
+    let warm = tokio::select! {
+        biased;
+        () = until(&mut stop, |c| *c) => return Err(cancelled_error()),
+        warm = warm_up(inner, &renderer, &request.instance_dir, log) => warm,
+    };
 
     let codec = offer.manifest.export(&request.revision.spec.export)?.codec;
-    let outcome = render(inner, &*renderer, request, &cancel, log).await;
+    let outcome = render(inner, &job.key(), &*renderer, request, &cancel, log).await;
+    drop((warm, seat));
     {
         let mut health = lock(&inner.health);
         match &outcome {
@@ -331,7 +424,7 @@ async fn execute(
         })
         .await?
     };
-    advance(inner, JobState::Validating).await?;
+    advance(inner, &job.key(), JobState::Validating).await?;
     let checking = Instant::now();
     let media = tokio::select! {
         biased;
@@ -350,9 +443,9 @@ fn concerns_renderer(code: ErrorCode) -> bool {
 /// Journals the next stage. Only a cancellation is an error: a stage that
 /// could not be written is no reason to give up a render, and the outcome is
 /// written separately.
-async fn advance(inner: &Arc<Inner>, next: JobState) -> Result<()> {
-    let inner = inner.clone();
-    match blocking(move || inner.ledger.advance(next)).await {
+async fn advance(inner: &Arc<Inner>, key: &Key, next: JobState) -> Result<()> {
+    let (inner, key) = (inner.clone(), key.clone());
+    match blocking(move || inner.ledger.advance(&key, next)).await {
         Err(e) if e.code != ErrorCode::Cancelled => {
             tracing::warn!(code = ?e.code, "could not record a stage: {e}");
             Ok(())
@@ -364,6 +457,7 @@ async fn advance(inner: &Arc<Inner>, next: JobState) -> Result<()> {
 /// Runs the renderer while journaling its stages and collecting its log.
 async fn render(
     inner: &Arc<Inner>,
+    key: &Key,
     renderer: &dyn Renderer,
     request: RenderRequest,
     cancel: &watch::Receiver<bool>,
@@ -382,7 +476,7 @@ async fn render(
     let mut rendering = false;
     let result = loop {
         tokio::select! {
-            Some(event) = events.recv() => handle(inner, event, &mut rendering, log).await?,
+            Some(event) = events.recv() => handle(inner, key, event, &mut rendering, log).await?,
             result = &mut work => break result,
             _ = flush.tick() => log.flush().await,
             () = &mut overdue => {
@@ -392,7 +486,7 @@ async fn render(
         }
     };
     while let Ok(event) = events.try_recv() {
-        handle(inner, event, &mut rendering, log).await?;
+        handle(inner, key, event, &mut rendering, log).await?;
     }
     match result {
         Ok(done) => Ok(Rendered {
@@ -407,6 +501,7 @@ async fn render(
             }),
             files: Vec::new(),
             timing: done.timing,
+            usage: done.usage,
         }),
         // Nobody asked for this. Someone may have closed the game.
         Err(e) if e.code == ErrorCode::Cancelled && !*cancel.borrow() => {
@@ -419,6 +514,7 @@ async fn render(
 
 async fn handle(
     inner: &Arc<Inner>,
+    key: &Key,
     event: RenderEvent,
     rendering: &mut bool,
     log: &mut JobLog,
@@ -427,14 +523,14 @@ async fn handle(
         RenderEvent::Preparing => {}
         RenderEvent::Rendering if !*rendering => {
             *rendering = true;
-            match advance(inner, JobState::Rendering).await {
+            match advance(inner, key, JobState::Rendering).await {
                 // The renderer was told as well and is about to stop.
                 Err(e) if e.code == ErrorCode::Cancelled => {}
                 other => return other,
             }
         }
         RenderEvent::Rendering => {}
-        RenderEvent::Progress(progress) => inner.ledger.report(progress),
+        RenderEvent::Progress(progress) => inner.ledger.report(key, progress),
         RenderEvent::Log(line) => {
             log.line(&line);
             if log.is_full() {

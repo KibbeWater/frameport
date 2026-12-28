@@ -10,7 +10,9 @@ import dev.frameport.scene.api.SceneTime;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 
 /**
@@ -21,6 +23,8 @@ import net.minecraft.client.renderer.state.level.LevelRenderState;
 public final class ActiveExport {
 	/** Frames that Iris gets to start a shader pack. */
 	private static final int SHADER_START = 5;
+
+	private static final long HOLD_POLL = TimeUnit.MILLISECONDS.toNanos(5);
 
 	private static ActiveExport current;
 
@@ -107,6 +111,17 @@ public final class ActiveExport {
 		}
 		if (stage != null) {
 			stage.open(observer, this::stopEarlyIfAsked);
+		}
+		waitForTurn();
+	}
+
+	/** Everything is loaded and nothing has rendered, so waiting here costs the graphics card nothing. */
+	private void waitForTurn() {
+		while (observer.held()) {
+			seeking();
+			long next = System.nanoTime() + HOLD_POLL;
+			// The game's own tasks go on, such as textures that arrive late.
+			Minecraft.getInstance().managedBlock(() -> System.nanoTime() - next >= 0);
 		}
 	}
 

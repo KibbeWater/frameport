@@ -38,7 +38,7 @@ final class FakeHost implements AutoCloseable {
 
 	void welcome() throws IOException {
 		accept();
-		send("{\"type\":\"welcome\",\"bridge_version\":2}");
+		send("{\"type\":\"welcome\",\"bridge_version\":3}");
 	}
 
 	void send(String line) throws IOException {
@@ -47,6 +47,10 @@ final class FakeHost implements AutoCloseable {
 
 	void cancel(String job, int attempt) throws IOException {
 		send("{\"type\":\"cancel\",\"job_id\":\"" + job + "\",\"attempt\":" + attempt + "}");
+	}
+
+	void proceed(String job, int attempt) throws IOException {
+		send("{\"type\":\"proceed\",\"job_id\":\"" + job + "\",\"attempt\":" + attempt + "}");
 	}
 
 	/** Returns after the bridge has handled everything sent before. */

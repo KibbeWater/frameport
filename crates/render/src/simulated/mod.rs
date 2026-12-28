@@ -212,6 +212,7 @@ impl Renderer for SimulatedRenderer {
             applied: None,
             scene: None,
             timing: Timing { export_ms: Some(elapsed), total_ms: Some(elapsed), ..Timing::default() },
+            usage: None,
         })
     }
 

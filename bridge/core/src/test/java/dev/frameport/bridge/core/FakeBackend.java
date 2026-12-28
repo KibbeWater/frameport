@@ -31,6 +31,9 @@ final class FakeBackend implements ExportBackend {
 	};
 	Runnable onHalfway = () -> {
 	};
+	/** Runs between two looks at whether the export is still held. */
+	Runnable whileHeld = () -> {
+	};
 	Ending ending = (observer, rendered) -> observer.onEnded(rendered);
 	ExportObserver.EncoderStart encoder = new ExportObserver.EncoderStart("libx264", 1080, 1920, 32_000_000);
 	int frames = 8;
@@ -54,6 +57,14 @@ final class FakeBackend implements ExportBackend {
 			}
 			observer.onSceneClosed(new SceneReport(INFO.sceneProviders().getFirst(), request.scene().providerApi(),
 					request.scene().assets().size(), 12, 3, 1, List.of("One row was empty.")), worldChanged);
+		}
+		while (observer.held() && !observer.stopRequested()) {
+			whileHeld.run();
+			observer.onSeeking();
+		}
+		if (observer.stopRequested()) {
+			observer.onError(new IOException("stopped"));
+			return;
 		}
 		observer.onApplied(new Applied(60, request.supersampling(), request.shaders() ? "Example Shaders" : null));
 		observer.onWarmupFrame();

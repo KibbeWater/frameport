@@ -30,14 +30,14 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tokio::{
-    sync::{broadcast, watch},
+    sync::{RwLock, broadcast, watch},
     task::JoinHandle,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     Running,
-    /// Ends after the active attempt.
+    /// Ends after the attempts that have begun.
     Draining,
     Stopped,
 }
@@ -51,6 +51,8 @@ pub struct Inner {
     pub environment: Environment,
     pub ledger: Ledger,
     pub sanitizer: Arc<Sanitizer>,
+    /// Shared by the renders that use it, held alone to replace it.
+    pub warm: RwLock<Option<execute::Warm>>,
     pub phase: watch::Sender<Phase>,
     /// The last failure of each renderer itself, until it works again.
     pub health: Mutex<BTreeMap<String, Error>>,
@@ -139,13 +141,16 @@ impl WorkerRuntime {
     ) -> Result<Self> {
         jobdir::create_private(&config.jobs_dir)?;
         jobdir::create_private(&config.instances_dir)?;
-        let mut private = vec![config.jobs_dir.clone(), config.instances_dir.clone()];
+        jobdir::create_private(&config.spare_instances_dir)?;
+        let mut private =
+            vec![config.jobs_dir.clone(), config.instances_dir.clone(), config.spare_instances_dir.clone()];
         private.extend(config.source_instance.clone());
         let inner = Arc::new(Inner {
             access: Access::new(store.db.clone()),
             environment: Environment::new(config.source_instance.clone(), config.limits.clone()),
             ledger: Ledger::new(store.db.clone(), config.progress_interval),
             sanitizer: Arc::new(Sanitizer::for_this_user(private, &config.private_words)),
+            warm: RwLock::new(None),
             phase: watch::Sender::new(Phase::Running),
             health: Mutex::default(),
             instances_in_use: Mutex::default(),
@@ -186,7 +191,7 @@ impl WorkerRuntime {
     }
 
     /// Stops the renderer and ends every `updates` stream. `Drain` finishes
-    /// the active attempt first. Attempts that did not finish fail with a
+    /// the attempts that have begun first. Attempts that did not finish fail with a
     /// retryable error. Results stay available after the next start.
     pub async fn stop(&self, mode: StopMode) -> Result<()> {
         self.set_unavailable(Some("The worker is stopping.".into())).await?;
@@ -486,14 +491,14 @@ impl Updates {
         let (statuses, live) = blocking(move || {
             inner.access.permissions(&caller)?;
             // Live first: if the journal moves on in between, it wins below.
-            let live = if with_progress { inner.ledger.running(&caller) } else { None };
+            let live = if with_progress { inner.ledger.running(&caller) } else { Vec::new() };
             Ok((inner.store.db.worker_statuses_after(&caller, after)?, live))
         })
         .await?;
         self.after = statuses.last().map_or(after, |s| s.seq);
         let newer =
             |l: &WorkerJobStatus| statuses.iter().any(|s| s.job_id == l.job_id && s.attempt == l.attempt);
-        let live = live.filter(|l| !newer(l));
+        let live: Vec<_> = live.into_iter().filter(|l| !newer(l)).collect();
         self.ready.extend(statuses);
         self.ready.extend(live);
         Ok(())

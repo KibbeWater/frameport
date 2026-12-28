@@ -40,7 +40,7 @@ class BridgeTest {
 	@BeforeEach
 	void open() throws IOException {
 		host = new FakeHost();
-		bridge = new Bridge(host.file(), backend, () -> now, 200);
+		bridge = new Bridge(host.file(), backend, () -> now, 200, 5);
 		Files.writeString(dir.resolve("replay.zip"), "replay");
 	}
 
@@ -107,7 +107,7 @@ class BridgeTest {
 		bridge.onFrame();
 		JsonObject hello = host.accept();
 		assertEquals("hello", hello.get("type").getAsString());
-		assertEquals(2, hello.get("bridge_version").getAsInt());
+		assertEquals(3, hello.get("bridge_version").getAsInt());
 		assertEquals(FakeHost.TOKEN, hello.get("token").getAsString());
 		assertEquals(16384, hello.get("max_texture_size").getAsInt());
 		JsonObject versions = hello.getAsJsonObject("versions");
@@ -219,6 +219,72 @@ class BridgeTest {
 		assertTrue(backend.last.transparent());
 		assertFalse(backend.last.depth());
 		assertEquals(Codec.PRORES, backend.last.codec());
+	}
+
+	private String held(String job, int attempt) {
+		return start(job, attempt, "b3:a").replace("\"warmup_frames\"", "\"hold\":true,\"warmup_frames\"");
+	}
+
+	@Test
+	void aHeldJobWaitsBeforeItsFirstFrame() throws Exception {
+		connect();
+		int[] looks = {0};
+		backend.whileHeld = () -> {
+			now += 1000;
+			assertFalse(Files.exists(output()));
+			try {
+				if (++looks[0] == 1) {
+					assertEquals("job_1", host.receive("held").get("job_id").getAsString());
+					// Meant for another attempt, so it changes nothing.
+					host.proceed("job_1", 2);
+				} else if (looks[0] == 3) {
+					host.proceed("job_1", 1);
+				}
+				host.sync();
+			} catch (IOException e) {
+				throw new AssertionError(e);
+			}
+		};
+		host.send(held("job_1", 1));
+		host.receive("accepted");
+		frames(4);
+		JsonObject timings = host.receive("completed").getAsJsonObject("timings");
+		assertEquals(3, looks[0]);
+		assertEquals(3000, timings.get("held_ms").getAsInt());
+		assertEquals(0, timings.get("load_ms").getAsInt());
+	}
+
+	@Test
+	void aHeldJobCanBeCancelled() throws Exception {
+		connect();
+		backend.whileHeld = () -> {
+			try {
+				host.receive("held");
+				host.cancel("job_1", 1);
+				host.sync();
+			} catch (IOException e) {
+				throw new AssertionError(e);
+			}
+		};
+		host.send(held("job_1", 1));
+		host.receive("accepted");
+		frames(4);
+		host.receive("cancelled");
+		assertFalse(Files.exists(output()));
+	}
+
+	@Test
+	void anIdleGameRestsUntilAJobArrives() throws Exception {
+		bridge = new Bridge(host.file(), backend, () -> now, 200, 20_000);
+		connect();
+		Thread game = Thread.ofPlatform().start(bridge::onFrame);
+		while (game.getState() != Thread.State.TIMED_WAITING) {
+			Thread.sleep(1);
+		}
+		host.send(start("job_1", 1, "b3:a"));
+		host.receive("accepted");
+		game.join(5000);
+		assertFalse(game.isAlive());
 	}
 
 	@Test
@@ -512,14 +578,14 @@ class BridgeTest {
 		try (ServerSocket unused = new ServerSocket(0)) {
 			port = unused.getLocalPort();
 		}
-		bridge = new Bridge(new ConnectionFile(port, "t"), backend, () -> now, 50);
+		bridge = new Bridge(new ConnectionFile(port, "t"), backend, () -> now, 50, 5);
 		framesUntil(() -> backend.quit);
 	}
 
 	@Test
 	void connectionFileIsTakenOnce() throws Exception {
 		Path file = dir.resolve("bridge.json");
-		Files.writeString(file, "{\"bridge_version\":2,\"host\":\"127.0.0.1\",\"port\":51234,\"token\":\"secret\"}");
+		Files.writeString(file, "{\"bridge_version\":3,\"host\":\"127.0.0.1\",\"port\":51234,\"token\":\"secret\"}");
 		ConnectionFile taken = ConnectionFile.take(file);
 		assertEquals(51234, taken.port());
 		assertEquals("secret", taken.token());

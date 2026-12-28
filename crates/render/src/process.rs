@@ -20,6 +20,7 @@ pub struct LaunchSpec {
 /// A running child. Dropping it kills the tree.
 pub struct ProcessTree {
     tree: tree::Tree,
+    id: Option<u32>,
     exit: watch::Receiver<Option<String>>,
 }
 
@@ -45,6 +46,7 @@ impl ProcessTree {
         tree::configure(&mut command);
         let mut child = command.spawn()?;
         let tree = tree::Tree::adopt(&child)?;
+        let id = child.id();
         if let Some(out) = child.stdout.take() {
             tokio::spawn(read_lines(out, on_line.clone()));
         }
@@ -61,7 +63,11 @@ impl ProcessTree {
             leftovers.kill();
             let _ = tx.send(Some(status));
         });
-        Ok(Self { tree, exit })
+        Ok(Self { tree, id, exit })
+    }
+
+    pub fn id(&self) -> Option<u32> {
+        self.id
     }
 
     pub fn is_running(&self) -> bool {

@@ -13,7 +13,7 @@
 use crate::ledger::Key;
 use frameport_core::{
     Digest, Error, ErrorCode, Result, Stage,
-    job::{Applied, ExtraFile, InputRef, JobOffer, MAX_EXTRA_BYTES, MAX_EXTRA_FILES, Timing},
+    job::{Applied, ExtraFile, InputRef, JobOffer, MAX_EXTRA_BYTES, MAX_EXTRA_FILES, Timing, Usage},
     manifest::OutputFormat,
     scene::{self, SceneReport},
 };
@@ -47,6 +47,8 @@ pub struct Rendered {
     #[serde(default)]
     pub files: Vec<ExtraFile>,
     pub timing: Timing,
+    #[serde(default)]
+    pub usage: Option<Usage>,
 }
 
 #[derive(Clone, Debug)]

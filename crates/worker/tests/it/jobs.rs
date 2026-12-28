@@ -1,4 +1,4 @@
-use crate::*;
+use crate::{lifecycle::shutdowns, *};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_result_is_returned_and_kept_until_acknowledged() {
@@ -223,4 +223,101 @@ async fn progress_is_live_but_not_journaled() {
     assert!(seen.len() > 3, "{seen:?}");
     assert!(seen.iter().all(|(seq, _)| *seq == seen[0].0));
     assert!(seen.is_sorted_by_key(|(_, frames)| *frames));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_next_shot_renders_while_a_video_is_checked() {
+    let w = World::new().await;
+    let local = Caller::Local;
+    w.verifier.open.send_replace(false);
+    for id in ["job_a", "job_b"] {
+        let offer = w.job(&local, id, json!({})).await;
+        w.worker.offer(&local, &offer).await.unwrap();
+    }
+    for id in ["job_a", "job_b"] {
+        w.wait(&local, id, |s| s == JobState::Validating).await;
+    }
+    assert_eq!(*w.worker.outstanding().borrow(), 2);
+    w.verifier.open.send_replace(true);
+    for id in ["job_a", "job_b"] {
+        w.wait(&local, id, |s| s == JobState::Returning).await;
+    }
+    assert!(w.renderer.spares.lock().unwrap().iter().all(Option::is_none), "they never rendered together");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renderer_with_room_gets_the_next_shot_early() {
+    let w = World::new().await;
+    let a = w.peer("a");
+    for (id, simulation) in [("job_a", slow()), ("job_b", slow()), ("job_c", json!({}))] {
+        let offer = w.job(&a, id, simulation).await;
+        w.worker.offer(&a, &offer).await.unwrap();
+    }
+    w.wait(&a, "job_a", |s| s == JobState::Rendering).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(*w.renderer.started.lock().unwrap(), ["job_a"]);
+
+    w.renderer.room.send_replace(true);
+    w.started(2).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(*w.renderer.started.lock().unwrap(), ["job_a", "job_b"], "never more than one ahead");
+    assert_eq!(w.state(&a, "job_b").await, JobState::Preparing);
+    let spares = w.renderer.spares.lock().unwrap().clone();
+    assert_eq!(spares[0], None);
+    let spare = spares[1].clone().expect("the second game needs its own directory");
+    assert!(spare.is_dir() && spare.starts_with(w.dir.path().join("instances-spare")), "{spare:?}");
+
+    // Each cancellation reaches its own attempt.
+    w.worker.cancel(&a, &"job_b".into(), 1).await.unwrap();
+    w.wait(&a, "job_b", |s| s == JobState::Cancelled).await;
+    assert_eq!(w.state(&a, "job_a").await, JobState::Rendering);
+    w.started(3).await;
+    w.renderer.room.send_replace(false);
+    w.worker.cancel(&a, &"job_a".into(), 1).await.unwrap();
+    w.wait(&a, "job_a", |s| s == JobState::Cancelled).await;
+    w.wait(&a, "job_c", |s| s == JobState::Returning).await;
+    assert_eq!(shutdowns(&w), 0);
+    w.worker.drain("Checking.").await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_revision_waits_for_the_running_shot() {
+    let w = World::new().await;
+    let local = Caller::Local;
+    let first = w.job(&local, "job_a", slow()).await;
+    let mut other = spec();
+    other.game.render_distance = Some(12);
+    let other = revision(other);
+    w.worker.activate(&local, &other).await.unwrap();
+    w.renderer.room.send_replace(true);
+    w.worker.offer(&local, &first).await.unwrap();
+    w.worker.offer(&local, &offer("job_b", &other, json!({}))).await.unwrap();
+    w.wait(&local, "job_a", |s| s == JobState::Rendering).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!((w.renderer.started.lock().unwrap().len(), shutdowns(&w)), (1, 0));
+    w.worker.cancel(&local, &"job_a".into(), 1).await.unwrap();
+    w.wait(&local, "job_b", |s| s == JobState::Returning).await;
+    assert_eq!(shutdowns(&w), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn progress_of_two_attempts_stays_apart() {
+    let w = World::new().await;
+    let local = Caller::Local;
+    w.renderer.room.send_replace(true);
+    for id in ["job_a", "job_b"] {
+        let offer = w.job(&local, id, json!({"delay_ms_per_frame": 10})).await;
+        w.worker.offer(&local, &offer).await.unwrap();
+    }
+    let mut updates = w.worker.updates(&local, 0).await.unwrap();
+    let mut done = 0;
+    while done < 2 {
+        let status = timeout(PATIENCE, updates.next()).await.unwrap().unwrap().unwrap();
+        let frames = status.progress.frames_done;
+        match status.state {
+            JobState::Preparing => assert_eq!(frames, None, "{}", status.job_id),
+            JobState::Returning => done += 1,
+            _ => {}
+        }
+    }
 }

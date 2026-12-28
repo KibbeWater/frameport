@@ -3,7 +3,7 @@
 use crate::{SELF, lock, service::Inner};
 use frameport_core::{
     Error, ErrorCode, PeerId, Result, Stage,
-    api::{FlashbackSetup, Settings, StopMode, WorkerEntry},
+    api::{FlashbackSetup, Settings, SpareGame, StopMode, WorkerEntry},
     job::{JobState, WorkerTarget},
     manifest::ShotManifest,
     peer::{Caller, PeerRecord, WorkerInfo},
@@ -33,6 +33,7 @@ struct Setup {
     idle_timeout: u64,
     prevent_sleep: bool,
     hide_window: bool,
+    spare_game: SpareGame,
 }
 
 impl Setup {
@@ -43,6 +44,7 @@ impl Setup {
             idle_timeout: settings.idle_timeout_seconds,
             prevent_sleep: settings.prevent_sleep_while_rendering,
             hide_window: settings.hide_game_window,
+            spare_game: settings.spare_game,
         }
     }
 }
@@ -144,6 +146,7 @@ impl Inner {
             let mut config = FlashbackConfig::new(flashback.clone(), bridge, runtime_dir);
             config.prevent_sleep = setup.prevent_sleep;
             config.hide_window = setup.hide_window;
+            config.spare_game = setup.spare_game;
             renderers.push(Arc::new(FlashbackRenderer::new(config)));
         }
         if setup.simulated {

@@ -2,7 +2,7 @@
 
 use crate::{
     ApprovalId, Digest, Error, JobId, PeerId, Timestamp,
-    job::{Applied, ExtraFile, JobState, MediaCheck, Progress, Timing},
+    job::{Applied, ExtraFile, JobState, MediaCheck, Progress, Timing, Usage},
     profile::ContentSource,
     scene::SceneReport,
 };
@@ -164,6 +164,8 @@ pub struct WorkerResult {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<ExtraFile>,
     pub timing: Timing,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
     pub log_bytes: u64,
 }
 

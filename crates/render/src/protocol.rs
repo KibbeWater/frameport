@@ -31,11 +31,20 @@ pub struct ConnectionFile {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HostMessage {
-    Welcome { bridge_version: u32 },
-    Reject { code: RejectCode, message: String },
+    Welcome {
+        bridge_version: u32,
+    },
+    Reject {
+        code: RejectCode,
+        message: String,
+    },
     Start(Box<StartJob>),
     Cancel(JobKey),
-    Ping { seq: u64 },
+    /// Ends the wait of a job that was started with `hold`.
+    Proceed(JobKey),
+    Ping {
+        seq: u64,
+    },
     Shutdown,
 }
 
@@ -85,6 +94,9 @@ pub struct StartJob {
     pub camera_track: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scene: Option<StartScene>,
+    /// Load everything, then wait for `Proceed` before the first frame.
+    #[serde(default)]
+    pub hold: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -100,6 +112,8 @@ pub struct StartScene {
 #[allow(clippy::large_enum_variant)] // There is only ever one of them.
 pub enum BridgeMessage {
     Accepted(JobKey),
+    /// Everything before the first frame is done and the job waits.
+    Held(JobKey),
     Progress {
         #[serde(flatten)]
         key: JobKey,
@@ -147,6 +161,7 @@ impl BridgeMessage {
     pub fn key(&self) -> Option<&JobKey> {
         match self {
             Self::Accepted(key)
+            | Self::Held(key)
             | Self::Cancelled(key)
             | Self::Progress { key, .. }
             | Self::Completed { key, .. }
@@ -216,6 +231,7 @@ pub enum Phase {
 #[serde(default)]
 pub struct BridgeTimings {
     pub load_ms: Option<u64>,
+    pub held_ms: Option<u64>,
     pub warmup_ms: Option<u64>,
     pub export_ms: Option<u64>,
 }
@@ -310,7 +326,7 @@ mod tests {
                 let message = placeholder_digest(message);
                 match kind.as_str() {
                     "hello" => assert!(serde_json::from_value::<Hello>(message).is_ok()),
-                    "welcome" | "reject" | "start" | "cancel" | "ping" | "shutdown" => {
+                    "welcome" | "reject" | "start" | "proceed" | "cancel" | "ping" | "shutdown" => {
                         serde_json::from_value::<HostMessage>(message).unwrap();
                     }
                     _ => {
@@ -321,7 +337,7 @@ mod tests {
                 seen.insert(kind);
             }
         }
-        assert_eq!(seen.len(), 14, "{seen:?}");
+        assert_eq!(seen.len(), 16, "{seen:?}");
     }
 
     fn placeholder_digest(mut message: serde_json::Value) -> serde_json::Value {

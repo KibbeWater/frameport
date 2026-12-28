@@ -6,7 +6,7 @@ mod common;
 use common::{offer, revision};
 use frameport_core::{
     BRIDGE_VERSION, Digest, Error, ErrorCode,
-    api::FlashbackSetup,
+    api::{FlashbackSetup, SpareGame},
     manifest::OutputFormat,
     profile::{EncoderPolicy, VideoCodec},
     traits::{RenderEvent, RenderOutcome, RenderRequest, Renderer},
@@ -79,14 +79,20 @@ fn fake_java(home: &Path) -> PathBuf {
 
 fn quick() -> Timeouts {
     let short = Duration::from_millis(400);
-    Timeouts { cancel: short, shutdown: Duration::from_secs(5), ..Timeouts::default() }
+    let sample = Duration::from_millis(5);
+    Timeouts { cancel: short, shutdown: Duration::from_secs(5), sample, ..Timeouts::default() }
 }
 
 impl Rig {
     fn new(mode: &str, timeouts: Timeouts) -> Self {
+        Self::with(mode, timeouts, SpareGame::default())
+    }
+
+    fn with(mode: &str, timeouts: Timeouts, spare_game: SpareGame) -> Self {
         let dir = tempfile::tempdir().unwrap();
         launcher(&dir.path().join("launcher"));
         flashback_jar(&dir.path().join("instance/mods/flashback.jar"), "0.50.0");
+        flashback_jar(&dir.path().join("spare/mods/flashback.jar"), "0.50.0");
         write(&dir.path().join("bridge.jar"), "jar");
         write(&dir.path().join("replay.zip"), "replay");
         write(&dir.path().join("editor.json"), "{}");
@@ -99,6 +105,7 @@ impl Rig {
             FlashbackConfig::new(setup, dir.path().join("bridge.jar"), dir.path().join("runtime"));
         config.timeouts = timeouts;
         config.prevent_sleep = false;
+        config.spare_game = spare_game;
         Self { dir, renderer: Arc::new(FlashbackRenderer::new(config)) }
     }
 
@@ -111,6 +118,7 @@ impl Rig {
                 ("editor_state".into(), self.dir.path().join("editor.json")),
             ]),
             instance_dir: self.dir.path().join("instance"),
+            spare_dir: None,
             job_dir: self.dir.path().to_owned(),
             output: self.dir.path().join(format!("{job}.mp4")),
             files: self.dir.path().join("files"),
@@ -144,8 +152,144 @@ impl Rig {
     }
 
     fn notes(&self) -> Vec<String> {
-        let log = std::fs::read_to_string(self.dir.path().join("instance/fake.log")).unwrap_or_default();
+        self.notes_in("instance")
+    }
+
+    /// Starts a job that may have to wait for another one.
+    fn start(&self, job: &str) -> Running {
+        let mut request = self.request(job);
+        request.spare_dir = Some(self.dir.path().join("spare"));
+        let (tx, events) = mpsc::channel(1000);
+        let (stop, cancel) = watch::channel(false);
+        let renderer = self.renderer.clone();
+        let go = request.output.with_extension("go");
+        let task = tokio::spawn(async move { renderer.render(request, tx, cancel).await });
+        Running { task, events, stop, go }
+    }
+
+    async fn room(&self, wanted: bool) {
+        let mut room = self.renderer.room();
+        tokio::time::timeout(PATIENCE, room.wait_for(|r| *r == wanted)).await.unwrap().unwrap();
+    }
+
+    async fn note(&self, dir: &str, wanted: &str) {
+        let seen = async {
+            while !self.notes_in(dir).iter().any(|n| n == wanted) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(PATIENCE, seen).await.unwrap_or_else(|_| panic!("no {wanted} in {dir}"));
+    }
+
+    fn notes_in(&self, dir: &str) -> Vec<String> {
+        let log = std::fs::read_to_string(self.dir.path().join(dir).join("fake.log")).unwrap_or_default();
         log.lines().map(str::to_owned).collect()
+    }
+}
+
+const PATIENCE: Duration = Duration::from_secs(20);
+
+struct Running {
+    task: tokio::task::JoinHandle<Result<RenderOutcome, Error>>,
+    events: mpsc::Receiver<RenderEvent>,
+    stop: watch::Sender<bool>,
+    go: PathBuf,
+}
+
+impl Running {
+    /// Lets a slow export end.
+    fn go(&self) {
+        std::fs::write(&self.go, "").unwrap();
+    }
+
+    async fn end(mut self) -> (Result<RenderOutcome, Error>, String) {
+        let result = tokio::time::timeout(PATIENCE, self.task).await.unwrap().unwrap();
+        let mut events = Vec::new();
+        while let Ok(event) = self.events.try_recv() {
+            events.push(event);
+        }
+        (result, logs(&events))
+    }
+}
+
+#[tokio::test]
+async fn a_spare_game_loads_the_next_shot() {
+    let rig = Rig::with("slow", quick(), SpareGame::On);
+    assert!(!*rig.renderer.room().borrow(), "nothing renders yet");
+    let a = rig.start("job_a");
+    rig.room(true).await;
+    let b = rig.start("job_b");
+    rig.note("spare", "held").await;
+    assert!(!rig.notes_in("spare").contains(&"proceed".to_owned()), "one export at a time");
+    a.go();
+    a.end().await.0.unwrap();
+    rig.note("spare", "proceed").await;
+
+    // The first game is free now and takes the third shot.
+    rig.room(true).await;
+    let c = rig.start("job_c");
+    rig.note("instance", "held").await;
+    b.go();
+    let (b, log) = b.end().await;
+    assert!(b.unwrap().timing.startup_ms.is_some());
+    assert!(log.contains("Starting a spare game") && log.contains("waits for the one before"), "{log}");
+    c.go();
+    assert_eq!(c.end().await.0.unwrap().timing.startup_ms, None, "both games stay open");
+    rig.room(false).await;
+
+    rig.renderer.shutdown().await.unwrap();
+    let first = ["launch", "start job_a warmup=60", "start job_c warmup=0", "held", "proceed", "shutdown"];
+    assert_eq!(rig.notes_in("instance"), first);
+    assert_eq!(rig.notes_in("spare"), ["launch", "start job_b warmup=60", "held", "proceed", "shutdown"]);
+}
+
+#[tokio::test]
+async fn a_waiting_shot_can_be_cancelled() {
+    let rig = Rig::with("slow", quick(), SpareGame::On);
+    let a = rig.start("job_a");
+    rig.room(true).await;
+    let b = rig.start("job_b");
+    rig.note("spare", "held").await;
+    b.stop.send_replace(true);
+    assert_eq!(b.end().await.0.unwrap_err().code, ErrorCode::Cancelled);
+    assert!(*rig.renderer.room().borrow(), "the running export still allows another one");
+    a.go();
+    a.end().await.0.unwrap();
+}
+
+#[tokio::test]
+async fn a_shot_survives_a_broken_spare() {
+    let rig = Rig::with("spare_crash", quick(), SpareGame::On);
+    let a = rig.start("job_a");
+    rig.room(true).await;
+    let b = rig.start("job_b");
+    rig.note("spare", "start job_b warmup=60").await;
+    a.go();
+    a.end().await.0.unwrap();
+    b.go();
+    let (b, log) = b.end().await;
+    b.unwrap();
+    assert!(log.contains("rendered again without one"), "{log}");
+    let c = rig.start("job_c");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!*rig.renderer.room().borrow(), "one failure is enough");
+    c.go();
+    c.end().await.0.unwrap();
+    let launches = rig.notes().iter().filter(|n| *n == "launch").count();
+    assert_eq!(launches, 1, "the first game does the rest");
+}
+
+#[tokio::test]
+async fn without_a_spare_there_is_no_room() {
+    for mode in [SpareGame::Off, SpareGame::Automatic] {
+        let rig = Rig::with("slow", quick(), mode);
+        let a = rig.start("job_a");
+        rig.note("instance", "start job_a warmup=60").await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // Automatic measures first, and this computer may not be measurable.
+        assert!(!*rig.renderer.room().borrow() || cfg!(windows));
+        a.go();
+        a.end().await.0.unwrap();
     }
 }
 

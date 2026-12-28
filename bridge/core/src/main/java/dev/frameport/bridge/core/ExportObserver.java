@@ -25,6 +25,12 @@ public interface ExportObserver {
 	/** Every frame has rendered and the encoder is catching up. */
 	void onFinishing();
 
+	/**
+	 * Whether the export has to wait before its first frame, because another game is using the graphics card. Asking
+	 * tells Frameport that everything before that frame is done.
+	 */
+	boolean held();
+
 	/** Whether the export should end as soon as it safely can. */
 	boolean stopRequested();
 

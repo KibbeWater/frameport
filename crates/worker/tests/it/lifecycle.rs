@@ -1,7 +1,7 @@
 use crate::*;
 use frameport_core::api::StopMode;
 
-fn shutdowns(w: &World) -> usize {
+pub fn shutdowns(w: &World) -> usize {
     w.renderer.shutdowns.load(SeqCst)
 }
 

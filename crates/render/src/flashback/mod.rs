@@ -1,38 +1,47 @@
 //! Renders through Flashback inside an isolated Minecraft client.
 
+mod card;
 mod launch;
 mod session;
 
 pub use session::Timeouts;
 
 use crate::{
-    job::{OutputGuard, cancelled_error, check_request, emit},
+    job::{OutputGuard, cancelled, cancelled_error, check_request, emit},
+    monitor::{Monitor, Sample},
     protocol::{EncoderInfo, Hello, JobKey, SceneProvider, StartJob, StartScene},
     sleep::SleepGuard,
+    spare::{Record, Room},
 };
 use async_trait::async_trait;
+use card::{Card, Reach, Stage as Progressed};
 use frameport_core::{
     Digest, Error, ErrorCode, RENDERER_FLASHBACK, Result, Stage,
-    api::FlashbackSetup,
-    job::Timing,
+    api::{FlashbackSetup, SpareGame},
+    job::{Timing, Usage},
     peer::RendererInfo,
     profile::{EncoderPolicy, ProfileRevision, VideoCodec},
     scene::{self, SceneData},
     supports_flashback,
     traits::{RenderEvent, RenderOutcome, RenderRequest, Renderer},
 };
+use futures::future::join_all;
 use launch::{
     Installation, Java, LaunchOptions, Platform, Wanted, dependency, find_mod, mismatch, same_version,
     version_order,
 };
 use session::{Completion, LogSink, Rendezvous, Session};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, btree_map::Entry},
+    convert::Infallible,
     path::{Path, PathBuf},
-    sync::{Mutex as StdMutex, PoisonError},
+    sync::{Arc, Mutex as StdMutex, MutexGuard, PoisonError},
     time::Instant,
 };
-use tokio::sync::{Mutex, mpsc, watch};
+use tokio::{
+    sync::{Mutex, mpsc, watch},
+    time::{MissedTickBehavior, interval},
+};
 
 /// The versions the bridge is built against.
 const MINECRAFT: &str = "26.3";
@@ -56,6 +65,7 @@ pub struct FlashbackConfig {
     pub prevent_sleep: bool,
     /// Starts the game without a visible window, where that is known to work.
     pub hide_window: bool,
+    pub spare_game: SpareGame,
     pub timeouts: Timeouts,
 }
 
@@ -67,6 +77,7 @@ impl FlashbackConfig {
             runtime_dir,
             prevent_sleep: true,
             hide_window: true,
+            spare_game: SpareGame::default(),
             timeouts: Timeouts::default(),
         }
     }
@@ -79,56 +90,150 @@ struct Capabilities {
     max_texture_size: u32,
 }
 
-struct Warm {
+struct Client {
     session: Session,
     revision: Digest,
+    /// The `instance_dir` of the requests it was started for.
     instance_dir: PathBuf,
     /// The replay whose shaders and textures are already loaded.
     replay: Option<Digest>,
+    /// Frees the directory once the game is gone.
+    _place: Place,
+}
+
+/// A game directory in use, and the process in it. Two games never share one.
+struct Place {
+    dir: PathBuf,
+    taken: Arc<Places>,
+}
+
+type Places = StdMutex<BTreeMap<PathBuf, Option<u32>>>;
+
+impl Place {
+    fn take(taken: &Arc<Places>, dir: &Path) -> Option<Self> {
+        match lock(taken).entry(dir.to_owned()) {
+            Entry::Occupied(_) => None,
+            Entry::Vacant(free) => {
+                free.insert(None);
+                Some(Self { dir: dir.to_owned(), taken: taken.clone() })
+            }
+        }
+    }
+
+    fn is_used_by(&self, process: Option<u32>) {
+        lock(&self.taken).insert(self.dir.clone(), process);
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        lock(&self.taken).remove(&self.dir);
+    }
+}
+
+fn lock<T>(mutex: &StdMutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One finished export and what it was made with.
+struct Shot {
+    done: Completion,
+    encoder: String,
+    substitutions: Vec<String>,
+    version: String,
+    startup_ms: Option<u64>,
+    usage: Option<Usage>,
 }
 
 pub struct FlashbackRenderer {
     config: FlashbackConfig,
     platform: Platform,
-    /// Locked for the length of a render, so exports never overlap.
-    warm: Mutex<Option<Warm>>,
+    /// Open games that no render is using.
+    idle: StdMutex<Vec<Client>>,
+    places: Arc<Places>,
+    /// Held during an export, so exports never overlap.
+    card: Mutex<()>,
     capabilities: StdMutex<Option<Capabilities>>,
+    /// Opened with the first export.
+    monitor: Arc<StdMutex<Option<Monitor>>>,
+    memory: StdMutex<Room>,
+    /// Whether a second game may load the next shot now.
+    room: watch::Sender<bool>,
 }
 
 impl FlashbackRenderer {
     pub fn new(config: FlashbackConfig) -> Self {
-        Self { config, platform: Platform::host(), warm: Mutex::new(None), capabilities: StdMutex::new(None) }
+        Self {
+            config,
+            platform: Platform::host(),
+            idle: StdMutex::default(),
+            places: Arc::default(),
+            card: Mutex::new(()),
+            capabilities: StdMutex::new(None),
+            monitor: Arc::default(),
+            memory: StdMutex::default(),
+            room: watch::Sender::new(false),
+        }
     }
 
     fn known_capabilities(&self) -> Option<Capabilities> {
-        self.capabilities.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        lock(&self.capabilities).clone()
     }
 
-    /// Reuses the running client when it still fits, or starts a new one.
-    /// Returns the startup time of a new client.
+    /// An open game that fits the request, and the ones that fit nothing any more.
+    fn take_idle(&self, request: &RenderRequest) -> (Option<Client>, Vec<Client>) {
+        let mut idle = lock(&self.idle);
+        let (mut usable, stale): (Vec<_>, Vec<_>) = idle.drain(..).partition(|c| {
+            c.revision == request.revision.digest
+                && c.instance_dir == request.instance_dir
+                && c.session.is_alive()
+        });
+        let replay = request.offer.inputs.get("replay").map(|i| &i.digest);
+        let best = usable.iter().position(|c| c.replay.is_some() && c.replay.as_ref() == replay).unwrap_or(0);
+        let chosen = (!usable.is_empty()).then(|| usable.remove(best));
+        idle.extend(usable);
+        (chosen, stale)
+    }
+
+    /// Reuses an open game when one still fits, or starts a new one. Returns
+    /// the startup time of a new one.
     async fn client(
         &self,
-        previous: Option<Warm>,
         request: &RenderRequest,
+        card: &mut Card<'_>,
         events: &mpsc::Sender<RenderEvent>,
         cancel: &mut watch::Receiver<bool>,
-    ) -> Result<(Warm, Option<u64>)> {
-        if let Some(warm) = previous {
-            if warm.revision == request.revision.digest
-                && warm.instance_dir == request.instance_dir
-                && warm.session.is_alive()
-            {
-                warm.session.log.attach(Some(events.clone()));
-                return Ok((warm, None));
+    ) -> Result<(Client, Option<u64>)> {
+        let place = loop {
+            let (found, stale) = self.take_idle(request);
+            join_all(stale.into_iter().map(|c| c.session.stop(&self.config.timeouts))).await;
+            if let Some(client) = found {
+                client.session.log.attach(Some(events.clone()));
+                return Ok((client, None));
             }
-            warm.session.stop(&self.config.timeouts).await;
-        }
+            let mut dirs = std::iter::once(&request.instance_dir).chain(&request.spare_dir);
+            match dirs.find_map(|dir| Place::take(&self.places, dir)) {
+                Some(place) => break place,
+                // The other render is over once this one has the card.
+                None if !card.taken() => tokio::select! {
+                    () = card.take() => {}
+                    () = cancelled(cancel) => return Err(cancelled_error()),
+                },
+                None => return Err(Error::internal("Every game directory is in use.")),
+            }
+        };
         let started = Instant::now();
+        let mut config = self.config.clone();
+        if request.spare_dir.as_ref() == Some(&place.dir) {
+            emit(events, RenderEvent::Log("Starting a spare game for the next shots.".into())).await;
+            config.runtime_dir.push("spare");
+        }
         create_private_dir(&self.config.runtime_dir)?;
-        let rendezvous = Rendezvous::open(&self.config.runtime_dir).await?;
+        create_private_dir(&config.runtime_dir)?;
+        let rendezvous = Rendezvous::open(&config.runtime_dir).await?;
         let spec = {
-            let (config, platform) = (self.config.clone(), self.platform);
-            let (revision, instance) = (request.revision.clone(), request.instance_dir.clone());
+            let platform = self.platform;
+            let (revision, instance) = (request.revision.clone(), place.dir.clone());
             let connection_file = rendezvous.connection_file().to_owned();
             blocking(move || prepare_launch(&config, platform, &revision, &instance, &connection_file))
                 .await??
@@ -136,21 +241,128 @@ impl FlashbackRenderer {
         let log = LogSink::default();
         log.attach(Some(events.clone()));
         let session = Session::start(&spec, rendezvous, log, &self.config.timeouts, cancel).await?;
+        place.is_used_by(session.id());
         if let Err(e) = check_versions(&session.hello, &request.revision) {
             session.kill().await;
             return Err(e);
         }
-        *self.capabilities.lock().unwrap_or_else(PoisonError::into_inner) = Some(Capabilities {
+        *lock(&self.capabilities) = Some(Capabilities {
             encoders: session.hello.encoders.clone(),
             max_texture_size: session.hello.max_texture_size,
         });
-        let warm = Warm {
+        let client = Client {
             session,
             revision: request.revision.digest.clone(),
             instance_dir: request.instance_dir.clone(),
             replay: None,
+            _place: place,
         };
-        Ok((warm, Some(started.elapsed().as_millis() as u64)))
+        Ok((client, Some(started.elapsed().as_millis() as u64)))
+    }
+
+    /// Renders with one game. Without the card it loads the shot and waits.
+    async fn shot(
+        &self,
+        request: &RenderRequest,
+        card: &mut Card<'_>,
+        events: &mpsc::Sender<RenderEvent>,
+        cancel: &mut watch::Receiver<bool>,
+    ) -> Result<Shot> {
+        // While the client is in here, dropping this future kills it.
+        let (mut client, startup_ms) = self
+            .client(request, card, events, cancel)
+            .await
+            .map_err(|e| if e.stage == Stage::Render { e } else { e.at(Stage::Prepare) })?;
+        let (mut start, substitutions) = match plan(request, &client) {
+            Ok(plan) => plan,
+            Err(e) => {
+                client.session.log.attach(None);
+                lock(&self.idle).push(client);
+                return Err(e);
+            }
+        };
+        start.hold = !card.taken();
+        let (replay, encoder) = (start.replay_digest.clone(), start.encoder.clone());
+        let progressed = Progressed::default();
+        let mut record = Record::default();
+        let own = client.session.id();
+        let ending = tokio::select! {
+            ending = client.session.run(start, card, &progressed, events, cancel, &self.config.timeouts) => ending,
+            never = self.measure(request, &progressed, own, &mut record, events) => match never {},
+        };
+        client.session.log.attach(None);
+        let version = client.session.hello.versions.flashback.clone();
+        // Beside another open game, this one would only take memory from it.
+        let surplus = lock(&self.memory).is_blocked() && lock(&self.places).len() > 1;
+        if ending.client_usable && surplus {
+            client.session.stop(&self.config.timeouts).await;
+        } else if ending.client_usable {
+            client.replay = ending.result.is_ok().then_some(replay);
+            lock(&self.idle).push(client);
+        } else {
+            client.session.kill().await;
+        }
+        let done = ending.result?;
+        Ok(Shot { done, encoder, substitutions, version, startup_ms, usage: record.finish() })
+    }
+
+    /// Watches the computer while `request` has the graphics card, and says
+    /// when there is room for a second game.
+    async fn measure(
+        &self,
+        request: &RenderRequest,
+        progressed: &Progressed,
+        own: Option<u32>,
+        record: &mut Record,
+        events: &mpsc::Sender<RenderEvent>,
+    ) -> Infallible {
+        let heap = u64::from(request.revision.spec.runtime.memory_mb) << 20;
+        let mut ticks = interval(self.config.timeouts.sample);
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut told = false;
+        loop {
+            ticks.tick().await;
+            let reach = progressed.get();
+            if reach == Reach::Waiting {
+                continue;
+            }
+            let games: Vec<u32> = lock(&self.places).values().flatten().copied().collect();
+            let sample = self.sample(games.clone()).await;
+            let mut note = None;
+            let allowed = {
+                let mut memory = lock(&self.memory);
+                if let Some(sample) = sample.as_ref().filter(|_| reach == Reach::Exporting) {
+                    record.add(sample);
+                    if memory.observe(sample, own) {
+                        note = Some(
+                            "The graphics memory is full, so there is no spare game from now on.".into(),
+                        );
+                    }
+                }
+                memory.check(self.config.spare_game, sample.as_ref(), heap, games.len())
+            };
+            let allowed = allowed.unwrap_or_else(|reason| {
+                note = note.take().or((!told).then_some(reason));
+                false
+            });
+            self.room.send_if_modified(|room| std::mem::replace(room, allowed) != allowed);
+            if let Some(note) = note {
+                told = true;
+                emit(events, RenderEvent::Log(note)).await;
+            }
+        }
+    }
+
+    async fn sample(&self, games: Vec<u32>) -> Option<Sample> {
+        let monitor = self.monitor.clone();
+        let sample = blocking(move || {
+            let mut monitor = lock(&monitor);
+            if monitor.is_none() {
+                *monitor = Monitor::open();
+            }
+            monitor.as_mut().map(|m| m.sample(&games))
+        });
+        sample.await.ok().flatten()
     }
 }
 
@@ -185,7 +397,6 @@ impl Renderer for FlashbackRenderer {
         mut cancel: watch::Receiver<bool>,
     ) -> Result<RenderOutcome> {
         let started = Instant::now();
-        let mut slot = self.warm.lock().await;
         emit(&events, RenderEvent::Preparing).await;
         check_request(&request, &[(scene::EXTENSION, scene::VERSION)])?;
         let has_scene = scene::of(&request.offer.manifest).is_some();
@@ -202,30 +413,27 @@ impl Renderer for FlashbackRenderer {
             return Err(cancelled_error());
         }
 
-        // While the client is out of its slot, dropping this future kills it.
-        let (mut warm, startup_ms) = self
-            .client(slot.take(), &request, &events, &mut cancel)
-            .await
-            .map_err(|e| if e.stage == Stage::Render { e } else { e.at(Stage::Prepare) })?;
-        let (start, mut substitutions) = match plan(&request, &warm) {
-            Ok(plan) => plan,
-            Err(e) => {
-                warm.session.log.attach(None);
-                *slot = Some(warm);
-                return Err(e);
+        let mut card = Card::new(&self.card, &self.room);
+        let ahead = !card.taken();
+        let mut shot = self.shot(&request, &mut card, &events, &mut cancel).await;
+        if ahead && !card.taken() && shot.as_ref().is_err_and(is_game_failure) {
+            // Nobody asked for the second game, so the shot must not suffer from it.
+            let line = "The spare game failed. The shot is rendered again without one.";
+            emit(&events, RenderEvent::Log(line.into())).await;
+            tokio::select! {
+                () = card.take() => {}
+                () = cancelled(&mut cancel) => return Err(cancelled_error()),
             }
-        };
-        let (replay, encoder) = (start.replay_digest.clone(), start.encoder.clone());
-        let ending = warm.session.run(start, &events, &mut cancel, &self.config.timeouts).await;
-        warm.session.log.attach(None);
-        if ending.client_usable {
-            warm.replay = ending.result.is_ok().then_some(replay);
-            *slot = Some(warm);
-        } else {
-            warm.session.kill().await;
+            // The first game is still open and does the rest alone.
+            lock(&self.memory).block();
+            self.room.send_replace(false);
+            let _ = std::fs::remove_file(&request.output);
+            shot = self.shot(&request, &mut card, &events, &mut cancel).await;
+        } else if shot.as_ref().is_err_and(is_game_failure) && !lock(&self.places).is_empty() {
+            // The other game may have taken the memory that this one needed.
+            lock(&self.memory).block();
         }
-
-        let done = ending.result?;
+        let Shot { done, encoder, mut substitutions, version, startup_ms, usage } = shot?;
         check_output(&request.output, &done)?;
         if done.encoder != encoder {
             substitutions.push(format!("{} was used instead of {encoder}.", done.encoder));
@@ -241,9 +449,8 @@ impl Renderer for FlashbackRenderer {
             ));
         }
         guard.keep();
-        let version = slot.as_ref().map_or(FLASHBACK, |w| &w.session.hello.versions.flashback);
         Ok(RenderOutcome {
-            renderer_version: version.to_owned(),
+            renderer_version: version,
             encoder: done.encoder,
             substitutions,
             frames,
@@ -251,21 +458,33 @@ impl Renderer for FlashbackRenderer {
             scene: done.scene,
             timing: Timing {
                 startup_ms,
+                load_ms: done.timings.load_ms,
+                held_ms: done.timings.held_ms,
                 warmup_ms: done.timings.warmup_ms,
                 export_ms: done.timings.export_ms,
                 total_ms: Some(started.elapsed().as_millis() as u64),
                 ..Timing::default()
             },
+            usage,
         })
+    }
+
+    fn room(&self) -> watch::Receiver<bool> {
+        self.room.subscribe()
     }
 
     /// Waits for an active render, so cancel that one first.
     async fn shutdown(&self) -> Result<()> {
-        if let Some(warm) = self.warm.lock().await.take() {
-            warm.session.stop(&self.config.timeouts).await;
-        }
+        let _card = self.card.lock().await;
+        let idle: Vec<_> = lock(&self.idle).drain(..).collect();
+        join_all(idle.into_iter().map(|c| c.session.stop(&self.config.timeouts))).await;
         Ok(())
     }
+}
+
+/// Whether the game itself went wrong, not the shot.
+fn is_game_failure(error: &Error) -> bool {
+    matches!(error.code, ErrorCode::RendererCrashed | ErrorCode::Timeout)
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
@@ -420,7 +639,7 @@ fn check_versions(hello: &Hello, revision: &ProfileRevision) -> Result<()> {
 }
 
 /// Resolves the request against what this client can do.
-fn plan(request: &RenderRequest, warm: &Warm) -> Result<(StartJob, Vec<String>)> {
+fn plan(request: &RenderRequest, warm: &Client) -> Result<(StartJob, Vec<String>)> {
     let settings = &request.offer.manifest.settings;
     let export = request.offer.manifest.export(&request.revision.spec.export)?;
     let hello = &warm.session.hello;
@@ -474,6 +693,7 @@ fn plan(request: &RenderRequest, warm: &Warm) -> Result<(StartJob, Vec<String>)>
         files_path: std::path::absolute(&request.files)?,
         camera_track: settings.camera_track,
         scene,
+        hold: false,
     };
     Ok((start, substitutions))
 }

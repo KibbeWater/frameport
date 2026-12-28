@@ -335,6 +335,35 @@ def main() -> None:
         check(off < 1.5, f"the video is the same with a visible window, {off:.2f} off")
     frameport("settings", "set", "hide_game_window", "true")
 
+    # Two games: each shot is loaded while the one before it renders.
+    frameport("settings", "set", "spare_game", "on")
+    done = render(
+        "early",
+        shot("one-early", "a", scene={"actor_speed": 1, "retain_replay_cast": True}),
+        shot(
+            "two-early",
+            "b",
+            scene={"actor_speed": 0.5, "retain_replay_cast": False},
+            warmup_frames=35,
+        ),
+        shot("plain-early"),
+        shot("one-early-2", "a", scene={"actor_speed": 1, "retain_replay_cast": True}),
+    )
+    waited = {}
+    for name, job in done.items():
+        (work / f"job-{name}.json").write_text(json.dumps(job, indent=1))
+        check(
+            job["state"] == "completed", f"{name} is {job['state']}: {json.dumps(job.get('error'))}"
+        )
+        if job["state"] != "completed":
+            continue
+        waited[name] = json.loads((out / f"{name}.json").read_text())["timing"].get("held_ms")
+        alone, early = (frames(out / f"{n}.mp4") for n in (name.split("-")[0], name))
+        off = difference(early, alone) if early.shape == alone.shape else math.inf
+        check(off < 1.5, f"{name} is the same as without a second game, {off:.2f} off")
+    check(any(waited.values()), f"a loaded shot waited for the one before it: {waited}")
+    frameport("settings", "set", "spare_game", "off")
+
     shader = frameport(
         "assets", "import", Path(__file__).resolve().parent / "shaders", "--kind", "shader"
     )

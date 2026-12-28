@@ -191,6 +191,7 @@ pub fn worker_result(video: Digest) -> WorkerResult {
         files: Vec::new(),
         timing: Timing::default(),
         frames: None,
+        usage: None,
         log_bytes: 0,
     }
 }

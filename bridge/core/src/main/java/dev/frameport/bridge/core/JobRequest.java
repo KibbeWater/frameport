@@ -14,11 +14,13 @@ import java.nio.file.Path;
  * @param shaders whether a shader pack has to draw
  * @param files directory for files that go to the caller together with the video
  * @param cameraTrack whether to write the camera of every frame there
+ * @param hold whether to wait for {@code proceed} before the first frame
  */
 public record JobRequest(JobKey key, Path replay, String replayDigest, Path editorState, Path output, int startTick,
 		int endTick, int width, int height, double fps, int bitrate, Codec codec, String encoder, boolean audio,
 		boolean supersampling, CameraPose initialCamera, int warmupFrames, boolean transparent,
-		Double depthRange, boolean shaders, Path files, boolean cameraTrack, SceneRequest scene) {
+		Double depthRange, boolean shaders, Path files, boolean cameraTrack, SceneRequest scene,
+		boolean hold) {
 
 	private static final int MAX_TICK = Integer.MAX_VALUE;
 	private static final String MOV = ".mov";
@@ -67,7 +69,8 @@ public record JobRequest(JobKey key, Path replay, String replayDigest, Path edit
 					flag(json, "shaders"),
 					files,
 					cameraTrack,
-					SceneRequest.parse(Json.optional(json, "scene")));
+					SceneRequest.parse(Json.optional(json, "scene")),
+					flag(json, "hold"));
 		} catch (IllegalArgumentException e) {
 			throw new JobFailure(FailureCode.INVALID_REQUEST, "The request is not valid: " + e.getMessage() + ".");
 		}

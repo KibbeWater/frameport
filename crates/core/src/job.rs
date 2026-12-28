@@ -258,9 +258,32 @@ pub struct RenderReport {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<ExtraFile>,
     pub timing: Timing,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
     /// Name of the log next to the report.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub log: Option<String>,
+}
+
+/// How busy the rendering computer was during the export, all programs
+/// together. What could not be measured is absent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct Usage {
+    /// Average load of the busiest part of the graphics card.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu_percent: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu_memory_peak_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu_memory_bytes: Option<u64>,
+    /// Average load of all processor cores.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_percent: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_peak_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_bytes: Option<u64>,
 }
 
 /// Milliseconds spent in each stage. Unmeasured stages are `null`.
@@ -269,6 +292,13 @@ pub struct Timing {
     pub queued_ms: Option<u64>,
     pub transfer_ms: Option<u64>,
     pub startup_ms: Option<u64>,
+    /// Opening the replay, seeking, loading the world and staging the scene.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_ms: Option<u64>,
+    /// How long the loaded shot waited for the one before it. Only shots that
+    /// a spare game loaded ahead of time have this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_ms: Option<u64>,
     pub warmup_ms: Option<u64>,
     pub export_ms: Option<u64>,
     pub validation_ms: Option<u64>,

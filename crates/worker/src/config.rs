@@ -11,6 +11,8 @@ const GIB: u64 = 1 << 30;
 pub struct WorkerConfig {
     /// Isolated game directories.
     pub instances_dir: PathBuf,
+    /// Copies for the second game that loads the next shot.
+    pub spare_instances_dir: PathBuf,
     /// One private directory per attempt, on the same disk as `instances_dir`.
     pub jobs_dir: PathBuf,
     /// The launcher instance that provides Minecraft and worker-provided
@@ -35,6 +37,7 @@ impl WorkerConfig {
     pub fn new(home: &Path) -> Self {
         Self {
             instances_dir: home.join("instances"),
+            spare_instances_dir: home.join("instances-spare"),
             jobs_dir: home.join("jobs"),
             source_instance: None,
             limits: Limits::default(),

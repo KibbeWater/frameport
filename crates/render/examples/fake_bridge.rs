@@ -53,7 +53,12 @@ impl Bridge {
             output_bytes: bytes,
             frames,
             substitutions: Vec::new(),
-            timings: Some(BridgeTimings { load_ms: Some(1), warmup_ms: Some(2), export_ms: Some(3) }),
+            timings: Some(BridgeTimings {
+                load_ms: Some(1),
+                held_ms: None,
+                warmup_ms: Some(2),
+                export_ms: Some(3),
+            }),
             applied: None,
             scene: None,
         });
@@ -79,6 +84,9 @@ impl Bridge {
         self.send(&BridgeMessage::Accepted(key.clone()));
         self.progress(key, Phase::Loading, None);
         self.send(&BridgeMessage::Log { level: LogLevel::Info, message: "Loading the replay.".into() });
+        if start.hold && !self.hold(key) {
+            return;
+        }
         std::fs::write(&start.output_path, b"partial").unwrap();
         match self.mode.as_str() {
             "crash" => {
@@ -109,6 +117,13 @@ impl Bridge {
             }
             _ => {}
         }
+        if self.mode.contains("slow") || self.mode == "spare_crash" {
+            // Until the test has done what it wants to do meanwhile.
+            self.progress(key, Phase::Rendering, Some((0, FRAMES)));
+            while !std::path::Path::new(&start.output_path).with_extension("go").exists() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
         let total = if self.mode == "half_speed" { 2 * FRAMES } else { FRAMES };
         for done in [0, total / 2, total] {
             self.progress(key, Phase::Rendering, Some((done, total)));
@@ -122,6 +137,31 @@ impl Bridge {
         if self.mode == "exit_after_completion" {
             std::process::exit(0);
         }
+    }
+
+    /// Waits for the turn. `false` if the job is over instead.
+    fn hold(&mut self, key: &JobKey) -> bool {
+        if self.mode == "spare_crash" {
+            std::process::exit(134);
+        }
+        self.send(&BridgeMessage::Held(key.clone()));
+        note("held");
+        while let Some(message) = self.receive() {
+            match message {
+                HostMessage::Proceed(turn) => {
+                    assert_eq!(turn, *key);
+                    note("proceed");
+                    return true;
+                }
+                HostMessage::Cancel(key) => {
+                    self.send(&BridgeMessage::Cancelled(key));
+                    return false;
+                }
+                HostMessage::Ping { seq } => self.send(&BridgeMessage::Pong { seq }),
+                _ => std::process::exit(0),
+            }
+        }
+        std::process::exit(0);
     }
 
     /// Behaves like a provider that writes down what it was given.
@@ -266,7 +306,7 @@ fn main() {
                 note("rejected");
                 break;
             }
-            HostMessage::Welcome { .. } => {}
+            HostMessage::Welcome { .. } | HostMessage::Proceed(_) => {}
         }
     }
 }

@@ -7,7 +7,7 @@ import java.util.Locale;
 
 /** Builds the messages the bridge sends. */
 final class BridgeMessage {
-	static final int BRIDGE_VERSION = 2;
+	static final int BRIDGE_VERSION = 3;
 
 	private static final int MAX_LOG_CHARS = 8000;
 
@@ -56,6 +56,10 @@ final class BridgeMessage {
 		return message("accepted", key);
 	}
 
+	static JsonObject held(JobKey key) {
+		return message("held", key);
+	}
+
 	static JsonObject cancelled(JobKey key) {
 		return message("cancelled", key);
 	}
@@ -71,11 +75,12 @@ final class BridgeMessage {
 	}
 
 	static JsonObject completed(JobKey key, String encoder, long bytes, int frames, List<String> substitutions,
-			Long loadMs, Long warmupMs, Long exportMs, Applied applied, SceneReport scene) {
+			Long loadMs, Long heldMs, Long warmupMs, Long exportMs, Applied applied, SceneReport scene) {
 		JsonArray list = new JsonArray();
 		substitutions.forEach(list::add);
 		JsonObject timings = new JsonObject();
 		timings.addProperty("load_ms", loadMs);
+		timings.addProperty("held_ms", heldMs);
 		timings.addProperty("warmup_ms", warmupMs);
 		timings.addProperty("export_ms", exportMs);
 		JsonObject json = message("completed", key);

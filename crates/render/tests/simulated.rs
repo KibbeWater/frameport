@@ -22,6 +22,7 @@ fn request(dir: &Path, simulation: Option<Value>) -> RenderRequest {
         revision: revision("26.3"),
         inputs: BTreeMap::new(),
         instance_dir: dir.to_owned(),
+        spare_dir: None,
         job_dir: dir.to_owned(),
         output: dir.join("out.mp4"),
         files: dir.to_owned(),

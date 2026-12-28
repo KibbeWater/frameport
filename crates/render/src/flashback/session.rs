@@ -1,6 +1,9 @@
 //! One running game and the bridge connection into it.
 
-use super::REPLACE_BRIDGE;
+use super::{
+    REPLACE_BRIDGE,
+    card::{Card, Reach, Stage as Progressed},
+};
 use crate::{
     job::{cancelled, cancelled_error, emit},
     process::{LaunchSpec, ProcessTree},
@@ -47,6 +50,8 @@ pub struct Timeouts {
     pub shutdown: Duration,
     pub ping: Duration,
     pub silence: Duration,
+    /// Between two measurements during an export.
+    pub sample: Duration,
 }
 
 impl Default for Timeouts {
@@ -60,6 +65,7 @@ impl Default for Timeouts {
             shutdown: Duration::from_secs(15),
             ping: Duration::from_secs(15),
             silence: Duration::from_secs(60),
+            sample: Duration::from_secs(1),
         }
     }
 }
@@ -309,14 +315,22 @@ impl Session {
         Ok(Self { process, writer: connection.writer, shared, closed, log, hello })
     }
 
+    /// The game's process.
+    pub fn id(&self) -> Option<u32> {
+        self.process.id()
+    }
+
     pub fn is_alive(&self) -> bool {
         self.process.is_running() && !*self.closed.borrow()
     }
 
-    /// Runs one job to its end. Only messages for this attempt count.
+    /// Runs one job to its end. Only messages for this attempt count. A job
+    /// that starts with `hold` goes on once it has the `card`.
     pub async fn run(
         &mut self,
         start: StartJob,
+        card: &mut Card<'_>,
+        progressed: &Progressed,
         events: &mpsc::Sender<RenderEvent>,
         cancel: &mut watch::Receiver<bool>,
         timeouts: &Timeouts,
@@ -324,21 +338,28 @@ impl Session {
         let (tx, mut messages) = mpsc::unbounded_channel();
         let key = start.key.clone();
         *lock(&self.shared.active) = Some(Active { key: key.clone(), messages: tx });
-        let ending = self.drive(start, &key, &mut messages, events, cancel, timeouts).await;
+        let ending = self.drive(start, &key, &mut messages, card, progressed, events, cancel, timeouts).await;
         *lock(&self.shared.active) = None;
         ending
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn drive(
         &mut self,
         start: StartJob,
         key: &JobKey,
         messages: &mut mpsc::UnboundedReceiver<BridgeMessage>,
+        card: &mut Card<'_>,
+        progressed: &Progressed,
         events: &mpsc::Sender<RenderEvent>,
         cancel: &mut watch::Receiver<bool>,
         timeouts: &Timeouts,
     ) -> Ending {
         let lost = |error| Ending { result: Err(error), client_usable: false };
+        let mut holding = start.hold;
+        if !holding {
+            progressed.set(Reach::Turn);
+        }
         if write(&mut self.writer, &HostMessage::Start(Box::new(start))).await.is_err() {
             return lost(crashed(Stage::Render, "The bridge connection was lost."));
         }
@@ -366,9 +387,16 @@ impl Session {
                         }
                         accepted = true;
                         deadline = Instant::now() + timeouts.progress;
+                        if phase == Phase::Rendering {
+                            progressed.set(Reach::Exporting);
+                        }
                         for event in meter.update(phase, frames_done, frames_total) {
                             emit(events, event).await;
                         }
+                    }
+                    BridgeMessage::Held(_) => {
+                        let line = "The shot is loaded and waits for the one before it.";
+                        emit(events, RenderEvent::Log(line.into())).await;
                     }
                     other => if let Some(ending) = ending(other, cancelling) {
                         return ending;
@@ -379,6 +407,12 @@ impl Session {
                     deadline = Instant::now() + timeouts.cancel;
                     // If this fails, the closed connection ends the loop.
                     let _ = write(&mut self.writer, &HostMessage::Cancel(key.clone())).await;
+                }
+                () = card.take(), if holding && !cancelling => {
+                    holding = false;
+                    progressed.set(Reach::Turn);
+                    // As above.
+                    let _ = write(&mut self.writer, &HostMessage::Proceed(key.clone())).await;
                 }
                 () = ended(&mut closed) => {
                     // The last messages may have arrived just before the end.

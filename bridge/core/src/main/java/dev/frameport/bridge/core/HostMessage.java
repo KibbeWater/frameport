@@ -17,6 +17,10 @@ sealed interface HostMessage {
 	record Cancel(JobKey key) implements HostMessage {
 	}
 
+	/** Ends the wait of a job that was started with {@code hold}. */
+	record Proceed(JobKey key) implements HostMessage {
+	}
+
 	record Ping(long seq) implements HostMessage {
 	}
 
@@ -34,6 +38,7 @@ sealed interface HostMessage {
 			case "reject" -> new Reject(Json.string(json, "code"), Json.string(json, "message"));
 			case "start" -> new Start(JobKey.parse(json), json);
 			case "cancel" -> new Cancel(JobKey.parse(json));
+			case "proceed" -> new Proceed(JobKey.parse(json));
 			case "ping" -> new Ping(Json.integer(json, "seq", 0, Long.MAX_VALUE));
 			case "shutdown" -> new Shutdown();
 			default -> new Unknown(type);

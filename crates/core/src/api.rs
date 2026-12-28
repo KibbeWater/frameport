@@ -428,6 +428,8 @@ pub struct Settings {
     pub prevent_sleep_while_rendering: bool,
     /// Render without a visible game window. Only has an effect on Windows.
     pub hide_game_window: bool,
+    /// Load the next shot in a second game while the current one renders.
+    pub spare_game: SpareGame,
     pub discovery: bool,
     /// UDP port for peers. Zero picks one.
     pub listen_port: u16,
@@ -451,6 +453,7 @@ impl Default for Settings {
             notifications: true,
             prevent_sleep_while_rendering: true,
             hide_game_window: true,
+            spare_game: SpareGame::Automatic,
             discovery: true,
             listen_port: 0,
             update_channel: UpdateChannel::Stable,
@@ -459,6 +462,29 @@ impl Default for Settings {
             simulated_renderer: false,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SpareGame {
+    /// Measures each shot and starts a second game if there is room for it.
+    #[default]
+    Automatic,
+    /// Without looking at the free memory.
+    On,
+    Off,
+}
+
+/// This computer's parts, and what they are good for.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Hardware {
+    pub gpu: Option<String>,
+    pub gpu_memory_bytes: Option<u64>,
+    pub memory_bytes: Option<u64>,
+    /// The recommended setting.
+    pub spare_game: SpareGame,
+    /// Why, in one or two sentences.
+    pub advice: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
