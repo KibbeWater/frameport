@@ -1,0 +1,29 @@
+[workspace]
+members = ["protocol"]
+resolver = "3"
+
+[package]
+name = "frameport-coordinator"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+frameport-rendezvous = { path = "protocol" }
+tokio = { version = "1", features = ["macros","rt","net","time","io-util","sync","signal"] }
+tokio-tungstenite = "0.28"
+futures-util = {version = "0.3",features=["sink"]}
+ring = "0.17"
+serde_json = "1"
+hex = "0.4"
+blake3 = "1"
+
+[dev-dependencies]
+tokio = {version = "1",features=["test-util"]}
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1
+opt-level = "s"
