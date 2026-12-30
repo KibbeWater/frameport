@@ -11,8 +11,9 @@ const MIN_TEXT: usize = 6;
 /// Names that documentation and test data use for nobody in particular.
 const PLACEHOLDERS: &[&str] =
     &["alex", "me", "name", "runner", "shared", "someone", "user", "username", "you"];
-/// Reserved domains, and addresses that are not a person's.
-const PUBLIC_ADDRESSES: &str = r"(?i)(?:@(?:[a-z0-9-]+\.)*(?:example\.(?:com|net|org)|openssl\.org|example|invalid|test)|@users\.noreply\.github\.com|^git@github\.com)$";
+/// Reserved domains, and addresses that are not a person's. `e-szigno.hu`
+/// is a root authority's contact in the bundled Mozilla trust store.
+const PUBLIC_ADDRESSES: &str = r"(?i)(?:@(?:[a-z0-9-]+\.)*(?:example\.(?:com|net|org)|openssl\.org|e-szigno\.hu|example|invalid|test)|@users\.noreply\.github\.com|^git@github\.com)$";
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -203,6 +204,7 @@ mod tests {
             "/home/{name}, $HOME, GET /users/12",
             "someone@example.com, a@b.test, 1+bot@users.noreply.github.com",
             "git@github.com:owner/repo, sodium@0.9.1, icon@2x.png, @types/node",
+            "Microsec e-Szigno Root CA 2009 info@e-szigno.hu",
         ] {
             assert_eq!(kinds(fine), [""; 0], "{fine}");
         }

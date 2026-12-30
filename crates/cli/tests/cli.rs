@@ -513,9 +513,14 @@ async fn waiting_for_a_worker_ends_when_it_is_connected() {
     service.fake.respond_once("workers.list", Ok(workers(false)));
     service.fake.respond_once("workers.list", Ok(workers(true)));
     service.fake.respond("workers.list", Ok(workers(false)));
+    service.fake.respond("devices.connect", Ok(json!({})));
     let out = service.run(&["workers", "wait", "Desktop", "--json"]).await;
     assert_eq!((out.code, out.json()), (0, json!([entry("p2", "desktop", true)])));
-    assert_eq!(service.fake.requests().len(), 2);
+    // The worker is asked to connect while it is not.
+    let requests = serde_json::to_value(service.fake.requests()).unwrap();
+    let methods: Vec<_> = requests.as_array().unwrap().iter().map(|r| r["method"].clone()).collect();
+    assert_eq!(methods, [json!("workers.list"), json!("devices.connect"), json!("workers.list")]);
+    assert_eq!(requests[1]["params"]["peer_id"], json!("p2"));
 
     let out = service.run(&["workers", "wait", "p1", "--json"]).await;
     assert_eq!((out.code, &out.json()[0]["name"]), (0, &json!("studio")));
