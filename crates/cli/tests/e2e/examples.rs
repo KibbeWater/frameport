@@ -109,7 +109,11 @@ mod scripts {
         device.json(&["queue", "resume"]).await;
         let collected = run("./agent.sh collect").await.ok();
         let videos: Vec<_> = (1..=3).map(|n| format!("ready renders/sequence-00{n}-v1.mp4")).collect();
-        assert_eq!(collected.stdout, format!("{}\nfinished 3 of 3\n", videos.join("\n")));
+        // A video can be returned while the next shot renders, so the order may vary.
+        let mut lines: Vec<_> = collected.stdout.lines().map(str::to_owned).collect();
+        assert_eq!(lines.pop().as_deref(), Some("finished 3 of 3"), "{}", collected.stdout);
+        lines.sort();
+        assert_eq!(lines, videos);
         // Every shot was handled already.
         assert_eq!(run("./agent.sh collect").await.ok().stdout, "");
         assert_eq!(relay.methods(), ["submit_batch", "submit_batch", "watch", "watch"]);
