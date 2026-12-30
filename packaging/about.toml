@@ -20,3 +20,7 @@ targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc"]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
 private = { ignore = true }
+
+# Unmodified Mozilla root certificates, as in deny.toml.
+[webpki-roots]
+accepted = ["CDLA-Permissive-2.0"]
