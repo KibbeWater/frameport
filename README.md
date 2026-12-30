@@ -25,7 +25,7 @@ Frameport turns Minecraft [Flashback](https://modrinth.com/mod/flashback) replay
 
 Close your terminal or let your agent work on the next cut. The queue keeps running. You can follow each shot from the desktop app, the system tray or a single `watch` command.
 
-Builds from main also support [private internet pairing](docs/coordinator.md). Both devices need enrollment and a direct UDP path. The coordinator only introduces the devices. Your replays and footage travel directly between them.
+Frameport 1.0.3 and newer also support [private internet pairing](docs/coordinator.md). Both devices need enrollment and a direct UDP path. The coordinator only introduces the devices. Your replays and footage travel directly between them.
 
 ## Install
 

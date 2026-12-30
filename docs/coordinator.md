@@ -15,7 +15,7 @@
 
 ## Enroll two devices
 
-Use builds that include the trial. A CLI and a service from different releases may not understand the same requests.
+Use Frameport 1.0.3 or newer on both computers. A CLI and a service from different releases may not understand the same requests.
 
 1. On each computer run `frameport devices identity`. Give the two public IDs to the coordinator operator. Keep your pairing invitation private.
 2. The operator sets `ALLOWED_PEERS` on Railway to those comma-separated IDs and deploys the change. The service denies all devices with an empty list. Enrollment alone never grants worker access.
