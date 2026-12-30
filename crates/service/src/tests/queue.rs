@@ -138,13 +138,14 @@ async fn a_batch_keeps_its_good_shots_and_retries_the_failed_ones() {
     let ids: Vec<_> = batch.jobs.iter().map(|j| j.id.clone()).collect();
     assert_eq!(summary.completed, [ids[0].clone(), ids[2].clone()]);
     assert_eq!(summary.failed, [ids[1].clone()]);
-    // In batch order, one after the other.
-    let rendering: Vec<_> = events
+    // Sent in batch order, one after the other. Rendering is only recorded when
+    // the scheduler looks while it lasts, so a short render can skip it.
+    let sent: Vec<_> = events
         .iter()
-        .filter(|e| matches!(e.body, EventBody::JobState { state: JobState::Rendering, .. }))
+        .filter(|e| matches!(e.body, EventBody::JobState { state: JobState::Transferring, .. }))
         .map(|e| e.body.job_id().unwrap().clone())
         .collect();
-    assert_eq!(rendering, ids);
+    assert_eq!(sent, ids);
     let good = std::fs::metadata(desk.renders().join("a.mp4")).unwrap().modified().unwrap();
 
     let retried: Vec<Job> = desk.call(Request::BatchesRetryFailed { batch_id: batch_id.clone() }).await;
