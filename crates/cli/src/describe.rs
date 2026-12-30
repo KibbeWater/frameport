@@ -131,7 +131,7 @@ const COMMANDS: &[Meta] = &[
     meta("devices identity", &["devices.identity"], &[E::AuthorizationRequired]),
     Meta {
         constraints: &[
-            "Both devices need enrollment and internet pairing enabled.",
+            "Both devices need internet pairing enabled.",
             "Read the invitation from standard input. With --listen use the second output schema.",
         ],
         ..meta(

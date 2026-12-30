@@ -406,7 +406,7 @@ Output: one value with `--json`. Schema: `queue.resume`. Exit codes: 0, 1, 2, 12
 
 ## `frameport devices identity`
 
-Print this device's public ID for coordinator enrollment.
+Print this device's public ID.
 
 ```sh
 frameport devices identity [OPTIONS]
@@ -426,7 +426,7 @@ frameport devices internet [OPTIONS]
 | --- | --- | --- | --- | --- |
 | `--listen` | boolean | no |  | Publish an invitation on this worker. |
 
-Both devices need enrollment and internet pairing enabled. Read the invitation from standard input. With --listen use the second output schema.
+Both devices need internet pairing enabled. Read the invitation from standard input. With --listen use the second output schema.
 
 Output: one value with `--json`. Schema: `devices.pair_connect`, `devices.internet_listen`. Exit codes: 0, 1, 2, 3, 4, 5, 12.
 

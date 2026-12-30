@@ -41,7 +41,7 @@ enum Command {
     Dial(Client, Answer),
 }
 fn offline() -> Error {
-    unavailable("Could not reach the coordinator. Check the connection and device enrollment.")
+    unavailable("Could not reach the coordinator. Check the connection and the coordinator host.")
 }
 fn missing() -> Error {
     unavailable("The other device is unavailable or the invitation expired.")

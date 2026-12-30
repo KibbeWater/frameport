@@ -332,7 +332,7 @@ pub enum Queue {
 
 #[derive(Debug, Subcommand)]
 pub enum Devices {
-    /// Print this device's public ID for coordinator enrollment
+    /// Print this device's public ID
     Identity,
     /// Show an internet invitation or read one from standard input
     Internet {

@@ -1966,7 +1966,7 @@
       "type": "object"
     },
     {
-      "description": "Public ID for enrollment with a coordinator. -> `String`",
+      "description": "This device's public ID. -> `String`",
       "properties": {
         "method": {
           "const": "devices.identity",

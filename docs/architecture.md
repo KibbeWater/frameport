@@ -26,7 +26,7 @@ Python, MCP ───┘                 (controller) └─ QUIC (net) ─ work
 
 `apps/desktop` is the GPUI app. `bridge` is the Fabric mod that drives Flashback in the game.
 
-The [optional coordinator](coordinator.md) introduces enrolled devices across networks. Peer QUIC still carries every job and file.
+The [optional coordinator](coordinator.md) introduces devices across networks. Peer QUIC still carries every job and file.
 
 ## Rules that hold everywhere
 

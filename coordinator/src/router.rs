@@ -8,6 +8,8 @@ use std::{
 use tokio::{sync::mpsc, time::Instant};
 
 pub const CAP: usize = 64;
+/// Anyone can make a key, so a public address holds only a few sessions.
+pub const PER_IP: usize = 8;
 type Session = u64;
 struct Device {
     session: Session,
@@ -30,7 +32,8 @@ struct Attempt {
 pub struct Router {
     devices: Vec<Device>,
     pending: Vec<Attempt>,
-    // Key by verified identity so reconnecting does not refill the budget.
+    // Keyed by identity and by address, so neither reconnecting nor a fresh key
+    // refills the budget.
     rates: Vec<(String, Instant, u8)>,
     next: u64,
 }
@@ -43,7 +46,7 @@ impl Router {
         if let Some(old) = self.devices.iter().find(|d| d.id == id) {
             self.remove(old.session);
         }
-        if self.devices.len() >= CAP {
+        if self.devices.len() >= CAP || self.devices.iter().filter(|d| d.ip == ip).count() >= PER_IP {
             return None;
         }
         let session = self.number();
@@ -95,14 +98,17 @@ impl Router {
     }
     fn admit(&mut self, s: Session) -> bool {
         let Some(d) = self.device(s) else { return false };
-        let id = d.id.clone();
-        if let Some(r) = self.rates.iter_mut().find(|r| r.0 == id) {
-            if r.2 >= 10 {
-                return false;
+        let keys = [(d.id.clone(), 10), (d.ip.to_string(), 30)];
+        let used = |key: &str| self.rates.iter().find(|r| r.0 == key).map_or(0, |r| r.2);
+        if keys.iter().any(|(key, limit)| used(key) >= *limit) {
+            return false;
+        }
+        for (key, _) in keys {
+            if let Some(r) = self.rates.iter_mut().find(|r| r.0 == key) {
+                r.2 += 1;
+            } else {
+                self.rates.push((key, Instant::now() + Duration::from_secs(60), 1));
             }
-            r.2 += 1;
-        } else {
-            self.rates.push((id, Instant::now() + Duration::from_secs(60), 1));
         }
         true
     }

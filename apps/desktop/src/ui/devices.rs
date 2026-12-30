@@ -231,7 +231,7 @@ impl Render for Pairing {
                 show.push(copy_button("copy-enrollment", "Copy device ID", id.clone()).into_any_element());
             } else {
                 show.push(
-                    op_button("show-id", "Show ID for coordinator enrollment", &Op::Identity, cx)
+                    op_button("show-id", "Show device ID", &Op::Identity, cx)
                         .outline()
                         .on_click(|_, _, cx| app::call(cx, Op::Identity, Request::DevicesIdentity))
                         .into_any_element(),

@@ -438,7 +438,7 @@ impl Render for SettingsScreen {
                     switch(
                         "internet",
                         "Internet pairing",
-                        "Use the coordinator and Cloudflare STUN for enrolled devices. Shares public IP addresses.",
+                        "Use the coordinator and Cloudflare STUN for devices paired by internet invitation. Shares public IP addresses.",
                         s.internet,
                         |s,on|s.internet=on,
                         cx,

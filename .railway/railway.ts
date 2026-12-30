@@ -17,7 +17,7 @@ export default defineRailway(() => {
   });
 
   return project("Frameport", {
-    // Keep device enrollment and host overrides out of source control.
+    // Keep host overrides out of source control.
     variables: { managed: false },
     resources: [coordinator],
   });

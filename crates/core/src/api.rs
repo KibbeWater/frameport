@@ -145,7 +145,7 @@ pub enum Request {
     /// Shows a code here for the other device to enter. -> `PairingSession`
     #[serde(rename = "devices.pair_listen")]
     DevicesPairListen,
-    /// Public ID for enrollment with a coordinator. -> `String`
+    /// This device's public ID. -> `String`
     #[serde(rename = "devices.identity")]
     DevicesIdentity,
     /// Ask an internet worker to reconnect on demand. -> `Empty`

@@ -43,7 +43,7 @@ Then Frameport neither announces itself nor searches. Pairing by address still w
 
 ### Between paired devices
 
-Internet pairing is off by default. When enabled, it applies only to devices paired by invitation on the selected coordinator. The default service runs on Railway. Workers keep one secure WebSocket open while available. Controllers contact it for invitations, explicit connection requests and pending jobs. Devices send no pairing codes, replays or finished files to the coordinator. The operator keeps an enrollment list of public device IDs. Routing state is held in memory. Hosting providers may retain connection metadata.
+Internet pairing is off by default. When enabled, it applies only to devices paired by invitation on the selected coordinator. The default service runs on Railway. Workers keep one secure WebSocket open while available. Controllers contact it for invitations, explicit connection requests and pending jobs. Devices send no pairing codes, replays or finished files to the coordinator. Any device can connect to the coordinator, but it only introduces devices that hold a live invitation or are already paired. Routing state is held in memory. Hosting providers may retain connection metadata.
 
 All traffic uses QUIC with TLS 1.3. Both sides show their certificate, and only the certificates from the pairing are accepted.
 

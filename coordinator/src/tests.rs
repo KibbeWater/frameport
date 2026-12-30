@@ -1,6 +1,7 @@
 use super::*;
 use frameport_rendezvous::Client::*;
 use ring::signature::{Ed25519KeyPair, KeyPair};
+use router::PER_IP;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 fn test_key(seed: u8) -> (Ed25519KeyPair, String) {
@@ -29,11 +30,10 @@ async fn login(addr: std::net::SocketAddr, seed: u8) -> Socket {
     write(&mut ws, Authenticate { public_key: hex::encode(key.public_key()), signature }).await;
     ws
 }
-async fn start(n: u8) -> std::net::SocketAddr {
+async fn start() -> std::net::SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let allowed = (1..=n).map(|i| test_key(i).1).collect();
-    tokio::task::spawn_local(serve(listener, "example.org".into(), allowed));
+    tokio::task::spawn_local(serve(listener, "example.org".into()));
     addr
 }
 
@@ -41,14 +41,15 @@ async fn start(n: u8) -> std::net::SocketAddr {
 async fn authenticated_introduction_over_websockets() {
     LocalSet::new()
         .run_until(async {
-            let addr = start(2).await;
+            let addr = start().await;
             let mut http = TcpStream::connect(addr).await.unwrap();
             http.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
             let mut status = String::new();
             http.read_to_string(&mut status).await.unwrap();
             assert!(status.starts_with("HTTP/1.1 200"));
-            let mut bad = login(addr, 3).await;
-            assert!(!matches!(bad.next().await, Some(Ok(Message::Text(_)))));
+            // Any device with a valid signature may register.
+            let mut stranger = login(addr, 3).await;
+            assert!(matches!(read(&mut stranger).await, Server::Ready { .. }));
             let mut a = login(addr, 1).await;
             let mut b = login(addr, 2).await;
             assert!(matches!(read(&mut a).await, Server::Ready { .. }));
@@ -127,7 +128,7 @@ async fn replacement_expiry_cancellation_and_rate_limits() {
 async fn full_capacity_and_churn() {
     LocalSet::new()
         .run_until(async {
-            let addr = start(CAP as u8).await;
+            let addr = start().await;
             let mut sockets = vec![];
             for seed in 1..=CAP as u8 {
                 let mut socket = login(addr, seed).await;
@@ -176,4 +177,31 @@ async fn expired_invitations_and_slow_readers_release_their_slots() {
     tokio::time::advance(Duration::from_secs(61)).await;
     router.expire();
     assert!(router.deadline().is_none());
+}
+
+#[test]
+fn one_address_cannot_fill_the_service_or_reset_its_budget() {
+    let mut r = Router::default();
+    let ip = Ipv4Addr::new(11, 0, 0, 1);
+    let mut keep = vec![];
+    let sessions: Vec<_> = (0..PER_IP)
+        .map(|i| {
+            let (tx, rx) = mpsc::channel(64);
+            keep.push(rx);
+            r.register(format!("k{i}"), ip, tx).unwrap()
+        })
+        .collect();
+    let (tx, _rx) = mpsc::channel(2);
+    assert!(r.register("extra".into(), ip, tx.clone()).is_none());
+    assert!(r.register("other".into(), Ipv4Addr::new(11, 0, 0, 2), tx).is_some());
+    // Fresh keys from one address share its budget of 30 offers a minute.
+    let mut busy = 0;
+    for (n, s) in sessions.iter().cycle().take(40).enumerate() {
+        r.handle(*s, Connect { peer: "absent".into(), request: n as u64 });
+        let rx = &mut keep[n % PER_IP];
+        if matches!(rx.try_recv(), Ok(Server::Busy { .. })) {
+            busy += 1;
+        }
+    }
+    assert_eq!(busy, 10);
 }

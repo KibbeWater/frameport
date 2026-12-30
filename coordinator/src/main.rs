@@ -34,7 +34,6 @@ const SHORT: Duration = Duration::from_secs(5);
 
 struct State {
     host: String,
-    allowed: Vec<String>,
     routes: RefCell<Router>,
     changed: Notify,
     // At most 128 distinct sources can reserve slots during a minute.
@@ -146,9 +145,6 @@ async fn authenticate(tcp: TcpStream, state: &State) -> Option<(Socket, Ipv4Addr
         return None;
     };
     let id = identity(&state.host, &nonce, &public_key, &signature)?;
-    if !state.allowed.contains(&id) {
-        return None;
-    }
     Some((ws, ip, id))
 }
 
@@ -195,10 +191,9 @@ async fn connection(tcp: TcpStream, state: Rc<State>, permit: tokio::sync::Owned
     state.changed.notify_one();
 }
 
-async fn serve(listener: TcpListener, host: String, allowed: Vec<String>) -> io::Result<()> {
+async fn serve(listener: TcpListener, host: String) -> io::Result<()> {
     let state = Rc::new(State {
         host,
-        allowed,
         routes: RefCell::default(),
         changed: Notify::new(),
         sources: RefCell::default(),
@@ -225,20 +220,7 @@ async fn main() -> io::Result<()> {
         .or_else(|_| env::var("RAILWAY_PUBLIC_DOMAIN"))
         .expect("Set COORDINATOR_HOST");
     assert!(!host.is_empty() && host.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'.')));
-    let allowed: Vec<_> = env::var("ALLOWED_PEERS")
-        .unwrap_or_default()
-        .split([',', ' ', '\n', '\r'])
-        .filter(|p| !p.is_empty())
-        .map(String::from)
-        .collect();
-    assert!(
-        allowed.len() <= CAP
-            && allowed.iter().all(|p| p
-                .strip_prefix("peer_")
-                .is_some_and(|id| id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()))),
-        "Invalid ALLOWED_PEERS"
-    );
     let port = env::var("PORT").unwrap_or_else(|_| "8080".into()).parse::<u16>().expect("Invalid PORT");
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await?;
-    LocalSet::new().run_until(serve(listener, host, allowed)).await
+    LocalSet::new().run_until(serve(listener, host)).await
 }
