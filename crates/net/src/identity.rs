@@ -157,6 +157,26 @@ impl Identity {
     pub(crate) fn private_key(&self) -> PrivateKeyDer<'static> {
         PrivatePkcs8KeyDer::from(self.key.to_vec()).into()
     }
+
+    pub(crate) fn authenticate(&self, host: &str, nonce: &str) -> Result<frameport_rendezvous::Client> {
+        if nonce.len() != 64 || !nonce.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err(Error::invalid("Invalid coordinator challenge."));
+        }
+        let key = PrivatePkcs8KeyDer::from(self.key.as_slice());
+        let signer = rustls::crypto::aws_lc_rs::sign::any_eddsa_type(&key)
+            .map_err(|_| broken("could not be loaded"))?;
+        let signer = signer
+            .choose_scheme(&[rustls::SignatureScheme::ED25519])
+            .ok_or_else(|| broken("could not sign"))?;
+        let message = frameport_rendezvous::proof(host, nonce, self.peer_id.as_str());
+        let signature = signer.sign(&message).map_err(|_| broken("could not sign"))?;
+        let pair = KeyPair::from_pkcs8_der_and_sign_algo(&key, &PKCS_ED25519)
+            .map_err(|_| broken("could not be loaded"))?;
+        Ok(frameport_rendezvous::Client::Authenticate {
+            public_key: hex::encode(pair.public_key_raw()),
+            signature: hex::encode(signature),
+        })
+    }
 }
 
 fn broken(what: &str) -> Error {
@@ -172,6 +192,22 @@ pub(crate) fn peer_id_of(certificate: &CertificateDer<'_>) -> Result<PeerId, rus
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coordinator_uses_the_peer_certificate_identity() {
+        let device = Identity::generate().unwrap();
+        let nonce = "ef".repeat(32);
+        let frameport_rendezvous::Client::Authenticate { public_key, signature } =
+            device.authenticate("example.org", &nonce).unwrap()
+        else {
+            panic!()
+        };
+        let mut spki = hex::decode("302a300506032b6570032100").unwrap();
+        spki.extend(hex::decode(public_key).unwrap());
+        assert_eq!(device.peer_id().as_str(), format!("peer_{}", Digest::of(&spki).hex()));
+        assert_eq!(hex::decode(signature).unwrap().len(), 64);
+        assert!(device.authenticate("example.org", "wrong").is_err());
+    }
 
     #[test]
     fn identity_survives_a_restart() {

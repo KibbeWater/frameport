@@ -12,6 +12,10 @@ workspace = true
 
 [dependencies]
 frameport-core.workspace = true
+frameport-rendezvous = { path = "../../coordinator/protocol" }
+hex = "0.4"
+webpki-roots = "1"
+tokio-tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
 async-trait.workspace = true
 blake3.workspace = true
 bytes.workspace = true

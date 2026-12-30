@@ -115,7 +115,15 @@ impl Handler for Api {
 
             Request::DevicesList => reply(inner.devices().await?),
             Request::DevicesDiscover => reply(inner.discover().await?),
-            Request::DevicesPairListen => reply(inner.pair_listen().await?),
+            Request::DevicesPairListen => reply(inner.pair_listen(false).await?),
+            Request::DevicesInternetListen => reply(inner.pair_listen(true).await?),
+            Request::DevicesIdentity => reply(inner.public_id().await?),
+            Request::DevicesConnect { peer_id } => {
+                if let Some(remote) = inner.network.remote(&peer_id) {
+                    remote.request_connection();
+                }
+                reply(Empty {})
+            }
             Request::DevicesPairConnect { address, code } => {
                 reply(inner.pair_connect(&address, &code).await?)
             }
@@ -343,6 +351,19 @@ impl Inner {
 }
 
 fn check_settings(settings: &Settings) -> Result<()> {
+    let host = &settings.coordinator_host;
+    if !host.is_empty()
+        && (host.len() > 253
+            || host.split('.').any(|label| {
+                label.is_empty()
+                    || label.len() > 63
+                    || label.starts_with('-')
+                    || label.ends_with('-')
+                    || !label.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+            }))
+    {
+        return Err(Error::invalid("Use a lowercase coordinator DNS name without a scheme, port or path."));
+    }
     let name = &settings.device_name;
     if name.trim().is_empty() || name.chars().count() > MAX_NAME_CHARS || name.chars().any(char::is_control) {
         return Err(Error::invalid("The device name must be 1 to 64 printable characters."));

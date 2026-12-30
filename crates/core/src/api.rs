@@ -145,6 +145,15 @@ pub enum Request {
     /// Shows a code here for the other device to enter. -> `PairingSession`
     #[serde(rename = "devices.pair_listen")]
     DevicesPairListen,
+    /// Public ID for enrollment with a coordinator. -> `String`
+    #[serde(rename = "devices.identity")]
+    DevicesIdentity,
+    /// Ask an internet worker to reconnect on demand. -> `Empty`
+    #[serde(rename = "devices.connect")]
+    DevicesConnect { peer_id: PeerId },
+    /// Publish an invitation on the configured coordinator. -> `PairingSession`
+    #[serde(rename = "devices.internet_listen")]
+    DevicesInternetListen,
     /// Uses the code shown on the other device. -> `PeerRecord`
     #[serde(rename = "devices.pair_connect")]
     DevicesPairConnect { address: String, code: String },
@@ -434,6 +443,10 @@ pub struct Settings {
     /// Load the next shot in a second game while the current one renders.
     pub spare_game: SpareGame,
     pub discovery: bool,
+    /// Opt in to coordinator introductions for internet pairings only.
+    pub internet: bool,
+    /// DNS name only. Empty selects the bundled coordinator.
+    pub coordinator_host: String,
     /// UDP port for peers. Zero picks one.
     pub listen_port: u16,
     pub update_channel: UpdateChannel,
@@ -458,6 +471,8 @@ impl Default for Settings {
             hide_game_window: true,
             spare_game: SpareGame::Automatic,
             discovery: true,
+            internet: false,
+            coordinator_host: String::new(),
             listen_port: 0,
             update_channel: UpdateChannel::Stable,
             automatic_updates: true,
@@ -535,6 +550,7 @@ pub fn result_schemas() -> Vec<(&'static str, schemars::Schema)> {
         "batches.retry_failed" => Vec<Job>, "jobs.fetch" => Artifacts,
         "jobs.logs" => Vec<AttemptLog>, "queue.pause" => Status, "queue.resume" => Status,
         "devices.list" => Vec<PeerRecord>, "devices.discover" => Discovery,
+        "devices.identity"=>String, "devices.internet_listen"=>PairingSession, "devices.connect"=>Empty,
         "devices.pair_listen" => PairingSession, "devices.pair_connect" => PeerRecord,
         "devices.pair_cancel" => Empty, "devices.revoke" => Empty,
         "devices.set_permissions" => PeerRecord, "approvals.list" => Vec<Approval>,

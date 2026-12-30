@@ -36,8 +36,13 @@ impl Db {
 
     /// Saves a new pairing and announces it.
     pub fn pair_peer(&self, new: &PeerRecord) -> Result<(PeerRecord, Event)> {
+        self.pair_with_coordinator(new, None)
+    }
+
+    pub fn pair_with_coordinator(&self, new: &PeerRecord, host: Option<&str>) -> Result<(PeerRecord, Event)> {
         self.write(|tx| {
             save(tx, new)?;
+            crate::db::put_value(tx, &format!("coordinator/{}", new.id), &host)?;
             let paired = EventBody::DevicePaired { peer_id: new.id.clone(), name: new.name.clone() };
             Ok((peer(tx, &new.id)?, append(tx, paired)?))
         })
@@ -99,6 +104,7 @@ impl Db {
             peer(tx, id)?;
             let mut events = Vec::from_iter(set_connected(tx, id, false)?);
             tx.execute("UPDATE peers SET revoked = 1 WHERE id = ?1", [id.as_str()])?;
+            crate::db::put_value(tx, &format!("coordinator/{id}"), &Option::<String>::None)?;
             forget_worker_revisions(tx, id.as_str(), 0)?;
             let pending = tx
                 .prepare("SELECT id FROM approvals WHERE caller = ?1 AND granted IS NULL ORDER BY seq")?

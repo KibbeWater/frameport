@@ -113,6 +113,8 @@ pub struct ConnectionEvent {
 pub struct Node(pub(crate) Arc<Inner>);
 
 pub(crate) struct Inner {
+    pub udp: Arc<crate::stun::Socket>,
+    pub internet: crate::internet::Internet,
     pub endpoint: Endpoint,
     pub identity: Identity,
     pub directory: Arc<dyn PeerDirectory>,
@@ -143,13 +145,16 @@ impl Node {
             tls::server_config(&identity, Policy::Trusted(directory.clone()), &[ALPN_PEER], &config)?;
         let pairing_tls =
             Arc::new(tls::server_config(&identity, Policy::AnyKey, &[ALPN_PEER, ALPN_PAIR], &config)?);
-        let endpoint = Endpoint::new(
+        let udp = crate::stun::Socket::new(open_socket(config.listen)?)?;
+        let endpoint = Endpoint::new_with_abstract_socket(
             quinn::EndpointConfig::default(),
             Some(normal),
-            open_socket(config.listen)?,
+            udp.clone(),
             Arc::new(quinn::TokioRuntime),
         )?;
         let inner = Arc::new(Inner {
+            udp,
+            internet: Default::default(),
             endpoint: endpoint.clone(),
             identity,
             directory,
@@ -219,13 +224,14 @@ impl Node {
 
     /// Closes everything and tells the peers. Pending calls fail as unavailable.
     pub async fn shutdown(&self) {
+        self.0.internet.stop();
         self.0.pairing.cancel();
         self.0.endpoint.close(wire::CLOSE_DONE, b"");
         let _ = timeout(Duration::from_secs(2), self.0.endpoint.wait_idle()).await;
     }
 }
 
-fn open_socket(listen: SocketAddr) -> Result<std::net::UdpSocket> {
+pub(crate) fn open_socket(listen: SocketAddr) -> Result<std::net::UdpSocket> {
     let bind = |address: SocketAddr| -> std::io::Result<std::net::UdpSocket> {
         let socket = Socket::new(Domain::for_address(address), Type::DGRAM, Some(Protocol::UDP))?;
         if address.is_ipv6() {

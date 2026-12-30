@@ -150,3 +150,30 @@ async fn full_capacity_and_churn() {
     }
     assert!(r.deadline().is_none());
 }
+
+#[tokio::test(start_paused = true)]
+async fn expired_invitations_and_slow_readers_release_their_slots() {
+    let mut router = Router::default();
+    let (a, mut rx) = mpsc::channel(2);
+    let caller = router.register("caller".into(), Ipv4Addr::LOCALHOST, a).unwrap();
+    let (b, mut stalled) = mpsc::channel(2);
+    let listener = router.register("worker".into(), Ipv4Addr::LOCALHOST, b).unwrap();
+    let invitation = "ab".repeat(16);
+    router.handle(listener, Publish { invitation: invitation.clone(), seconds: 2 });
+    tokio::time::advance(Duration::from_secs(3)).await;
+    router.handle(caller, Join { invitation, request: 1 });
+    assert!(matches!(rx.try_recv(), Ok(Server::Unavailable { request: 1 })));
+    // The undrained publication and first offer fill the worker's queue.
+    for request in 2..=3 {
+        router.handle(caller, Connect { peer: "worker".into(), request });
+    }
+    assert!(stalled.is_closed());
+    assert!(matches!(stalled.try_recv(), Ok(Server::Published { .. })));
+    for _ in 0..2 {
+        assert!(matches!(rx.try_recv(), Ok(Server::Unavailable { .. })));
+    }
+    assert!(!router.handle(listener, Withdraw));
+    tokio::time::advance(Duration::from_secs(61)).await;
+    router.expire();
+    assert!(router.deadline().is_none());
+}

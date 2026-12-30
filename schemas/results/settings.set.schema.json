@@ -83,6 +83,11 @@
       "minimum": 0,
       "type": "integer"
     },
+    "coordinator_host": {
+      "default": "",
+      "description": "DNS name only. Empty selects the bundled coordinator.",
+      "type": "string"
+    },
     "device_name": {
       "default": "Frameport",
       "type": "string"
@@ -114,6 +119,11 @@
       "format": "uint64",
       "minimum": 0,
       "type": "integer"
+    },
+    "internet": {
+      "default": false,
+      "description": "Opt in to coordinator introductions for internet pairings only.",
+      "type": "boolean"
     },
     "launch_at_login": {
       "default": true,

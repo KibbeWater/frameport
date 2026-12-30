@@ -24,7 +24,10 @@ use rand::Rng;
 use serde::de::DeserializeOwned;
 use std::{
     pin::pin,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::{
@@ -52,6 +55,9 @@ pub struct RemoteWorker {
 }
 
 struct Shared {
+    internet: AtomicBool,
+    needed: AtomicBool,
+    requested: AtomicBool,
     node: Arc<Inner>,
     peer: PeerId,
     tls: quinn::ClientConfig,
@@ -73,6 +79,9 @@ impl Node {
     ) -> Result<RemoteWorker> {
         let policy = Policy::Exactly(peer.clone(), self.0.directory.clone());
         let shared = Arc::new(Shared {
+            internet: AtomicBool::new(false),
+            needed: AtomicBool::new(false),
+            requested: AtomicBool::new(false),
             tls: tls::client_config(&self.0.identity, policy, ALPN_PEER, &self.0.config)?,
             node: self.0.clone(),
             peer,
@@ -171,18 +180,39 @@ impl Shared {
             found.retain(|a| !hints.contains(a));
             self.node.dial(&found, self.tls.clone()).await
         };
-        let connection = match select(pin!(known), pin!(others)).await {
-            Either::Left((Ok(connection), _)) | Either::Right((Ok(connection), _)) => connection,
-            // The error about the usual address helps more.
-            Either::Left((Err(e), others)) => others.await.map_err(|_| e)?,
-            Either::Right((Err(_), known)) => known.await?,
+        let local = async {
+            match select(pin!(known), pin!(others)).await {
+                Either::Left((Ok(connection), _)) | Either::Right((Ok(connection), _)) => Ok(connection),
+                // The error about the usual address helps more.
+                Either::Left((Err(e), others)) => others.await.map_err(|_| e),
+                Either::Right((Err(_), known)) => known.await,
+            }
+        };
+        let connection = if self.internet.load(Ordering::Acquire)
+            && (self.requested.swap(false, Ordering::AcqRel) || self.needed.load(Ordering::Acquire))
+        {
+            let internet = async {
+                sleep(HEAD_START).await;
+                let address = self.node.internet.connect(&self.peer).await?;
+                self.node.trust(&self.peer)?;
+                self.node.dial(&[address], self.tls.clone()).await
+            };
+            match select(pin!(local), pin!(internet)).await {
+                Either::Left((Ok(c), _)) | Either::Right((Ok(c), _)) => c,
+                Either::Left((Err(_), remaining)) => remaining.await?,
+                Either::Right((Err(e), remaining)) => remaining.await.map_err(|_| e)?,
+            }
+        } else {
+            local.await?
         };
         timeout(self.node.config.connect_timeout, self.greet(&connection))
             .await
             .unwrap_or_else(|_| Err(unavailable("The other device did not answer in time.")))
             .inspect_err(|_| connection.close(wire::CLOSE_PROTOCOL, b""))?;
         self.node.track(&self.peer, Link::Worker, &connection)?;
-        self.add_hint(show_address(connection.remote_address()));
+        if !self.internet.load(Ordering::Acquire) {
+            self.add_hint(show_address(connection.remote_address()));
+        }
         Ok(connection)
     }
 
@@ -204,6 +234,28 @@ impl Shared {
 }
 
 impl RemoteWorker {
+    pub fn enable_internet(&self, enabled: bool) {
+        self.shared.internet.store(enabled, Ordering::Release);
+        if !enabled {
+            self.shared.requested.store(false, Ordering::Release);
+        }
+    }
+
+    pub fn request_connection(&self) {
+        if !self.is_connected() && self.shared.internet.load(Ordering::Acquire) {
+            self.shared.requested.store(true, Ordering::Release);
+            self.shared.wake.notify_one();
+        }
+    }
+
+    pub fn set_pending_jobs(&self, needed: bool) {
+        if !self.shared.needed.swap(needed, Ordering::AcqRel)
+            && needed
+            && self.shared.internet.load(Ordering::Acquire)
+        {
+            self.shared.wake.notify_one();
+        }
+    }
     pub fn peer_id(&self) -> &PeerId {
         &self.shared.peer
     }

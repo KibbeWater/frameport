@@ -1,6 +1,6 @@
 # Security and privacy
 
-Frameport has no accounts, no cloud service and no telemetry. This page lists everything that leaves your computer, and how the parts are protected.
+Frameport has no accounts or client telemetry. The optional [internet pairing trial](coordinator.md) uses a hosted coordinator. This page lists what leaves your computer and how the parts are protected.
 
 ## What is sent
 
@@ -8,6 +8,8 @@ Frameport has no accounts, no cloud service and no telemetry. This page lists ev
 | --- | --- | --- |
 | Discovery is on and Frameport uses the network | Everyone in the local network | A random name, the port, the addresses and the protocol versions |
 | You pair a device | That device | Device name, roles and public certificate |
+| You use internet pairing | Selected coordinator and its hosting provider | Public IP, device ID, public key, challenge response, invitation ID, UDP port, timing and which devices request contact |
+| Both devices agree to an introduction | Cloudflare STUN | Public IP and UDP port, request timing and a random transaction ID |
 | You render on a paired worker | That worker | The shot, its input files, the profile and its files |
 | A paired device is connected | That device | Platform, Frameport version, free space, renderers, permissions, progress, reports and logs |
 | You use `frameport catalog` | Modrinth | The search text or project IDs, and the Minecraft version |
@@ -40,6 +42,8 @@ frameport settings set discovery false
 Then Frameport neither announces itself nor searches. Pairing by address still works.
 
 ### Between paired devices
+
+Internet pairing is off by default. When enabled, it applies only to devices paired by invitation on the selected coordinator. The default service runs on Railway. Workers keep one secure WebSocket open while available. Controllers contact it for invitations, explicit connection requests and pending jobs. Devices send no pairing codes, replays or finished files to the coordinator. The operator keeps an enrollment list of public device IDs. Routing state is held in memory. Hosting providers may retain connection metadata.
 
 All traffic uses QUIC with TLS 1.3. Both sides show their certificate, and only the certificates from the pairing are accepted.
 

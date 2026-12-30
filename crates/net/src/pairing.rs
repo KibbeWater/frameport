@@ -76,6 +76,8 @@ fn failed(message: impl Into<String>) -> Error {
 pub(crate) struct Slot(Mutex<Option<Session>>);
 
 struct Session {
+    invitation: Option<String>,
+    expected: Option<PeerId>,
     /// Tells this code apart from a later one.
     id: u64,
     code: String,
@@ -117,11 +119,30 @@ impl Slot {
 
     /// Counts the guess before it is made, so parallel or abandoned exchanges
     /// cannot add guesses.
-    fn begin(&self) -> Option<Attempt> {
+    fn begin(&self, peer: &PeerId) -> Option<Attempt> {
         let mut slot = self.0.lock().unwrap();
         let session = slot.as_mut().filter(|s| s.expires > Instant::now() && s.attempts_left > 0)?;
+        if session.invitation.is_some() && session.expected.as_ref() != Some(peer) {
+            return None;
+        }
         session.attempts_left -= 1;
         Some(Attempt { id: session.id, code: session.code.clone(), left: session.attempts_left })
+    }
+
+    pub(crate) fn invitation(&self) -> Option<String> {
+        self.0.lock().unwrap().as_ref().filter(|s| s.expires > Instant::now())?.invitation.clone()
+    }
+
+    pub(crate) fn expect(&self, invitation: &str, peer: PeerId) -> bool {
+        let mut slot = self.0.lock().unwrap();
+        let Some(s) = slot
+            .as_mut()
+            .filter(|s| s.invitation.as_deref() == Some(invitation) && s.expires > Instant::now())
+        else {
+            return false;
+        };
+        s.expected = Some(peer);
+        true
     }
 
     /// Ends the session after its last attempt failed.
@@ -196,6 +217,10 @@ impl Drop for PendingPairing {
 impl Node {
     /// Creates a code to show on this device. Replaces any earlier code.
     pub fn pair_listen(&self, card: DeviceCard) -> Result<PendingPairing> {
+        self.listen_for(card, None)
+    }
+
+    pub(crate) fn listen_for(&self, card: DeviceCard, invitation: Option<String>) -> Result<PendingPairing> {
         let mut rng = rand::rng();
         let digits: String = (0..CODE_DIGITS).map(|_| char::from(b'0' + rng.random_range(0..10u8))).collect();
         let id = rng.random();
@@ -203,6 +228,8 @@ impl Node {
         let (tx, outcome) = oneshot::channel();
         let addresses = self.addresses()?;
         self.0.pairing.open(Session {
+            invitation,
+            expected: None,
             id,
             code: digits.clone(),
             card,
@@ -245,7 +272,16 @@ impl Node {
             return Err(Error::invalid(format!("A pairing code has {CODE_DIGITS} digits.")));
         }
         let tls = tls::client_config(&self.0.identity, Policy::AnyKey, ALPN_PAIR, &self.0.config)?;
-        let connection = self.0.dial(&[address.to_owned()], tls).await?;
+        let connection = if let Some(id) = address.strip_prefix("fp1-") {
+            let (peer, addr) = self.0.internet.join(id).await?;
+            let conn = self.0.dial(&[addr], tls).await?;
+            if remote_identity(&conn)?.0 != peer {
+                return Err(failed("The introduced device did not match."));
+            }
+            conn
+        } else {
+            self.0.dial(&[address.to_owned()], tls).await?
+        };
         let result = timeout(EXCHANGE_TIMEOUT, self.initiate(&connection, &code, card))
             .await
             .unwrap_or_else(|_| Err(failed("The other device did not finish pairing in time.")));
@@ -346,7 +382,7 @@ async fn verify_and_swap(
 ) -> Result<()> {
     let their_share: Vec<u8> = wire::read(recv, MAX_MESSAGE).await?;
     let guess =
-        Guess { attempt: inner.pairing.begin().ok_or_else(wire::no_code_shown)?, slot: &inner.pairing };
+        Guess { attempt: inner.pairing.begin(&peer).ok_or_else(wire::no_code_shown)?, slot: &inner.pairing };
     let (_, certificate) = remote_identity(connection)?;
     let binding = Binding::new(connection, &certificate, inner.identity.certificate())?;
     let (exchange, share) = Spake2::<Ed25519Group>::start_b(

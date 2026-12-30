@@ -2,7 +2,7 @@
 
 Pairing connects two of your computers. One sends shots, the other one renders them. In Frameport's words, one has the controller role and the other one the worker role. A computer can have both.
 
-Both need Frameport, and they must reach each other over UDP in a local network or a VPN. There is no relay on the internet. [Compatibility](compatibility.md) says what has been tested.
+Both need Frameport and a direct UDP path. Use a local network or VPN, or try [internet pairing](coordinator.md) with two enrolled devices. There is no relay. [Compatibility](compatibility.md) says what has been tested.
 
 ## Pair two computers
 

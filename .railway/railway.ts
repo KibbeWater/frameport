@@ -4,12 +4,12 @@ export default defineRailway(() => {
   const coordinator = service("coordinator", {
     source: github("KibbeWater/frameport", { branch: "main" }),
     root: "/coordinator",
-    build: { builder: "DOCKERFILE", watchPatterns: ["/coordinator/**"] },
+    // Railway detects the Dockerfile at the service root.
+    build: { watchPatterns: ["/coordinator/**"] },
     deploy: {
       healthcheckPath: "/healthz",
       healthcheckTimeout: 60,
       sleepApplication: true,
-      restartPolicyType: "ON_FAILURE",
       restartPolicyMaxRetries: 3,
       limitOverride: { containers: { memoryBytes: 64 * 1024 * 1024 } },
     },

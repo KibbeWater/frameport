@@ -752,7 +752,9 @@ impl Handler for DemoHandler {
                 }],
                 problems: vec![],
             }),
-            R::DevicesPairListen => value(PairingSession {
+            R::DevicesIdentity => value("peer_demo"),
+            R::DevicesConnect { .. } => value(json!({})),
+            R::DevicesInternetListen | R::DevicesPairListen => value(PairingSession {
                 code: "482-913-057".into(),
                 expires_at: Timestamp::from_unix_millis(now_ms() + 120_000),
                 addresses: vec!["192.0.2.5:47800".into()],

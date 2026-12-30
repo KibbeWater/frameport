@@ -58,11 +58,18 @@ pub async fn workers(session: &Session, command: args::Workers) -> Result<Reply>
 /// is reported once, maybe before it can be used as a worker.
 async fn wait_for_worker(session: &Session, name: &str) -> Result<WorkerEntry> {
     let client = session.client().await?;
+    let mut ask = std::time::Instant::now();
     loop {
         let workers: Vec<WorkerEntry> = client.call(Request::WorkersList).await?;
         let entry = find_worker(workers, name)?;
         if entry.connected {
             return Ok(entry);
+        }
+        if let WorkerTarget::Peer(peer_id) = entry.target
+            && std::time::Instant::now() >= ask
+        {
+            let _: Empty = client.call(Request::DevicesConnect { peer_id }).await?;
+            ask = std::time::Instant::now() + Duration::from_secs(30);
         }
         sleep(Duration::from_millis(500)).await;
     }
@@ -334,6 +341,33 @@ pub async fn devices(session: &Session, command: args::Devices) -> Result<Reply>
     use args::Devices as D;
     let client = session.client().await?;
     match command {
+        D::Identity => {
+            let id: String = client.call(Request::DevicesIdentity).await?;
+            Reply::new(&id, id.clone())
+        }
+        D::Internet { listen: true } => {
+            let invitation: PairingSession = client.call(Request::DevicesInternetListen).await?;
+            Reply::new(
+                &invitation,
+                format!(
+                    "{}:{}\nExpires at {}",
+                    invitation.addresses[0], invitation.code, invitation.expires_at.0
+                ),
+            )
+        }
+        D::Internet { listen: false } => {
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line)?;
+            let (address, code) = line
+                .trim()
+                .split_once(':')
+                .filter(|(a, _)| a.starts_with("fp1-"))
+                .ok_or_else(|| Error::invalid("Paste a complete internet invitation."))?;
+            let device: PeerRecord = client
+                .call(Request::DevicesPairConnect { address: address.into(), code: code.into() })
+                .await?;
+            Reply::new(&device, format!("Paired with {} ({}).", device.name, device.id))
+        }
         D::List => {
             let devices: Vec<PeerRecord> = client.call(Request::DevicesList).await?;
             Reply::new(&devices, text::devices(&devices))

@@ -63,8 +63,8 @@ impl State {
             let deadline = self.routes.borrow().deadline();
             match deadline {
                 Some(at) => tokio::select! {
-                    _=sleep_until(at)=>self.routes.borrow_mut().expire(),
-                    _=self.changed.notified()=>{}
+                    _ = sleep_until(at) => self.routes.borrow_mut().expire(),
+                    _ = self.changed.notified() => {}
                 },
                 None => self.changed.notified().await,
             }
@@ -163,26 +163,29 @@ async fn connection(tcp: TcpStream, state: Rc<State>, permit: tokio::sync::Owned
         let mut messages = 0;
         loop {
             tokio::select! {
-                _=sleep_until(idle)=>break,
-                msg=rx.recv()=>{
-                    let Some(msg)=msg else{break};
-                    if send(&mut ws,&msg).await.is_none(){break}
+                _ = sleep_until(idle) => break,
+                msg = rx.recv() => {
+                    let Some(msg) = msg else { break };
+                    if send(&mut ws, &msg).await.is_none() { break }
                 }
-                event=ws.next()=>{
-                    if window.elapsed()>=Duration::from_secs(1){window=Instant::now();messages=0;}
-                    messages+=1;
-                    if messages>24{break}
-                    idle=Instant::now()+Duration::from_secs(180);
-                    match event{
-                        Some(Ok(Message::Ping(_)))=>{
-                            if !matches!(timeout(SHORT,ws.flush()).await,Ok(Ok(()))){break}
+                event = ws.next() => {
+                    if window.elapsed() >= Duration::from_secs(1) {
+                        window = Instant::now();
+                        messages = 0;
+                    }
+                    messages += 1;
+                    if messages > 24 { break }
+                    idle = Instant::now() + Duration::from_secs(180);
+                    match event {
+                        Some(Ok(Message::Ping(_))) => {
+                            if !matches!(timeout(SHORT, ws.flush()).await, Ok(Ok(()))) { break }
                         }
-                        Some(Ok(Message::Text(data)))=>{
-                            let Ok(msg)=serde_json::from_str(&data) else{break};
-                            if !state.routes.borrow_mut().handle(s,msg){break}
+                        Some(Ok(Message::Text(data))) => {
+                            let Ok(msg) = serde_json::from_str(&data) else { break };
+                            if !state.routes.borrow_mut().handle(s, msg) { break }
                             state.changed.notify_one();
                         }
-                        _=>break,
+                        _ => break,
                     }
                 }
             }

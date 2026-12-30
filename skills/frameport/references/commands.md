@@ -404,6 +404,32 @@ frameport queue resume [OPTIONS]
 
 Output: one value with `--json`. Schema: `queue.resume`. Exit codes: 0, 1, 2, 12.
 
+## `frameport devices identity`
+
+Print this device's public ID for coordinator enrollment.
+
+```sh
+frameport devices identity [OPTIONS]
+```
+
+Output: one value with `--json`. Schema: `devices.identity`. Exit codes: 0, 1, 2, 4, 12.
+
+## `frameport devices internet`
+
+Show an internet invitation or read one from standard input.
+
+```sh
+frameport devices internet [OPTIONS]
+```
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--listen` | boolean | no |  | Publish an invitation on this worker. |
+
+Both devices need enrollment and internet pairing enabled. Read the invitation from standard input. With --listen use the second output schema.
+
+Output: one value with `--json`. Schema: `devices.pair_connect`, `devices.internet_listen`. Exit codes: 0, 1, 2, 3, 4, 5, 12.
+
 ## `frameport devices list`
 
 List paired devices and their permissions.

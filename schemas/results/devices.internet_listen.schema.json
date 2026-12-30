@@ -1,0 +1,31 @@
+{
+  "$defs": {
+    "Timestamp": {
+      "description": "Wall-clock timestamp in RFC 3339 form, UTC.",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "addresses": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "code": {
+      "description": "Short-lived and single use.",
+      "type": "string"
+    },
+    "expires_at": {
+      "$ref": "#/$defs/Timestamp"
+    }
+  },
+  "required": [
+    "code",
+    "expires_at",
+    "addresses"
+  ],
+  "title": "PairingSession",
+  "type": "object"
+}

@@ -324,6 +324,11 @@ impl Inner {
     /// before always go on.
     async fn next(&self, target: &WorkerTarget, connected: bool, busy: &[JobId]) -> Result<Next> {
         let jobs = self.settle_queue(target, connected).await?;
+        if let WorkerTarget::Peer(id) = target
+            && let Some(remote) = self.network.remote(id)
+        {
+            remote.set_pending_jobs(jobs.iter().any(|j| j.state != JobState::Paused));
+        }
         let mut next = Next::default();
         for job in jobs.iter().filter(|j| j.state.is_active() && !busy.contains(&j.id)) {
             if connected {

@@ -817,6 +817,11 @@
           "minimum": 0,
           "type": "integer"
         },
+        "coordinator_host": {
+          "default": "",
+          "description": "DNS name only. Empty selects the bundled coordinator.",
+          "type": "string"
+        },
         "device_name": {
           "default": "Frameport",
           "type": "string"
@@ -848,6 +853,11 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "internet": {
+          "default": false,
+          "description": "Opt in to coordinator introductions for internet pairings only.",
+          "type": "boolean"
         },
         "launch_at_login": {
           "default": true,
@@ -1947,6 +1957,57 @@
       "properties": {
         "method": {
           "const": "devices.pair_listen",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Public ID for enrollment with a coordinator. -> `String`",
+      "properties": {
+        "method": {
+          "const": "devices.identity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Ask an internet worker to reconnect on demand. -> `Empty`",
+      "properties": {
+        "method": {
+          "const": "devices.connect",
+          "type": "string"
+        },
+        "params": {
+          "properties": {
+            "peer_id": {
+              "$ref": "#/$defs/PeerId"
+            }
+          },
+          "required": [
+            "peer_id"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Publish an invitation on the configured coordinator. -> `PairingSession`",
+      "properties": {
+        "method": {
+          "const": "devices.internet_listen",
           "type": "string"
         }
       },

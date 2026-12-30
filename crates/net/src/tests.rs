@@ -247,6 +247,34 @@ async fn kept(peer: PairedPeer) -> Result<PairedPeer> {
     Ok(peer)
 }
 
+#[tokio::test]
+async fn internet_pairing_requires_the_introduced_identity_even_with_the_code() {
+    let (listener, caller, other) = (device(), device(), device());
+    let invitation = "af".repeat(16);
+    let pending = listener.node.listen_for(card("Worker", true), Some(invitation.clone())).unwrap();
+    let code = pending.code.clone();
+    let address = listener.address();
+    assert!(!listener.node.0.pairing.expect("gone", other.node.peer_id().clone()));
+    assert!(listener.node.0.pairing.expect(&invitation, caller.node.peer_id().clone()));
+    let waiting = tokio::spawn(pending.wait(kept));
+    for _ in 0..3 {
+        assert!(
+            soon(other.node.pair_connect(&address, &code, &card("Unrelated", false), kept)).await.is_err()
+        );
+    }
+    soon(caller.node.pair_connect(&address, &code, &card("Controller", false), kept)).await.unwrap();
+    assert_eq!(&soon(waiting).await.unwrap().unwrap().id, caller.node.peer_id());
+    assert!(listener.node.0.pairing.invitation().is_none());
+}
+
+#[tokio::test]
+async fn loopback_test_identity_cannot_contact_a_coordinator() {
+    let d = device();
+    d.node.configure_internet("invalid.example", Default::default());
+    assert!(d.node.internet_listen(card("Worker", true)).await.is_err());
+    assert!(d.node.0.pairing.invitation().is_none());
+}
+
 fn wrong(code: &str) -> String {
     let first = if code.starts_with('0') { '1' } else { '0' };
     format!("{first}{}", &code[1..])
@@ -783,18 +811,29 @@ async fn dual_stack_socket_shows_plain_ipv4() {
 
 /// Carries datagrams to `target` and drops every answer, like a sender that
 /// forged its address. Returns once the target answered `wanted` connections.
-async fn one_way(near: tokio::net::UdpSocket, target: SocketAddr, wanted: usize) -> tokio::net::UdpSocket {
+async fn one_way(
+    near: tokio::net::UdpSocket,
+    target: SocketAddr,
+    wanted: usize,
+    mut connect: impl FnMut(),
+) -> tokio::net::UdpSocket {
     let far = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
     far.connect(target).await.unwrap();
     let (mut out, mut back) = (vec![0; 65_536], vec![0; 65_536]);
     let mut answered = HashSet::new();
+    // Keep every connection pending, but pace the test sender by Retry
+    // responses so a small UDP queue cannot drop a synchronized burst.
+    connect();
     while answered.len() < wanted {
         tokio::select! {
             r = near.recv(&mut out) => drop(far.send(&out[..r.unwrap()]).await.unwrap()),
             r = far.recv(&mut back) => {
                 // A long header has flags, a version and then the ID the sender chose.
-                if r.unwrap() > 6 && back[0] & 0x80 != 0 {
-                    answered.insert(back[6..6 + back[5] as usize].to_vec());
+                if r.unwrap() > 6 && back[0] & 0x80 != 0
+                    && answered.insert(back[6..6 + back[5] as usize].to_vec())
+                    && answered.len() < wanted
+                {
+                    connect();
                 }
             }
         }
@@ -813,8 +852,9 @@ async fn silent_senders_do_not_keep_paired_devices_out() {
     let stranger = device();
     let tls = tls::client_config(&stranger.identity, Policy::AnyKey, ALPN_PEER, &config()).unwrap();
     let connect = || stranger.node.0.endpoint.connect_with(tls.clone(), address, "x.invalid").unwrap();
-    let _half_open: Vec<_> = (0..70).map(|_| connect()).collect();
-    let _far = soon(one_way(near, b.address().parse().unwrap(), 70)).await;
+    let mut half_open = Vec::new();
+    let _far = soon(one_way(near, b.address().parse().unwrap(), 70, || half_open.push(connect()))).await;
+    assert_eq!(half_open.len(), 70);
 
     let remote = a.worker(&b);
     soon(remote.wait_connected()).await;

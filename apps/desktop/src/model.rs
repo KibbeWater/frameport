@@ -78,6 +78,7 @@ pub enum Op {
     },
     Discover,
     PairShow,
+    Identity,
     PairEnter,
     PairCancel,
     Revoke(PeerId),
@@ -151,6 +152,7 @@ pub enum Reply {
     Devices(Vec<PeerRecord>),
     Discovery(Discovery),
     Pairing(PairingSession),
+    Identity(String),
     Device(Box<PeerRecord>),
     Approvals(Vec<Approval>),
     Approval(Box<Approval>),
@@ -188,7 +190,9 @@ impl Reply {
             R::JobsLogs { .. } => Self::Logs(read(value)?),
             R::DevicesList => Self::Devices(read(value)?),
             R::DevicesDiscover => Self::Discovery(read(value)?),
-            R::DevicesPairListen => Self::Pairing(read(value)?),
+            R::DevicesIdentity => Self::Identity(read(value)?),
+            R::DevicesConnect { .. } => Self::Done,
+            R::DevicesPairListen | R::DevicesInternetListen => Self::Pairing(read(value)?),
             R::DevicesPairConnect { .. } | R::DevicesSetPermissions { .. } => Self::Device(read(value)?),
             R::ApprovalsList { .. } => Self::Approvals(read(value)?),
             R::ApprovalsDecide { .. } => Self::Approval(read(value)?),
@@ -316,6 +320,7 @@ pub struct AppModel {
     pub approvals: Vec<Approval>,
     pub discovery: Option<Discovery>,
     pub pairing: Option<PairingSession>,
+    pub public_id: Option<String>,
     /// The device that paired most recently in this session.
     pub paired: Option<PeerId>,
     pub cache: Option<CacheInfo>,
@@ -363,6 +368,7 @@ impl Default for AppModel {
             approvals: Vec::new(),
             discovery: None,
             pairing: None,
+            public_id: None,
             paired: None,
             cache: None,
             settings: None,
@@ -923,6 +929,7 @@ impl AppModel {
                 self.devices = devices;
             }
             (Reply::Discovery(discovery), _) => self.discovery = Some(discovery),
+            (Reply::Identity(id), _) => self.public_id = Some(id),
             (Reply::Pairing(session), _) => {
                 self.paired = None;
                 self.pairing = Some(session);

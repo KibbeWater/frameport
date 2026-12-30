@@ -332,6 +332,14 @@ pub enum Queue {
 
 #[derive(Debug, Subcommand)]
 pub enum Devices {
+    /// Print this device's public ID for coordinator enrollment
+    Identity,
+    /// Show an internet invitation or read one from standard input
+    Internet {
+        /// Publish an invitation on this worker
+        #[arg(long)]
+        listen: bool,
+    },
     /// List paired devices and their permissions
     List,
     /// Look for devices on the local network. Finding one grants nothing
@@ -615,6 +623,9 @@ mod tests {
             "queue pause",
             "queue resume",
             "devices list",
+            "devices identity",
+            "devices internet",
+            "devices internet --listen",
             "devices discover",
             "devices pair --listen",
             "devices pair 192.0.2.7:4000 --code 123456",

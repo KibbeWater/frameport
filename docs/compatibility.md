@@ -71,6 +71,8 @@ By hand, with macOS on Apple silicon as controller and a Windows 11 computer wit
 
 ## Not verified
 
+The internet pairing trial has a separate [test summary](coordinator.md). A complete render across two independent internet connections has not been verified.
+
 - **Scenes together with a large shader pack on a graphics card.** Both were tested, but apart from each other. Render a short shot first.
 - **A second game on a graphics card.** The measurements that `spare_game` needs for `automatic`, and how much time it saves.
 - **The same frames as an export by hand in Flashback.** [Manifest](manifest.md#ticks-and-frames) has the rule that Frameport uses. An export by hand can have one frame more at the end.

@@ -59,6 +59,7 @@ struct Transport {
 
 struct Open {
     node: Node,
+    host: String,
     /// As in the settings, where zero means any.
     port: u16,
     follower: AbortHandle,
@@ -161,12 +162,29 @@ impl Inner {
         let network = &self.network;
         let mut transport = network.transport.lock().await;
         let settings = self.settings();
-        let peers = self.with_store(|s| s.db.peers()).await?;
+        let host = self.coordinator();
+        let selected = host.clone();
+        let (peers, internet) = self
+            .with_store(move |s| {
+                let peers = s.db.peers()?;
+                let mut internet = std::collections::HashSet::new();
+                if !selected.is_empty() {
+                    for p in peers.iter().filter(|p| !p.revoked) {
+                        if s.db.value::<Option<String>>(&format!("coordinator/{}", p.id))?.flatten().as_ref()
+                            == Some(&selected)
+                        {
+                            internet.insert(p.id.clone());
+                        }
+                    }
+                }
+                Ok((peers, internet))
+            })
+            .await?;
         for peer in &peers {
             let status = if peer.revoked { PeerStatus::Revoked } else { PeerStatus::Trusted };
             network.directory.set(peer.id.clone(), status);
         }
-        if transport.open.as_ref().is_some_and(|o| o.port != settings.listen_port) {
+        if transport.open.as_ref().is_some_and(|o| o.port != settings.listen_port || o.host != host) {
             network.close_node(&mut transport).await;
         }
         let trusted: Vec<_> = peers.into_iter().filter(|p| !p.revoked).collect();
@@ -180,10 +198,14 @@ impl Inner {
             let node = Node::bind(identity, network.directory.clone(), config)?;
             let follower = self.spawn(follow_connections(self.clone(), node.clone(), node.events()));
             *lock(&network.node) = Some(node.clone());
-            transport.open = Some(Open { node, port: settings.listen_port, follower });
+            transport.open = Some(Open { node, port: settings.listen_port, follower, host: host.clone() });
         }
         let Some(Open { node, .. }) = &transport.open else { return Ok(()) };
         self.serve_peers();
+        node.configure_internet(
+            &host,
+            if settings.roles.worker { internet.clone() } else { Default::default() },
+        );
 
         let wanted = |id: &PeerId| settings.roles.controller && trusted.iter().any(|p| p.id == *id);
         lock(&network.remotes).retain(|id, _| wanted(id));
@@ -195,6 +217,7 @@ impl Inner {
                 let remote = node.remote_worker(peer.id.clone(), peer.addresses.clone(), Some(source))?;
                 remotes.insert(peer.id.clone(), Arc::new(remote));
             }
+            remotes[&peer.id].enable_internet(internet.contains(&peer.id));
         }
 
         let searching = lock(&network.found.0).is_some();
@@ -269,19 +292,44 @@ impl Inner {
         DeviceCard { name: settings.device_name.clone(), roles: settings.roles }
     }
 
-    pub async fn pair_listen(self: &Arc<Self>) -> Result<PairingSession> {
-        let pending = self.node().await?.pair_listen(self.card())?;
+    fn coordinator(&self) -> String {
+        let s = self.settings.borrow();
+        if !s.internet {
+            String::new()
+        } else if s.coordinator_host.is_empty() {
+            frameport_net::DEFAULT_HOST.into()
+        } else {
+            s.coordinator_host.clone()
+        }
+    }
+
+    pub async fn public_id(self: &Arc<Self>) -> Result<String> {
+        Ok(self.node().await?.peer_id().to_string())
+    }
+
+    pub async fn pair_listen(self: &Arc<Self>, internet: bool) -> Result<PairingSession> {
+        let node = self.node().await?;
+        let host = internet.then(|| self.coordinator());
+        let pending = if internet {
+            if !self.settings.borrow().roles.worker {
+                return Err(Error::invalid("Enable the worker role to accept internet jobs."));
+            }
+            node.internet_listen(self.card()).await?
+        } else {
+            node.pair_listen(self.card())?
+        };
         let session = PairingSession {
             code: pending.code.clone(),
             expires_at: pending.expires_at.clone(),
             addresses: pending.addresses.clone(),
         };
-        self.spawn(finish_pairing(self.clone(), pending));
+        self.spawn(finish_pairing(self.clone(), pending, host, node));
         Ok(session)
     }
 
     pub async fn pair_connect(self: &Arc<Self>, address: &str, code: &str) -> Result<PeerRecord> {
-        let store = |paired| self.store_peer(paired);
+        let host = address.starts_with("fp1-").then(|| self.coordinator());
+        let store = |paired| self.store_peer(paired, host);
         let peer = self.node().await?.pair_connect(address, code, &self.card(), store).await?;
         self.use_peer(&peer).await;
         Ok(peer)
@@ -290,11 +338,12 @@ impl Inner {
     pub fn pair_cancel(&self) {
         if let Some(node) = &*lock(&self.network.node) {
             node.pair_cancel();
+            node.refresh_internet();
         }
     }
 
     /// Saves a paired device and accepts its calls from now on.
-    async fn store_peer(&self, paired: PairedPeer) -> Result<PeerRecord> {
+    async fn store_peer(&self, paired: PairedPeer, host: Option<String>) -> Result<PeerRecord> {
         let PairedPeer { id, name, roles, address } = paired;
         let known = self.devices().await?.into_iter().find(|p| p.id == id && !p.revoked);
         let record = PeerRecord {
@@ -303,7 +352,7 @@ impl Inner {
             name: if name.eq_ignore_ascii_case(LOCAL) { format!("{name} (paired)") } else { name },
             paired_at: Timestamp::now(),
             last_seen: Some(Timestamp::now()),
-            addresses: vec![address],
+            addresses: if host.is_some() { vec![] } else { vec![address] },
             permissions: known.map_or_else(Permissions::default, |k| k.permissions),
             revoked: false,
             connected: false,
@@ -311,7 +360,11 @@ impl Inner {
         };
         // Held so that `apply_network` cannot bring back an older answer.
         let _unchanged = self.network.transport.lock().await;
-        let (saved, _) = self.with_store(move |s| s.db.pair_peer(&record)).await?;
+        if host.as_ref().is_some_and(|h| h.is_empty() || *h != self.coordinator()) {
+            return Err(Error::invalid("Internet settings changed. Pair again."));
+        }
+        let (saved, _) =
+            self.with_store(move |s| s.db.pair_with_coordinator(&record, host.as_deref())).await?;
         self.network.directory.set(id, PeerStatus::Trusted);
         Ok(saved)
     }
@@ -323,6 +376,9 @@ impl Inner {
         self.apply_network(true).await;
         if let Some(remote) = self.network.remote(&peer.id) {
             remote.retry_now(peer.addresses.first().cloned());
+            if peer.roles.worker && peer.addresses.is_empty() {
+                remote.request_connection();
+            }
         }
         self.start_lane(WorkerTarget::Peer(peer.id.clone()));
     }
@@ -340,6 +396,7 @@ impl Inner {
         if let Some(runtime) = self.local.runtime() {
             runtime.forget_peer(&peer).await?;
         }
+        self.apply_network(false).await;
         self.poke();
         Ok(())
     }
@@ -361,7 +418,9 @@ impl Inner {
         let peer = peer.clone();
         let recorded = self.with_store(move |s| {
             if address.is_some() {
-                s.db.peer_seen(&peer, address.as_deref())?;
+                let internet =
+                    s.db.value::<Option<String>>(&format!("coordinator/{peer}"))?.flatten().is_some();
+                s.db.peer_seen(&peer, address.as_deref().filter(|_| !internet))?;
             }
             s.db.set_peer_connected(&peer, connected).map(drop)
         });
@@ -371,11 +430,12 @@ impl Inner {
     }
 }
 
-async fn finish_pairing(inner: Arc<Inner>, pending: PendingPairing) {
-    match pending.wait(|paired| inner.store_peer(paired)).await {
+async fn finish_pairing(inner: Arc<Inner>, pending: PendingPairing, host: Option<String>, node: Node) {
+    match pending.wait(|paired| inner.store_peer(paired, host)).await {
         Ok(peer) => inner.use_peer(&peer).await,
         Err(e) => tracing::info!(code = ?e.code, "pairing ended: {e}"),
     }
+    node.refresh_internet();
 }
 
 /// The role a device had when it was paired may have changed since.

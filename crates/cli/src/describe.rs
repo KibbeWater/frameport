@@ -128,6 +128,18 @@ const COMMANDS: &[Meta] = &[
     meta("queue pause", &["queue.pause"], &[]),
     meta("queue resume", &["queue.resume"], &[]),
     meta("devices list", &["devices.list"], &[]),
+    meta("devices identity", &["devices.identity"], &[E::AuthorizationRequired]),
+    Meta {
+        constraints: &[
+            "Both devices need enrollment and internet pairing enabled.",
+            "Read the invitation from standard input. With --listen use the second output schema.",
+        ],
+        ..meta(
+            "devices internet",
+            &["devices.pair_connect", "devices.internet_listen"],
+            &[E::InvalidInput, E::AuthorizationRequired, E::WorkerUnavailable],
+        )
+    },
     meta("devices discover", &["devices.discover"], &[]),
     Meta {
         constraints: &[

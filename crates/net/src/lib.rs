@@ -9,6 +9,9 @@
 
 mod discovery;
 mod identity;
+mod internet;
+mod stun;
+pub use frameport_rendezvous::DEFAULT_HOST;
 mod node;
 mod pairing;
 mod remote;

@@ -54,6 +54,21 @@ fn connection_changes_are_journaled_and_reset_on_restart() {
 }
 
 #[test]
+fn internet_enrollment_is_scoped_to_one_pairing() {
+    let h = Home::new();
+    let p = peer("peer_one");
+    let enrolled = || h.db.value::<Option<String>>("coordinator/peer_one").unwrap().flatten();
+    assert!(enrolled().is_none());
+    h.db.pair_with_coordinator(&p, Some("example.org")).unwrap();
+    assert_eq!(enrolled().as_deref(), Some("example.org"));
+    h.db.pair_peer(&p).unwrap();
+    assert!(enrolled().is_none());
+    h.db.pair_with_coordinator(&p, Some("example.org")).unwrap();
+    h.db.revoke_peer(&p.id).unwrap();
+    assert!(enrolled().is_none());
+}
+
+#[test]
 fn every_pairing_is_announced() {
     let h = Home::new();
     let p = peer("peer_one");

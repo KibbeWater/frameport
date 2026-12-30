@@ -47,7 +47,7 @@ impl Pairing {
     fn fields(&mut self, window: &mut Window, cx: &mut Context<Self>) -> &Fields {
         self.fields.get_or_insert_with(|| {
             let mut input = |hint: &'static str| cx.new(|cx| InputState::new(window, cx).placeholder(hint));
-            let (address, code) = (input("Address, for example 192.0.2.10:47800"), input("Code"));
+            let (address, code) = (input("Address or internet invitation"), input("Code"));
             let enter = cx.subscribe(&code, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
                     this.connect(cx);
@@ -60,7 +60,13 @@ impl Pairing {
     fn connect(&mut self, cx: &mut Context<Self>) {
         let Some(fields) = &self.fields else { return };
         let read = |field: &Entity<InputState>| field.read(cx).value().trim().to_owned();
-        let (address, code) = (read(&fields.address), read(&fields.code));
+        let (mut address, mut code) = (read(&fields.address), read(&fields.code));
+        if address.starts_with("fp1-")
+            && let Some((id, pin)) = address.split_once(':')
+        {
+            code = pin.to_owned();
+            address = id.to_owned();
+        }
         if !address.is_empty() && !code.is_empty() {
             app::call(cx, Op::PairEnter, Request::DevicesPairConnect { address, code });
         }
@@ -92,7 +98,15 @@ fn shown_code(model: &AppModel, cx: &App) -> AnyElement {
             .on_click(|_, _, cx| app::call(cx, Op::PairShow, Request::DevicesPairListen))
     };
     let Some(session) = &model.pairing else {
-        return h_flex().child(show("Show a code")).into_any_element();
+        let mut actions = h_flex().gap_3().child(show("Show a code"));
+        if model.settings.as_ref().is_some_and(|s| s.internet && s.roles.worker) {
+            actions = actions.child(
+                op_button("internet-code", "Internet invitation", &Op::PairShow, cx)
+                    .outline()
+                    .on_click(|_, _, cx| app::call(cx, Op::PairShow, Request::DevicesInternetListen)),
+            );
+        }
+        return actions.into_any_element();
     };
     let left = session.expires_at.unix_millis().unwrap_or_default() - format::now_ms();
     if left <= 0 {
@@ -103,6 +117,21 @@ fn shown_code(model: &AppModel, cx: &App) -> AnyElement {
             .into_any_element();
     }
     let minutes = format::count((left as usize).div_ceil(60_000), "minute", "minutes");
+    if let Some(id) = session.addresses.first().filter(|a| a.starts_with("fp1-")) {
+        let invitation = format!("{id}:{}", session.code);
+        return v_flex()
+            .gap_2()
+            .child(dim(format!("Private invitation. Works once for less than {minutes}."), cx))
+            .child(mono(invitation.clone(), cx))
+            .child(
+                h_flex().gap_2().child(copy_button("copy-invitation", "Copy invitation", invitation)).child(
+                    op_button("hide-code", "Cancel", &Op::PairCancel, cx)
+                        .ghost()
+                        .on_click(|_, _, cx| app::call(cx, Op::PairCancel, Request::DevicesPairCancel)),
+                ),
+            )
+            .into_any_element();
+    }
     v_flex()
         .gap_3()
         .child(
@@ -129,6 +158,15 @@ fn shown_code(model: &AppModel, cx: &App) -> AnyElement {
         ))
         .child(mono(session.addresses.join("  "), cx))
         .into_any_element()
+}
+
+fn copy_button(id: &'static str, label: &'static str, value: String) -> Button {
+    Button::new(id)
+        .small()
+        .outline()
+        .icon(IconName::Copy)
+        .label(label)
+        .on_click(move |_, _, cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(value.clone())))
 }
 
 fn found(this: &Entity<Pairing>, model: &AppModel, cx: &App) -> Vec<AnyElement> {
@@ -187,6 +225,20 @@ impl Render for Pairing {
         let connect = this.clone();
         let paired = model.paired.as_ref().and_then(|id| model.devices.iter().find(|d| d.id == *id));
         let mut show = vec![shown_code(model, cx)];
+        if model.settings.as_ref().is_some_and(|s| s.internet) {
+            if let Some(id) = &model.public_id {
+                show.push(mono(id.clone(), cx));
+                show.push(copy_button("copy-enrollment", "Copy device ID", id.clone()).into_any_element());
+            } else {
+                show.push(
+                    op_button("show-id", "Show ID for coordinator enrollment", &Op::Identity, cx)
+                        .outline()
+                        .on_click(|_, _, cx| app::call(cx, Op::Identity, Request::DevicesIdentity))
+                        .into_any_element(),
+                );
+            }
+            show.extend(op_error(&Op::Identity, model, cx));
+        }
         show.extend([Op::PairShow, Op::PairCancel].iter().filter_map(|op| op_error(op, model, cx)));
         let mut enter = found(&this, model, cx);
         enter.push(

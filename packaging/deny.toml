@@ -27,12 +27,12 @@ allow = [
     "Zlib",
     "bzip2-1.0.6",
 ]
-# Copyleft for its own files only, and used unchanged. Each one is listed, so
-# that a new one is a decision.
+# List each exception so a new one is a decision.
 exceptions = [
     { crate = "cbindgen", allow = ["MPL-2.0"] }, # runs during the build only
     { crate = "dwrote", allow = ["MPL-2.0"] },
     { crate = "option-ext", allow = ["MPL-2.0"] },
+    { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] }, # unmodified Mozilla root certificates
 ]
 private = { ignore = true }
 

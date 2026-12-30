@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/desktop", "xtask"]
+exclude = ["coordinator"]
 # The GPUI app is slow to build and is opted into with `-p frameport-desktop`.
 default-members = ["crates/*", "xtask"]
 
