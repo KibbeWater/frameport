@@ -93,13 +93,16 @@ impl JobState {
     }
 }
 
-/// Which side of the pair should do the work.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// Which computer should do the work.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkerTarget {
     /// This machine, through the same queue.
     Local,
     Peer(PeerId),
+    /// Whichever computer of the network is free first. Only a pool job that
+    /// no worker has taken yet has it.
+    Pool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -118,7 +121,11 @@ pub struct Job {
     /// Covers the manifest and every snapshotted input.
     pub input_digest: Digest,
     pub profile_revision: Digest,
+    /// The worker of the current attempt. `pool` until a worker takes a pool job.
     pub worker: WorkerTarget,
+    /// Any free worker may take the job. Each new attempt goes back to the pool.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pool: bool,
     /// Tracked separately from `state`, which is the last confirmed state.
     pub worker_connected: bool,
     pub created_at: Timestamp,

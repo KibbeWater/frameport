@@ -351,7 +351,9 @@ impl Inner {
             warnings.extend(report.warnings);
         }
         let target = self.resolve_worker(worker.as_deref()).await?;
-        if let Some(info) = self.last_info(&target).await? {
+        if target == WorkerTarget::Pool {
+            self.check_pool(&request.shots, &mut warnings).await?;
+        } else if let Some(info) = self.last_info(&target).await? {
             for shot in &request.shots {
                 // A renderer that is not ready now may be when the shot's turn comes.
                 let (later, never): (Vec<_>, Vec<_>) =
@@ -461,12 +463,97 @@ impl Inner {
             let target = self.resolve_worker(Some(name)).await?;
             inputs.sort();
             inputs.dedup();
-            self.validate_on(&target, &manifest, revision.as_ref(), &inputs, &mut report).await?;
+            if target == WorkerTarget::Pool {
+                self.validate_pool(&manifest, revision.as_ref(), &inputs, &mut report).await?;
+            } else {
+                self.validate_on(&target, &manifest, revision.as_ref(), &inputs, &mut report).await?;
+            }
         } else {
             report.unverified.push("Everything about the worker, because none was named.".into());
         }
         report.valid = report.errors.is_empty();
         Ok(report)
+    }
+
+    /// Refuses shots that no worker of the pool can ever render, judged by
+    /// what each one said last. A worker that never said anything may.
+    async fn check_pool(&self, shots: &[ShotManifest], warnings: &mut Vec<String>) -> Result<()> {
+        let mut members = Vec::new();
+        for target in self.pool_members().await? {
+            let info = self.last_info(&target).await?;
+            members.push((self.worker_name(&target).await, info));
+        }
+        for shot in shots {
+            let mut refusals = Vec::new();
+            let mut some_can = false;
+            for (name, info) in &members {
+                let Some(info) = info else {
+                    some_can = true;
+                    continue;
+                };
+                let never: Vec<_> =
+                    capability_errors(info, shot).into_iter().filter(|e| !e.retryable).collect();
+                match never.first() {
+                    None => {
+                        some_can = true;
+                        warnings.extend(
+                            ignored_extensions(info, shot).into_iter().map(|w| format!("{name}: {w}")),
+                        );
+                    }
+                    Some(first) => refusals.push((name.clone(), first.clone(), never)),
+                }
+            }
+            if !some_can && !refusals.is_empty() {
+                return reject(refusals.into_iter().flat_map(|(_, _, never)| never).collect());
+            }
+            for (name, first, _) in refusals {
+                let shot = &shot.external_id;
+                warnings.push(format!(
+                    "{name} cannot render {shot}, so another worker takes it: {}",
+                    first.message
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks the shot against every worker of the pool. What only some
+    /// workers cannot do is a warning, because the others take the shot.
+    async fn validate_pool(
+        &self,
+        manifest: &ShotManifest,
+        revision: Option<&ProfileRevision>,
+        inputs: &[(Digest, u64)],
+        report: &mut ValidationReport,
+    ) -> Result<()> {
+        let members = self.pool_members().await?;
+        if members.is_empty() {
+            let message = "There is no worker yet. Add a rendering computer to the network, or set up a renderer \
+                           on this one.";
+            report.errors.push(preflight(ErrorCode::RendererUnavailable, message).retryable(false));
+            return Ok(());
+        }
+        let mut found = Vec::new();
+        for target in members {
+            let mut theirs = ValidationReport::default();
+            self.validate_on(&target, manifest, revision, inputs, &mut theirs).await?;
+            found.push((self.worker_name(&target).await, theirs));
+        }
+        let able = found.iter().any(|(_, r)| r.errors.is_empty());
+        for (name, theirs) in found {
+            let named = |text: String| format!("{name}: {text}");
+            if able {
+                report.warnings.extend(theirs.errors.into_iter().map(|e| named(e.message)));
+            } else {
+                report
+                    .errors
+                    .extend(theirs.errors.into_iter().map(|e| Error { message: named(e.message), ..e }));
+            }
+            report.warnings.extend(theirs.warnings.into_iter().map(named));
+            report.unverified.extend(theirs.unverified.into_iter().map(named));
+            report.transfer_bytes = report.transfer_bytes.max(theirs.transfer_bytes);
+        }
+        Ok(())
     }
 
     async fn validate_on(

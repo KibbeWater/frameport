@@ -3,7 +3,7 @@ use frameport_core::{
     BatchId, ErrorCode, JobId,
     api::JobFilter,
     event::{Event, EventBody},
-    job::{JobState, Progress, WorkerTarget},
+    job::{Job, JobState, Progress, WorkerTarget},
 };
 use frameport_store::Change;
 
@@ -360,4 +360,93 @@ fn a_failure_is_repeated_completely_or_not_at_all() {
     assert_eq!(h.db.job(&job).unwrap().state, JobState::Cancelling);
     assert_eq!(h.db.value::<u32>("note").unwrap(), Some(1));
     assert_eq!(h.db.latest_cursor().unwrap().0, before.0 + 1, "only the cancellation was recorded");
+}
+
+fn pool_job(h: &Home, external_id: &str) -> Job {
+    let mut shot = h.shot(external_id, external_id);
+    shot.worker = WorkerTarget::Pool;
+    h.db.submit("p", &shot).unwrap().jobs.remove(0)
+}
+
+#[test]
+fn one_worker_claims_a_pool_job() {
+    let h = Home::new();
+    let job = pool_job(&h, "a");
+    assert_eq!((job.worker.clone(), job.pool), (WorkerTarget::Pool, true));
+    let studio = WorkerTarget::Peer("peer_a".into());
+    let attic = WorkerTarget::Peer("peer_b".into());
+    for target in [&WorkerTarget::Local, &studio] {
+        let waiting = h.db.waiting_for(target).unwrap();
+        assert_eq!(waiting.iter().map(|j| &j.id).collect::<Vec<_>>(), [&job.id]);
+    }
+
+    let (claimed, event) = h.db.claim_job(&job.id, 1, &studio).unwrap().unwrap();
+    assert_eq!(
+        (claimed.worker.clone(), claimed.attempt, claimed.state),
+        (studio.clone(), 1, JobState::Queued)
+    );
+    assert!(matches!(event.body, EventBody::JobAssigned { attempt: 1, worker: ref w, .. } if *w == studio));
+    // Too late, and an old attempt cannot be claimed either.
+    assert_eq!(h.db.claim_job(&job.id, 1, &attic).unwrap(), None);
+    assert_eq!(h.db.claim_job(&job.id, 0, &attic).unwrap(), None);
+    assert!(h.db.waiting_for(&attic).unwrap().is_empty());
+    assert_eq!(h.db.job(&claimed.id).unwrap().worker, studio);
+}
+
+#[test]
+fn a_released_pool_job_is_a_new_attempt_for_any_worker() {
+    let h = Home::new();
+    let job = pool_job(&h, "a");
+    // Only a job that a worker took can go back.
+    assert_eq!(h.db.change_job(&job.id, 1, Change::Release).unwrap_err().code, ErrorCode::InvalidState);
+    let studio = WorkerTarget::Peer("peer_a".into());
+    h.db.claim_job(&job.id, 1, &studio).unwrap().unwrap();
+    h.set(&job.id, JobState::Transferring);
+
+    let (back, events) = h.db.change_job(&job.id, 1, Change::Release).unwrap();
+    assert_eq!((back.worker, back.attempt, back.state), (WorkerTarget::Pool, 2, JobState::Queued));
+    assert!(matches!(events[0].body, EventBody::JobState { attempt: 2, state: JobState::Queued, .. }));
+    let attempts = h.db.attempts(&job.id).unwrap();
+    assert_eq!(attempts.iter().map(|a| a.state).collect::<Vec<_>>(), [JobState::Cancelled, JobState::Queued]);
+
+    // Resting in the queue counts as well, but a render that began stays.
+    h.db.claim_job(&job.id, 2, &studio).unwrap().unwrap();
+    assert_eq!(h.db.change_job(&job.id, 2, Change::Release).unwrap().0.attempt, 3);
+    h.db.claim_job(&job.id, 3, &studio).unwrap().unwrap();
+    h.set(&job.id, JobState::Rendering);
+    assert_eq!(h.db.change_job(&job.id, 3, Change::Release).unwrap_err().code, ErrorCode::InvalidState);
+    // A pinned job never goes to the pool.
+    let pinned = h.submit("b");
+    assert_eq!(h.db.change_job(&pinned.id, 1, Change::Release).unwrap_err().code, ErrorCode::InvalidState);
+}
+
+#[test]
+fn every_new_attempt_of_a_pool_job_goes_back_to_the_pool() {
+    let h = Home::new();
+    let job = pool_job(&h, "a");
+    let pinned = h.submit("b");
+    for (id, worker) in [(&job.id, WorkerTarget::Peer("peer_a".into())), (&pinned.id, WorkerTarget::Local)] {
+        if worker != WorkerTarget::Local {
+            h.db.claim_job(id, 1, &worker).unwrap().unwrap();
+        }
+        h.set(id, JobState::Preparing);
+        let back = h.db.change_job(id, 1, Change::TakeBack).unwrap().0;
+        h.set(id, JobState::Transferring);
+        h.db.change_job(id, 2, Change::Failed(failure())).unwrap();
+        let retried = h.db.change_job(id, 2, Change::Retry).unwrap().0;
+        let expected = if back.pool { WorkerTarget::Pool } else { WorkerTarget::Local };
+        assert_eq!((back.worker, retried.worker), (expected.clone(), expected));
+    }
+}
+
+#[test]
+fn unclaimed_pool_jobs_wait_for_any_worker() {
+    let h = Home::new();
+    let job = pool_job(&h, "a");
+    let states =
+        |connected| h.db.settle_pool(connected).unwrap().into_iter().map(|j| j.state).collect::<Vec<_>>();
+    assert_eq!(states(false), [JobState::WaitingForWorker]);
+    assert_eq!(states(true), [JobState::Queued]);
+    h.db.claim_job(&job.id, 1, &WorkerTarget::Local).unwrap().unwrap();
+    assert!(states(false).is_empty());
 }

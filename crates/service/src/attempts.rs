@@ -11,14 +11,20 @@ fn automatic_key(job: &JobId) -> String {
     format!("service.automatic_attempts.{job}")
 }
 
+fn moved_key(job: &JobId) -> String {
+    format!("service.moved_attempts.{job}")
+}
+
 /// Attempts that the store started by itself. Written together with the
 /// failure of the previous attempt, so a reader never takes that failure for
-/// the outcome.
-pub(crate) struct Automatic(Vec<u32>);
+/// the outcome. Attempts of a pool job that moved to another worker do not
+/// count as repeats.
+pub(crate) struct Automatic(Vec<u32>, Vec<u32>);
 
 impl Automatic {
     pub fn of(db: &Db, job: &JobId) -> Result<Self> {
-        Ok(Self(db.value(&automatic_key(job))?.unwrap_or_default()))
+        let automatic = db.value(&automatic_key(job))?.unwrap_or_default();
+        Ok(Self(automatic, db.value(&moved_key(job))?.unwrap_or_default()))
     }
 
     /// Whether `attempt` failed and was replaced.
@@ -28,13 +34,23 @@ impl Automatic {
 
     /// How many automatic attempts led to `attempt` since the user last asked.
     pub fn used(&self, attempt: u32) -> u32 {
-        (1..=attempt).rev().take_while(|n| self.0.contains(n)).count() as u32
+        let repeats = (1..=attempt).rev().take_while(|n| self.0.contains(n));
+        repeats.filter(|n| !self.1.contains(n)).count() as u32
     }
 
     /// Records that `attempt` failed and starts the next one, or does neither.
     pub fn repeat(mut self, db: &Db, job: &JobId, attempt: u32, error: Error) -> Result<()> {
         self.0.push(attempt + 1);
         db.fail_and_retry(job, attempt, error, (&automatic_key(job), &self.0)).map(drop)
+    }
+
+    /// Like `repeat`, for a pool job that tries another worker. Does not count
+    /// as a repeat. A crash in between leaves a mark for an attempt that never
+    /// starts, which is harmless.
+    pub fn move_on(mut self, db: &Db, job: &JobId, attempt: u32, error: Error) -> Result<()> {
+        self.1.push(attempt + 1);
+        db.set_value(&moved_key(job), &self.1)?;
+        self.repeat(db, job, attempt, error)
     }
 }
 

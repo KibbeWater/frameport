@@ -17,6 +17,23 @@ use serde_json::json;
 use std::collections::BTreeMap;
 
 const LOCAL: &str = "local";
+const POOL: &str = "pool";
+
+fn worker_key(target: &WorkerTarget) -> &str {
+    match target {
+        WorkerTarget::Local => LOCAL,
+        WorkerTarget::Peer(id) => id.as_str(),
+        WorkerTarget::Pool => POOL,
+    }
+}
+
+fn worker_from_key(key: String) -> WorkerTarget {
+    match key.as_str() {
+        LOCAL => WorkerTarget::Local,
+        POOL => WorkerTarget::Pool,
+        _ => WorkerTarget::Peer(PeerId(key)),
+    }
+}
 
 /// A validated shot whose inputs are already in the object store.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +44,7 @@ pub struct NewJob {
     pub input_digest: Digest,
     /// Must name a saved profile revision.
     pub profile_revision: Digest,
+    /// `Pool` lets any free worker take it.
     pub worker: WorkerTarget,
     /// Absolute destination directory on this machine.
     pub output_dir: String,
@@ -87,6 +105,9 @@ pub enum Change {
     /// Puts a job that did not render yet back in the queue as a new attempt,
     /// because a worker takes every attempt only once.
     TakeBack,
+    /// Gives a pool job that its worker never accepted back to the pool, as a
+    /// new attempt. The caller makes sure that the worker cannot have it.
+    Release,
 }
 
 impl Change {
@@ -96,7 +117,7 @@ impl Change {
             Self::Completed { .. } => JobState::Completed,
             Self::Failed(_) => JobState::Failed,
             Self::Cancelled(_) => JobState::Cancelled,
-            Self::Retry | Self::TakeBack => JobState::Queued,
+            Self::Retry | Self::TakeBack | Self::Release => JobState::Queued,
         }
     }
 }
@@ -362,6 +383,59 @@ impl Db {
         })
     }
 
+    /// Puts every pool job that no worker took in the state that says why it
+    /// waits: `connected` tells whether any worker could take one now. Returns
+    /// them in queue order.
+    pub fn settle_pool(&self, connected: bool) -> Result<Vec<Job>> {
+        self.settle_queue(&WorkerTarget::Pool, connected)
+    }
+
+    /// Queued jobs that `worker` may begin: its own and those of the pool. In
+    /// queue order.
+    pub fn waiting_for(&self, worker: &WorkerTarget) -> Result<Vec<Job>> {
+        self.read(|tx| {
+            tx.prepare_cached(&format!(
+                "{SELECT_JOB} WHERE j.state = 'queued' AND (j.worker = ?1 OR j.worker = ?2) ORDER BY j.seq"
+            ))?
+            .query_and_then([worker_key(worker), POOL], job_from_row)?
+            .collect()
+        })
+    }
+
+    /// Gives a pool job to `worker` for its current attempt. `None` if another
+    /// worker took it first, or it is no longer waiting.
+    pub fn claim_job(&self, id: &JobId, attempt: u32, worker: &WorkerTarget) -> Result<Option<(Job, Event)>> {
+        if *worker == WorkerTarget::Pool {
+            return Err(Error::internal("A job cannot be given to the pool."));
+        }
+        self.write(|tx| {
+            let job = job_by_id(tx, id)?;
+            let waits = matches!(job.state, JobState::Queued | JobState::WaitingForWorker);
+            if job.attempt != attempt || job.worker != WorkerTarget::Pool || !waits {
+                return Ok(None);
+            }
+            let body = EventBody::JobAssigned {
+                batch_id: job.batch_id.clone(),
+                job_id: id.clone(),
+                attempt,
+                worker: worker.clone(),
+            };
+            let event = append(tx, body)?;
+            tx.prepare_cached(
+                "UPDATE jobs SET worker = ?2, state = 'queued', updated_at = ?3, cursor = ?4 WHERE id = ?1",
+            )?
+            .execute(params![
+                id.as_str(),
+                worker_key(worker),
+                event.at.0,
+                int(event.cursor.0)?
+            ])?;
+            tx.prepare_cached("UPDATE attempts SET state = 'queued' WHERE job_id = ?1 AND attempt = ?2")?
+                .execute(params![id.as_str(), attempt])?;
+            Ok(Some((job_by_id(tx, id)?, event)))
+        })
+    }
+
     /// Retries every failed and cancelled member of a batch, all or nothing.
     pub fn retry_failed(&self, batch: &BatchId) -> Result<(Vec<Job>, Vec<Event>)> {
         self.write(|tx| {
@@ -485,8 +559,9 @@ fn insert_job(
     let now = Timestamp::now().0;
     tx.prepare_cached(
         "INSERT INTO jobs (id, project, external_id, batch_id, batch_index, state, attempt, input_digest,
-             profile_revision, worker, created_at, updated_at, progress, cursor, manifest, output_dir, output_label)
-         VALUES (:id, :project, :external_id, :batch, :index, 'queued', 1, :input, :revision, :worker,
+             profile_revision, worker, pool, created_at, updated_at, progress, cursor, manifest, output_dir,
+             output_label)
+         VALUES (:id, :project, :external_id, :batch, :index, 'queued', 1, :input, :revision, :worker, :pool,
              :now, :now, :progress, 0, :manifest, :output_dir, :output_label)",
     )?
     .execute(named_params! {
@@ -497,10 +572,8 @@ fn insert_job(
         ":index": index,
         ":input": new.input_digest.as_str(),
         ":revision": new.profile_revision.as_str(),
-        ":worker": match &new.worker {
-            WorkerTarget::Local => LOCAL,
-            WorkerTarget::Peer(id) => id.as_str(),
-        },
+        ":worker": worker_key(&new.worker),
+        ":pool": new.worker == WorkerTarget::Pool,
         ":now": now,
         ":progress": to_json(&Progress::default())?,
         ":manifest": to_json(&new.manifest)?,
@@ -587,9 +660,23 @@ fn apply(tx: &Transaction<'_>, id: &JobId, attempt: u32, change: &Change) -> Out
         Change::State(s) => !s.is_terminal() && !job.state.is_terminal(),
         Change::Retry => job.state.is_terminal(),
         Change::TakeBack => matches!(job.state, JobState::Transferring | JobState::Preparing),
+        Change::Release => {
+            job.pool
+                && job.worker != WorkerTarget::Pool
+                && matches!(
+                    job.state,
+                    JobState::Queued
+                        | JobState::WaitingForWorker
+                        | JobState::Paused
+                        | JobState::Transferring
+                        | JobState::Preparing
+                )
+        }
         _ => true,
     };
-    if !shape_ok || !job.state.can_become(next) {
+    // A released job may already rest in the queue.
+    let can_become = job.state.can_become(next) || matches!(change, Change::Release);
+    if !shape_ok || !can_become {
         return Err(Error::new(
             ErrorCode::InvalidState,
             Stage::Queue,
@@ -601,8 +688,8 @@ fn apply(tx: &Transaction<'_>, id: &JobId, attempt: u32, change: &Change) -> Out
     let batch_id = job.batch_id.clone();
     let job_id = id.clone();
     let body = match change {
-        Change::Retry | Change::TakeBack => {
-            if matches!(change, Change::TakeBack) {
+        Change::Retry | Change::TakeBack | Change::Release => {
+            if matches!(change, Change::TakeBack | Change::Release) {
                 tx.prepare_cached(
                     "UPDATE attempts SET state = 'cancelled', finished_at = ?3 WHERE job_id = ?1 AND attempt = ?2",
                 )?
@@ -621,6 +708,9 @@ fn apply(tx: &Transaction<'_>, id: &JobId, attempt: u32, change: &Change) -> Out
             insert_attempt(tx, id, attempt)?;
             tx.prepare_cached("UPDATE jobs SET attempt = ?2, progress = ?3 WHERE id = ?1")?
                 .execute(params![id.as_str(), attempt, to_json(&Progress::default())?])?;
+            // Every attempt of a pool job goes to whichever worker is free then.
+            tx.prepare_cached("UPDATE jobs SET worker = ?2 WHERE id = ?1 AND pool")?
+                .execute(params![id.as_str(), POOL])?;
             if let Some(batch) = &batch_id {
                 tx.prepare_cached(
                     "UPDATE batches SET finished_at = NULL, finished_cursor = NULL WHERE id = ?1",
@@ -656,7 +746,11 @@ fn apply(tx: &Transaction<'_>, id: &JobId, attempt: u32, change: &Change) -> Out
     }
     .map(|t| t.0);
     let finished_at = next.is_terminal().then(|| event.at.0.clone());
-    let current = if matches!(change, Change::Retry | Change::TakeBack) { attempt + 1 } else { attempt };
+    let current = if matches!(change, Change::Retry | Change::TakeBack | Change::Release) {
+        attempt + 1
+    } else {
+        attempt
+    };
     tx.prepare_cached(
         "UPDATE jobs SET state = ?2, updated_at = ?3, started_at = ?4, finished_at = ?5, error = ?6,
              artifacts = ?7, cursor = ?8 WHERE id = ?1",
@@ -770,7 +864,6 @@ pub(crate) fn list(tx: &Transaction<'_>, filter: &JobFilter) -> Outcome<Vec<Job>
 }
 
 fn job_from_row(r: &Row<'_>) -> Outcome<Job> {
-    let worker: String = r.get("worker")?;
     Ok(Job {
         id: JobId(r.get("id")?),
         external_id: r.get("external_id")?,
@@ -781,7 +874,8 @@ fn job_from_row(r: &Row<'_>) -> Outcome<Job> {
         attempt: r.get("attempt")?,
         input_digest: tag(r, "input_digest")?,
         profile_revision: tag(r, "profile_revision")?,
-        worker: if worker == LOCAL { WorkerTarget::Local } else { WorkerTarget::Peer(PeerId(worker)) },
+        worker: worker_from_key(r.get("worker")?),
+        pool: r.get("pool")?,
         worker_connected: r.get("worker_connected")?,
         created_at: Timestamp(r.get("created_at")?),
         updated_at: Timestamp(r.get("updated_at")?),

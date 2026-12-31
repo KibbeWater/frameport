@@ -307,6 +307,7 @@ fn worker(target: &WorkerTarget) -> String {
     match target {
         WorkerTarget::Local => "local".into(),
         WorkerTarget::Peer(id) => id.to_string(),
+        WorkerTarget::Pool => "any".into(),
     }
 }
 
@@ -439,6 +440,9 @@ pub fn event(e: &Event) -> String {
         B::JobCompleted { job_id, artifacts, .. } => format!("{job_id} completed {}", artifacts.video),
         B::JobFailed { job_id, error, .. } => format!("{job_id} failed: {}", describe(error)),
         B::JobCancelled { job_id, .. } => format!("{job_id} cancelled"),
+        B::JobAssigned { job_id, worker: target, attempt, .. } => {
+            format!("{job_id} goes to {} (attempt {attempt})", worker(target))
+        }
         B::BatchFinished { batch_id, summary: s } => format!(
             "{batch_id} finished: {} completed, {} failed, {} cancelled",
             s.completed.len(),

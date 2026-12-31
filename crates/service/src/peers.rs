@@ -1,6 +1,10 @@
 //! Paired devices: the transport, pairing, connections and trust.
 
-use crate::{lock, service::Inner, workers::LOCAL};
+use crate::{
+    lock,
+    service::Inner,
+    workers::{ANY, LOCAL},
+};
 use frameport_core::{
     Digest, Error, ErrorCode, PeerId, Result, Stage, Timestamp,
     api::{Discovery, PairingSession},
@@ -348,8 +352,12 @@ impl Inner {
         let known = self.devices().await?.into_iter().find(|p| p.id == id && !p.revoked);
         let record = PeerRecord {
             id: id.clone(),
-            // `local` always means this device.
-            name: if name.eq_ignore_ascii_case(LOCAL) { format!("{name} (paired)") } else { name },
+            // `local` always means this device, and `any` the pool.
+            name: if [LOCAL, ANY].iter().any(|n| name.eq_ignore_ascii_case(n)) {
+                format!("{name} (paired)")
+            } else {
+                name
+            },
             paired_at: Timestamp::now(),
             last_seen: Some(Timestamp::now()),
             addresses: if host.is_some() { vec![] } else { vec![address] },

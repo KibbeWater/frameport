@@ -28,7 +28,7 @@ You decide nothing creative here. Framing, camera moves, tick ranges, style and 
 frameport capabilities --json
 ```
 
-Use a worker whose `connected` and `info.accepting_jobs` are true and that lists the renderer you need with `"available": true`. Use a profile name from `profiles`. With more than one worker, always pass `--worker NAME`. `local` is this computer.
+Use a worker whose `connected` and `info.accepting_jobs` are true and that lists the renderer you need with `"available": true`. Use a profile name from `profiles`. `local` is this computer. With more than one worker, pass `--worker NAME` for a particular one, or `--worker any` to let the next free worker take each shot. Without `--worker`, several workers share the shots in this way.
 
 If no worker or profile fits, stop and tell the user what is missing. [Permissions](references/permissions.md) and [recovery](references/recovery.md) list the usual reasons.
 

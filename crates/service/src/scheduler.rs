@@ -5,6 +5,11 @@
 //! load it early, and finished videos are fetched meanwhile. Whatever
 //! interrupts a job, it continues by asking the worker what became of the
 //! attempt.
+//!
+//! A pool job has no worker until a lane with room claims its attempt. A lane
+//! that has nothing to render claims first. Until the worker could have heard
+//! of the attempt, a lane that loses its worker gives the job back to the pool
+//! as a new attempt. After that, the attempt stays with its worker.
 
 use crate::{
     SELF,
@@ -13,6 +18,7 @@ use crate::{
     is_interruption, lock,
     service::Inner,
     transfer::{self, Report},
+    workers::capability_errors,
 };
 use frameport_core::{
     Error, ErrorCode, JobId, PeerId, Result, Stage, Timestamp,
@@ -24,7 +30,7 @@ use frameport_core::{
 use frameport_store::{Change, JobRecord, LogRole};
 use futures::{StreamExt, stream::FuturesUnordered};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::Path,
     sync::{Arc, Mutex},
     time::Duration,
@@ -52,6 +58,36 @@ type Worker = Arc<dyn WorkerEndpoint>;
 pub(crate) struct Backoff {
     lanes: Mutex<Vec<WorkerTarget>>,
     not_before: Mutex<HashMap<JobId, Instant>>,
+    /// Lanes whose worker has nothing to render and would take a job now.
+    idle: Mutex<HashSet<WorkerTarget>>,
+    /// Workers that cannot render a pool job. Forgotten when the user retries.
+    excluded: Mutex<HashMap<JobId, HashSet<WorkerTarget>>>,
+}
+
+impl Backoff {
+    fn is_excluded(&self, job: &JobId, target: &WorkerTarget) -> bool {
+        lock(&self.excluded).get(job).is_some_and(|e| e.contains(target))
+    }
+}
+
+/// Failures that say something about the worker rather than the shot. A pool
+/// job that meets one tries another worker.
+fn is_about_worker(error: &Error) -> bool {
+    matches!(
+        error.code,
+        ErrorCode::RendererUnavailable
+            | ErrorCode::AuthorizationRequired
+            | ErrorCode::PermissionDenied
+            | ErrorCode::PeerRevoked
+            | ErrorCode::ProtocolMismatch
+            | ErrorCode::UnsupportedVersion
+            | ErrorCode::UnsupportedSetting
+            | ErrorCode::UnsupportedExtension
+            | ErrorCode::DependencyMissing
+            | ErrorCode::ActivationFailed
+            | ErrorCode::InsufficientDisk
+            | ErrorCode::LimitExceeded
+    )
 }
 
 fn delay(first: Duration, tries: u32) -> Duration {
@@ -73,7 +109,7 @@ pub(crate) async fn start_lanes(inner: &Arc<Inner>) -> Result<()> {
         })
         .await?;
     inner.start_lane(WorkerTarget::Local);
-    let peers = peers.into_iter().map(|p| WorkerTarget::Peer(p.id));
+    let peers = peers.into_iter().filter(|p| !p.revoked).map(|p| WorkerTarget::Peer(p.id));
     for target in peers.chain(jobs.into_iter().map(|j| j.worker)) {
         inner.start_lane(target);
     }
@@ -91,6 +127,10 @@ struct Next {
 
 impl Inner {
     pub fn start_lane(self: &Arc<Self>, target: WorkerTarget) {
+        if target == WorkerTarget::Pool {
+            // Every worker's lane takes pool jobs.
+            return;
+        }
         let mut lanes = lock(&self.backoff.lanes);
         if !lanes.contains(&target) {
             lanes.push(target.clone());
@@ -106,6 +146,7 @@ impl Inner {
             s.db.change_job(&copy, job.attempt, Change::Retry).map(|(job, _)| job)
         });
         let job = job.await?;
+        lock(&self.backoff.excluded).remove(&job.id);
         self.requeued(&job);
         Ok(job)
     }
@@ -223,6 +264,7 @@ impl Inner {
     /// Records the end of an attempt, and starts another one if that can help.
     async fn fail(&self, record: &JobRecord, error: Error) -> Result<()> {
         let job = record.job.clone();
+        let elsewhere = self.elsewhere(&job, &error).await?;
         let max = self.settings.borrow().max_retries;
         let progress = self.progress.get(&job.id, job.attempt);
         tracing::info!(job = %job.id, attempt = job.attempt, code = ?error.code, "attempt failed: {error}");
@@ -241,6 +283,17 @@ impl Inner {
                     return Ok(None);
                 }
                 let automatic = Automatic::of(&s.db, &job.id)?;
+                if let Some(elsewhere) = &elsewhere {
+                    automatic.move_on(&s.db, &job.id, job.attempt, error.clone())?;
+                    let note = format!(
+                        "Attempt {} failed on this worker and goes to {elsewhere}: {error}\n",
+                        job.attempt
+                    );
+                    if let Err(e) = s.db.append_log(LogRole::Controller, &job.id, job.attempt, &note) {
+                        tracing::warn!(job = %job.id, "could not add to the log: {e}");
+                    }
+                    return Ok(None);
+                }
                 let used = automatic.used(job.attempt);
                 // After an unknown outcome, only the user can know that no export is running.
                 if error.retryable && error.code != ErrorCode::OutcomeUnknown && used < max {
@@ -266,6 +319,44 @@ impl Inner {
         }
         self.progress.forget(&record.job.id);
         self.poke();
+        Ok(())
+    }
+
+    /// Whether a pool job should try another worker after `error`, and which
+    /// workers are left. Excludes this worker from the job if so.
+    async fn elsewhere(&self, job: &Job, error: &Error) -> Result<Option<String>> {
+        if !job.pool || job.worker == WorkerTarget::Pool || !is_about_worker(error) {
+            return Ok(None);
+        }
+        let members = self.pool_members().await?;
+        let left: Vec<_> = members
+            .into_iter()
+            .filter(|m| *m != job.worker && !self.backoff.is_excluded(&job.id, m))
+            .collect();
+        if left.is_empty() {
+            return Ok(None);
+        }
+        lock(&self.backoff.excluded).entry(job.id.clone()).or_default().insert(job.worker.clone());
+        let mut names = Vec::new();
+        for target in &left {
+            names.push(self.worker_name(target).await);
+        }
+        Ok(Some(names.join(", ")))
+    }
+
+    /// Gives a pool job that its worker cannot know back to the pool.
+    async fn release(&self, job: &Job) -> Result<()> {
+        let (id, attempt) = (job.id.clone(), job.attempt);
+        let released = self.with_store(move |s| match s.db.change_job(&id, attempt, Change::Release) {
+            // Someone cancelled or released it meanwhile, which the next turn handles.
+            Err(e) if e.code == ErrorCode::InvalidState => Ok(false),
+            other => other.map(|_| true),
+        });
+        if released.await? {
+            tracing::debug!(job = %job.id, attempt = job.attempt, "back in the pool");
+            self.progress.forget(&job.id);
+            self.poke();
+        }
         Ok(())
     }
 
@@ -330,16 +421,24 @@ impl Inner {
             remote.set_pending_jobs(jobs.iter().any(|j| j.state != JobState::Paused));
         }
         let mut next = Next::default();
-        for job in jobs.iter().filter(|j| j.state.is_active() && !busy.contains(&j.id)) {
+        let open = OpenAttempts::all(&self.store.db)?;
+        let offered = |job: &Job| open.iter().any(|o| o.job == job.id && o.attempt == job.attempt);
+        for job in jobs.iter().filter(|j| !busy.contains(&j.id)) {
+            if !job.state.is_active() {
+                if !connected && job.pool && !offered(job) {
+                    self.release(job).await?;
+                }
+                continue;
+            }
             if connected {
                 next.work.push(self.record_of(job).await?);
                 continue;
             }
-            let open = OpenAttempts::all(&self.store.db)?;
-            if !open.iter().any(|o| o.job == job.id && o.attempt == job.attempt) {
+            if !offered(job) {
                 // The worker cannot know this attempt, so nothing has to be asked.
                 match job.state {
                     JobState::Cancelling => self.finish_cancelled(job).await?,
+                    JobState::Transferring if job.pool => self.release(job).await?,
                     // A refusal means that the user cancelled it, which the next turn handles.
                     JobState::Transferring => {
                         self.advance(job, JobState::WaitingForWorker).await?;
@@ -360,22 +459,87 @@ impl Inner {
             !matches!(j.state, JobState::Queued | JobState::WaitingForWorker | JobState::Transferring)
         };
         let is_full = unrendered.clone().count() >= MAX_AHEAD || !unrendered.clone().all(accepted);
-        if !connected || is_full || jobs.iter().filter(taken).count() >= MAX_OPEN {
+        let has_room = connected && !is_full && jobs.iter().filter(taken).count() < MAX_OPEN;
+        let idle = has_room && unrendered.clone().count() == 0;
+        self.set_idle(target, idle);
+        self.settle_pool().await?;
+        if !has_room {
             return Ok(next);
         }
         let now = Instant::now();
-        for job in jobs.iter().filter(|j| j.state == JobState::Queued && !busy.contains(&j.id)) {
+        let target_copy = target.clone();
+        let waiting = self.with_store(move |s| s.db.waiting_for(&target_copy)).await?;
+        for job in waiting.iter().filter(|j| !busy.contains(&j.id)) {
             let at = lock(&self.backoff.not_before).get(&job.id).copied().filter(|at| *at > now);
-            match at {
-                None => {
-                    next.work.push(self.record_of(job).await?);
-                    next.until = None;
-                    break;
-                }
-                Some(at) => next.until = Some(next.until.map_or(at, |s| s.min(at))),
+            if let Some(at) = at {
+                next.until = Some(next.until.map_or(at, |s| s.min(at)));
+                continue;
+            }
+            if job.worker != WorkerTarget::Pool {
+                next.work.push(self.record_of(job).await?);
+                next.until = None;
+                break;
+            }
+            let record = self.record_of(job).await?;
+            if !self.may_take(target, &record, idle).await? {
+                continue;
+            }
+            let (id, attempt, worker) = (job.id.clone(), job.attempt, target.clone());
+            let claimed = self.with_store(move |s| s.db.claim_job(&id, attempt, &worker)).await?;
+            if let Some((job, _)) = claimed {
+                tracing::debug!(job = %job.id, attempt = job.attempt, worker = ?target, "claimed from the pool");
+                next.work.push(JobRecord { job, ..record });
+                next.until = None;
+                break;
             }
         }
         Ok(next)
+    }
+
+    /// Remembers whether `target` would take a job now. When that changes, the
+    /// other lanes look again, because they may leave a pool job to this one.
+    fn set_idle(&self, target: &WorkerTarget, idle: bool) {
+        let changed = {
+            let mut lanes = lock(&self.backoff.idle);
+            if idle { lanes.insert(target.clone()) } else { lanes.remove(target) }
+        };
+        if changed {
+            self.poke();
+        }
+    }
+
+    /// Whether `target` could render this pool job, judged by what it said last.
+    async fn can_render(&self, target: &WorkerTarget, record: &JobRecord) -> Result<bool> {
+        if self.backoff.is_excluded(&record.job.id, target) {
+            return Ok(false);
+        }
+        let Some(info) = self.last_info(target).await? else { return Ok(false) };
+        Ok(capability_errors(&info, &record.manifest).iter().all(|e| e.retryable))
+    }
+
+    /// Whether this lane should claim a pool job. A lane that renders already
+    /// leaves it to a lane with nothing to do.
+    async fn may_take(&self, target: &WorkerTarget, record: &JobRecord, idle: bool) -> Result<bool> {
+        if !self.pool_members().await?.contains(target) || !self.can_render(target, record).await? {
+            return Ok(false);
+        }
+        if idle {
+            return Ok(true);
+        }
+        let others: Vec<_> = lock(&self.backoff.idle).iter().filter(|t| *t != target).cloned().collect();
+        for other in others {
+            if self.endpoint(&other).is_some() && self.can_render(&other, record).await? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Puts pool jobs that no worker took in the state that says why they wait.
+    async fn settle_pool(&self) -> Result<()> {
+        let members = self.pool_members().await?;
+        let connected = members.iter().any(|m| self.endpoint(m).is_some());
+        self.with_store(move |s| s.db.settle_pool(connected).map(drop)).await
     }
 
     async fn record_of(&self, job: &Job) -> Result<JobRecord> {
@@ -409,13 +573,14 @@ impl Inner {
         Ok(Some(Error::new(ErrorCode::PeerRevoked, Stage::Queue, message)))
     }
 
-    /// An earlier attempt whose good export is still on the worker.
+    /// An earlier attempt whose good export is still on its worker. A pool job
+    /// may have had its earlier attempts on other workers.
     pub async fn retained(&self, record: &JobRecord) -> Result<Option<Shipment>> {
         let job = &record.job;
         let mut open = OpenAttempts::all(&self.store.db)?;
         open.retain(|o| o.job == job.id && o.attempt <= job.attempt);
-        let Some(worker) = self.endpoint(&job.worker).filter(|_| !open.is_empty()) else { return Ok(None) };
-        for OpenAttempt { attempt: source, .. } in open.into_iter().rev() {
+        for OpenAttempt { attempt: source, worker: target, .. } in open.into_iter().rev() {
+            let Some(worker) = self.endpoint(&target) else { continue };
             let status = worker.job_status(SELF, &job.id, source).await?;
             if let Some(result) = status.filter(|s| s.state == JobState::Returning).and_then(|s| s.result) {
                 let record = record.clone();

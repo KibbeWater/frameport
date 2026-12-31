@@ -219,7 +219,7 @@ pub enum Catalog {
 pub struct Validate {
     /// Shot or batch manifest. Relative inputs resolve against its directory
     pub file: PathBuf,
-    /// Also check against this worker. Uses the service
+    /// Also check against this worker, or every worker with `any`. Uses the service
     #[arg(long)]
     pub worker: Option<String>,
     /// Also check this directory for files that are in the way
@@ -231,7 +231,8 @@ pub struct Validate {
 pub struct Submit {
     /// Shot or batch manifest. Relative inputs resolve against its directory
     pub file: PathBuf,
-    /// Worker name or ID, or `local`. Defaults to the service's choice
+    /// Worker name or ID, `local`, or `any` for the next free worker. Defaults to the only worker, or
+    /// `any` when there are several
     #[arg(long)]
     pub worker: Option<String>,
     /// Directory on this machine for the finished files

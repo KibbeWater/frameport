@@ -671,6 +671,9 @@ impl AppModel {
                     job.error = Some(error);
                 });
             }
+            EventBody::JobAssigned { job_id, attempt, worker, .. } => {
+                self.edit(&job_id, attempt, cursor, &at, |job| job.worker = worker);
+            }
             EventBody::BatchFinished { batch_id, summary } => {
                 let mut body = format!("{} of {} shots are ready", summary.completed.len(), summary.total);
                 for (n, what) in [(summary.failed.len(), "failed"), (summary.cancelled.len(), "cancelled")] {
@@ -742,6 +745,10 @@ impl AppModel {
             job.finished_at = None;
             job.error = None;
             job.artifacts = None;
+            if job.pool {
+                // A new attempt of a pool job waits for any worker again.
+                job.worker = frameport_core::job::WorkerTarget::Pool;
+            }
             self.logs.remove(id);
             self.reports.remove(id);
         }

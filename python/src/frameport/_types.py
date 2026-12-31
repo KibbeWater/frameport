@@ -84,7 +84,8 @@ JobState: TypeAlias = Literal[
 OverallState: TypeAlias = Literal["offline", "ready", "active", "paused", "attention"]
 
 WorkerTarget = NewType("WorkerTarget", str)
-"""``local`` or a peer ID. Either can be passed as ``worker``."""
+"""``local``, a peer ID, or ``pool`` while a pool job waits for any free worker.
+``local`` and a peer ID can be passed as ``worker``, and ``any`` for the pool."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -255,6 +256,9 @@ class Job:
     input_digest: str
     profile_revision: str
     worker: WorkerTarget
+    """The worker of the current attempt."""
+    pool: bool = False
+    """Any free worker may take it. Each new attempt goes back to the pool."""
     worker_connected: bool
     created_at: str
     updated_at: str
@@ -356,6 +360,13 @@ class JobCancelled(JobEvent):
 
 
 @dataclass(frozen=True, kw_only=True)
+class JobAssigned(JobEvent):
+    """A worker took a pool job for this attempt."""
+
+    worker: WorkerTarget
+
+
+@dataclass(frozen=True, kw_only=True)
 class BatchFinished(Event):
     """Every member is finished. Repeats if a retried member finishes again."""
 
@@ -414,6 +425,7 @@ _EVENTS: dict[str, type[Event]] = {
     "job.completed": JobCompleted,
     "job.failed": JobFailed,
     "job.cancelled": JobCancelled,
+    "job.assigned": JobAssigned,
     "batch.finished": BatchFinished,
     "queue.changed": QueueChanged,
     "hosted.changed": HostedChanged,
@@ -538,7 +550,7 @@ def _build(kind: Any, value: Any) -> Any:
     if kind is Any:
         return value
     if kind is WorkerTarget:
-        return value if value == "local" else _build(str, value["peer"])
+        return value if value in ("local", "pool") else _build(str, value["peer"])
     if dataclasses.is_dataclass(kind):
         _expect(dict, value)
         return cast(Any, kind)(

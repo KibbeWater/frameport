@@ -84,6 +84,7 @@ pub fn worker(target: &WorkerTarget, workers: &[WorkerEntry]) -> String {
     match target {
         WorkerTarget::Local => "This computer".into(),
         WorkerTarget::Peer(id) => peer_name(id, workers),
+        WorkerTarget::Pool => "Next free computer".into(),
     }
 }
 

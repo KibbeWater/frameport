@@ -194,6 +194,10 @@
           "$ref": "#/$defs/Digest",
           "description": "Covers the manifest and every snapshotted input."
         },
+        "pool": {
+          "description": "Any free worker may take the job. Each new attempt goes back to the pool.",
+          "type": "boolean"
+        },
         "profile_revision": {
           "$ref": "#/$defs/Digest"
         },
@@ -221,7 +225,8 @@
           "$ref": "#/$defs/Timestamp"
         },
         "worker": {
-          "$ref": "#/$defs/WorkerTarget"
+          "$ref": "#/$defs/WorkerTarget",
+          "description": "The worker of the current attempt. `pool` until a worker takes a pool job."
         },
         "worker_connected": {
           "description": "Tracked separately from `state`, which is the last confirmed state.",
@@ -351,7 +356,7 @@
       "type": "string"
     },
     "WorkerTarget": {
-      "description": "Which side of the pair should do the work.",
+      "description": "Which computer should do the work.",
       "oneOf": [
         {
           "const": "local",
@@ -369,6 +374,11 @@
             "peer"
           ],
           "type": "object"
+        },
+        {
+          "const": "pool",
+          "description": "Whichever computer of the network is free first. Only a pool job that\nno worker has taken yet has it.",
+          "type": "string"
         }
       ]
     }

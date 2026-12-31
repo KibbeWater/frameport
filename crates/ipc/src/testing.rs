@@ -181,6 +181,7 @@ pub fn job(id: &str, state: JobState) -> Job {
         input_digest: Digest::of(id.as_bytes()),
         profile_revision: Digest::of(b"profile"),
         worker: WorkerTarget::Local,
+        pool: false,
         worker_connected: true,
         created_at: at.clone(),
         updated_at: at,

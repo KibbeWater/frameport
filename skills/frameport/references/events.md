@@ -21,6 +21,7 @@ Each line is one JSON object with `schema_version`, `cursor`, `at` and `type`. T
 | `job.cancelled` | The job was cancelled. Has `error` | yes |
 | `batch.finished` | Every shot of the batch has ended. Has `summary` | yes |
 | `job.state` | The job moved to a new `state` | no |
+| `job.assigned` | A worker took a pool job. Has `worker` | no |
 | `job.progress` | Transfer or render progress. Needs `--progress` | no |
 | `queue.changed` | The queue was paused or resumed | no |
 | `hosted.changed` | This computer has more or less work for other computers | no |

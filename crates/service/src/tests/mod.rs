@@ -3,6 +3,7 @@
 
 mod api;
 mod delivery;
+mod pool;
 mod queue;
 mod remote;
 mod watch;

@@ -20,6 +20,8 @@ use tokio::time::timeout;
 
 /// Accepted wherever a request names a worker.
 pub(crate) const LOCAL: &str = "local";
+/// Accepted where a request names the worker of a new shot: any free worker.
+pub(crate) const ANY: &str = "any";
 const BRIDGE: &str = "frameport-bridge.jar";
 /// How long a list may wait for one worker.
 const INFO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -162,6 +164,7 @@ impl Inner {
             WorkerTarget::Peer(id) => {
                 self.network.remote(id).filter(|r| r.is_connected()).map(|r| r as Arc<dyn WorkerEndpoint>)
             }
+            WorkerTarget::Pool => None,
         }
     }
 
@@ -170,6 +173,7 @@ impl Inner {
             WorkerTarget::Peer(id) if self.network.error(id).is_some() => {
                 self.network.error(id).expect("it was just there")
             }
+            WorkerTarget::Pool => Error::invalid("Name a worker. `any` is only for new shots."),
             _ => Error::new(
                 ErrorCode::WorkerUnavailable,
                 Stage::Preflight,
@@ -207,6 +211,7 @@ impl Inner {
                 let key = info_key(id);
                 self.with_store(move |s| s.db.value(&key)).await
             }
+            WorkerTarget::Pool => Ok(None),
         }
     }
 
@@ -225,36 +230,55 @@ impl Inner {
                 let (key, copy) = (info_key(id), info.clone());
                 self.with_store(move |s| s.db.set_value(&key, &copy)).await?;
             }
+            WorkerTarget::Pool => {}
         }
         Ok(info)
     }
 
-    /// Finds the worker a request names. Without a name there must be only
-    /// one candidate.
+    /// Finds the worker a request names. Without a name, a single candidate
+    /// takes it, and with several the pool does.
     pub async fn resolve_worker(&self, name: Option<&str>) -> Result<WorkerTarget> {
-        let peers = self.with_store(|s| s.db.peers()).await?;
         match name {
             Some(LOCAL) => Ok(WorkerTarget::Local),
-            Some(name) => find_peer(&peers, name).map(|p| WorkerTarget::Peer(p.id.clone())),
-            None => {
-                let renders_here = self.local.last_info().is_some_and(|i| !i.renderers.is_empty());
-                let mut names: Vec<&str> = Vec::from_iter(renders_here.then_some(LOCAL));
-                let remote: Vec<_> = peers.iter().filter(|p| !p.revoked && p.roles.worker).collect();
-                names.extend(remote.iter().map(|p| p.name.as_str()));
-                match (names.len(), remote.first()) {
-                    (1, Some(peer)) => Ok(WorkerTarget::Peer(peer.id.clone())),
-                    (1, None) => Ok(WorkerTarget::Local),
-                    (0, _) => Err(Error::new(
-                        ErrorCode::RendererUnavailable,
-                        Stage::Preflight,
-                        "There is no worker yet. Pair a rendering device, or set up a renderer on this one.",
-                    )
-                    .retryable(false)),
-                    _ => Err(Error::invalid(format!(
-                        "More than one worker could render this. Choose one of: {}.",
-                        names.join(", ")
-                    ))),
-                }
+            Some(ANY) => Ok(WorkerTarget::Pool),
+            Some(name) => {
+                let peers = self.with_store(|s| s.db.peers()).await?;
+                find_peer(&peers, name).map(|p| WorkerTarget::Peer(p.id.clone()))
+            }
+            None => match &self.pool_members().await?[..] {
+                [] => Err(Error::new(
+                    ErrorCode::RendererUnavailable,
+                    Stage::Preflight,
+                    "There is no worker yet. Add a rendering computer to the network, or set up a renderer on \
+                     this one.",
+                )
+                .retryable(false)),
+                [one] => Ok(one.clone()),
+                _ => Ok(WorkerTarget::Pool),
+            },
+        }
+    }
+
+    /// Every worker that may take pool jobs: this machine if it can render,
+    /// and every trusted device with the worker role.
+    pub async fn pool_members(&self) -> Result<Vec<WorkerTarget>> {
+        let peers = self.with_store(|s| s.db.peers()).await?;
+        let renders_here = self.local.last_info().is_some_and(|i| !i.renderers.is_empty());
+        let mut members = Vec::from_iter(renders_here.then_some(WorkerTarget::Local));
+        let remote = peers.into_iter().filter(|p| !p.revoked && p.roles.worker);
+        members.extend(remote.map(|p| WorkerTarget::Peer(p.id)));
+        Ok(members)
+    }
+
+    /// How a request names `target`.
+    pub async fn worker_name(&self, target: &WorkerTarget) -> String {
+        match target {
+            WorkerTarget::Local => LOCAL.into(),
+            WorkerTarget::Pool => ANY.into(),
+            WorkerTarget::Peer(id) => {
+                let peer = id.clone();
+                let found = self.with_store(move |s| s.db.peer(&peer)).await;
+                found.map_or_else(|_| id.to_string(), |p| p.name)
             }
         }
     }

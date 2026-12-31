@@ -2,7 +2,7 @@
 
 use crate::{
     ApprovalId, BatchId, Cursor, Error, JobId, PeerId, Timestamp,
-    job::{Artifacts, JobState, Progress},
+    job::{Artifacts, JobState, Progress, WorkerTarget},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -63,6 +63,15 @@ pub enum EventBody {
         attempt: u32,
         error: Error,
     },
+    /// A worker took a pool job for this attempt.
+    #[serde(rename = "job.assigned")]
+    JobAssigned {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        batch_id: Option<BatchId>,
+        job_id: JobId,
+        attempt: u32,
+        worker: WorkerTarget,
+    },
     /// Every member is terminal. Repeats if a retried member finishes again.
     #[serde(rename = "batch.finished")]
     BatchFinished { batch_id: BatchId, summary: BatchSummary },
@@ -90,7 +99,8 @@ impl EventBody {
             | Self::JobProgress { job_id, .. }
             | Self::JobCompleted { job_id, .. }
             | Self::JobFailed { job_id, .. }
-            | Self::JobCancelled { job_id, .. } => Some(job_id),
+            | Self::JobCancelled { job_id, .. }
+            | Self::JobAssigned { job_id, .. } => Some(job_id),
             _ => None,
         }
     }
@@ -100,7 +110,8 @@ impl EventBody {
             | Self::JobProgress { batch_id, .. }
             | Self::JobCompleted { batch_id, .. }
             | Self::JobFailed { batch_id, .. }
-            | Self::JobCancelled { batch_id, .. } => batch_id.as_ref(),
+            | Self::JobCancelled { batch_id, .. }
+            | Self::JobAssigned { batch_id, .. } => batch_id.as_ref(),
             Self::BatchFinished { batch_id, .. } => Some(batch_id),
             _ => None,
         }

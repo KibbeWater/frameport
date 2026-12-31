@@ -234,7 +234,7 @@ frameport validate [OPTIONS] <FILE>
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `FILE` | path | yes |  | Shot or batch manifest. Relative inputs resolve against its directory. |
-| `--worker` | string | no |  | Also check against this worker. Uses the service. |
+| `--worker` | string | no |  | Also check against this worker, or every worker with `any`. Uses the service. |
 | `--output` | path | no |  | Also check this directory for files that are in the way. |
 
 With --worker, the service is used and started when needed.
@@ -254,7 +254,7 @@ frameport submit [OPTIONS] --output <OUTPUT> <FILE>
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `FILE` | path | yes |  | Shot or batch manifest. Relative inputs resolve against its directory. |
-| `--worker` | string | no |  | Worker name or ID, or `local`. Defaults to the service's choice. |
+| `--worker` | string | no |  | Worker name or ID, `local`, or `any` for the next free worker. Defaults to the only worker, or `any` when there are several. |
 | `--output` | path | yes |  | Directory on this machine for the finished files. |
 | `--project` | string | no |  | Scope for `external_id`. Defaults to the manifest's directory. |
 

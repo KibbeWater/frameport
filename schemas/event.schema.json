@@ -260,6 +260,33 @@
     "Timestamp": {
       "description": "Wall-clock timestamp in RFC 3339 form, UTC.",
       "type": "string"
+    },
+    "WorkerTarget": {
+      "description": "Which computer should do the work.",
+      "oneOf": [
+        {
+          "const": "local",
+          "description": "This machine, through the same queue.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "peer": {
+              "$ref": "#/$defs/PeerId"
+            }
+          },
+          "required": [
+            "peer"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "pool",
+          "description": "Whichever computer of the network is free first. Only a pool job that\nno worker has taken yet has it.",
+          "type": "string"
+        }
+      ]
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -447,6 +474,43 @@
         "job_id",
         "attempt",
         "error"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "A worker took a pool job for this attempt.",
+      "properties": {
+        "attempt": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "batch_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BatchId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "job_id": {
+          "$ref": "#/$defs/JobId"
+        },
+        "type": {
+          "const": "job.assigned",
+          "type": "string"
+        },
+        "worker": {
+          "$ref": "#/$defs/WorkerTarget"
+        }
+      },
+      "required": [
+        "type",
+        "job_id",
+        "attempt",
+        "worker"
       ],
       "type": "object"
     },

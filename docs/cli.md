@@ -22,7 +22,7 @@ frameport watch JOB_ID
 
 `submit` also takes a [batch](manifest.md#batch). Use `watch --batch BATCH_ID` for it.
 
-If only one worker exists, you can leave out `--worker`. With several workers the command asks you to choose.
+If only one worker exists, you can leave out `--worker`. With several workers, the shots go to whichever worker is free first. `--worker any` asks for that explicitly. [Which computer renders](jobs.md#which-computer-renders) explains the rules.
 
 `frameport jobs wait JOB_ID` prints only the last event. Add `--timeout SECONDS` if you cannot wait without a limit. Exit code 6 then means that the render still runs.
 

@@ -350,6 +350,43 @@
           "type": "object"
         },
         {
+          "description": "A worker took a pool job for this attempt.",
+          "properties": {
+            "attempt": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "batch_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "job_id": {
+              "$ref": "#/$defs/JobId"
+            },
+            "type": {
+              "const": "job.assigned",
+              "type": "string"
+            },
+            "worker": {
+              "$ref": "#/$defs/WorkerTarget"
+            }
+          },
+          "required": [
+            "type",
+            "job_id",
+            "attempt",
+            "worker"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Every member is terminal. Repeats if a retried member finishes again.",
           "properties": {
             "batch_id": {
@@ -579,6 +616,10 @@
           "$ref": "#/$defs/Digest",
           "description": "Covers the manifest and every snapshotted input."
         },
+        "pool": {
+          "description": "Any free worker may take the job. Each new attempt goes back to the pool.",
+          "type": "boolean"
+        },
         "profile_revision": {
           "$ref": "#/$defs/Digest"
         },
@@ -606,7 +647,8 @@
           "$ref": "#/$defs/Timestamp"
         },
         "worker": {
-          "$ref": "#/$defs/WorkerTarget"
+          "$ref": "#/$defs/WorkerTarget",
+          "description": "The worker of the current attempt. `pool` until a worker takes a pool job."
         },
         "worker_connected": {
           "description": "Tracked separately from `state`, which is the last confirmed state.",
@@ -755,7 +797,7 @@
       "type": "object"
     },
     "WorkerTarget": {
-      "description": "Which side of the pair should do the work.",
+      "description": "Which computer should do the work.",
       "oneOf": [
         {
           "const": "local",
@@ -773,6 +815,11 @@
             "peer"
           ],
           "type": "object"
+        },
+        {
+          "const": "pool",
+          "description": "Whichever computer of the network is free first. Only a pool job that\nno worker has taken yet has it.",
+          "type": "string"
         }
       ]
     }

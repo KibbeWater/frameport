@@ -12,7 +12,7 @@ use tokio::net::UdpSocket;
 use tokio_util::task::AbortOnDropHandle;
 
 /// Stands between two devices and can cut the connection.
-struct Cable {
+pub(super) struct Cable {
     address: SocketAddr,
     /// Bytes that may still pass towards the worker.
     budget: Arc<AtomicU64>,
@@ -21,7 +21,7 @@ struct Cable {
     _task: AbortOnDropHandle<()>,
 }
 
-const OPEN: u64 = u64::MAX / 2;
+pub(super) const OPEN: u64 = u64::MAX / 2;
 
 impl Cable {
     async fn to(port: u16) -> Self {
@@ -62,7 +62,7 @@ impl Cable {
         Self { address, budget, returns, _task: AbortOnDropHandle::new(task) }
     }
 
-    fn allow(&self, bytes: u64) {
+    pub(super) fn allow(&self, bytes: u64) {
         self.budget.store(bytes, SeqCst);
     }
 
@@ -82,19 +82,30 @@ struct Pair {
     cable: Cable,
 }
 
+/// A device that only renders.
+pub(super) fn renderer(name: &str) -> Settings {
+    Settings { roles: Roles { controller: false, worker: true }, ..settings(name) }
+}
+
+/// Pairs `desk` with `worker`, which shows the code. Calls go through a cable.
+pub(super) async fn pair_through_cable(desk: &Device, worker: &Device) -> Cable {
+    let session: PairingSession = worker.call(Request::DevicesPairListen).await;
+    let port = session.addresses[0].rsplit(':').next().unwrap().parse().unwrap();
+    let cable = Cable::to(port).await;
+    let connect = Request::DevicesPairConnect { address: cable.address.to_string(), code: session.code };
+    let peer: PeerRecord = desk.call(connect).await;
+    let name: Settings = worker.call(Request::SettingsGet).await;
+    assert_eq!(peer.name, name.device_name);
+    cable
+}
+
 impl Pair {
     async fn new() -> Self {
-        let studio = Settings { roles: Roles { controller: false, worker: true }, ..settings("Studio") };
         let (desk, studio) = tokio::join!(
             Device::with(Settings { simulated_renderer: false, ..settings("Desk") }),
-            Device::with(studio)
+            Device::with(renderer("Studio"))
         );
-        let session: PairingSession = studio.call(Request::DevicesPairListen).await;
-        let port = session.addresses[0].rsplit(':').next().unwrap().parse().unwrap();
-        let cable = Cable::to(port).await;
-        let connect = Request::DevicesPairConnect { address: cable.address.to_string(), code: session.code };
-        let peer: PeerRecord = desk.call(connect).await;
-        assert_eq!(peer.name, "Studio");
+        let cable = pair_through_cable(&desk, &studio).await;
         let pair = Self { desk, studio, cable };
         pair.connects(true).await;
         pair

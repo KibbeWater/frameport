@@ -84,6 +84,7 @@ fn find_worker(mut workers: Vec<WorkerEntry>, name: &str) -> Result<WorkerEntry>
     workers.retain(|w| match w.target {
         WorkerTarget::Local => name == w.name,
         WorkerTarget::Peer(_) => name.eq_ignore_ascii_case(&w.name),
+        WorkerTarget::Pool => false,
     });
     match workers.len() {
         0 => Err(Error::not_found(format!("Worker '{name}'"))),

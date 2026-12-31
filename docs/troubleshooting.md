@@ -18,7 +18,7 @@ frameport jobs logs JOB_ID
 | `paused` | The queue is paused | `frameport queue resume` |
 | `queued` for a long time | Another shot is rendering | Wait. A worker renders one shot at a time |
 | `preparing` for a long time | The shot before it is rendering | Wait. Its files are on the worker already |
-| "Choose one of: …" | You have several workers | Add `--worker NAME` |
+| `queued` with `"worker": "pool"` | Every worker is busy, or none has the renderer the shot needs | Wait, or check `frameport workers list` |
 
 ## The worker has no renderer
 

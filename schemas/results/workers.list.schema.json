@@ -259,7 +259,7 @@
       "type": "object"
     },
     "WorkerTarget": {
-      "description": "Which side of the pair should do the work.",
+      "description": "Which computer should do the work.",
       "oneOf": [
         {
           "const": "local",
@@ -277,6 +277,11 @@
             "peer"
           ],
           "type": "object"
+        },
+        {
+          "const": "pool",
+          "description": "Whichever computer of the network is free first. Only a pool job that\nno worker has taken yet has it.",
+          "type": "string"
         }
       ]
     }

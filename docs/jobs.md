@@ -5,7 +5,7 @@
 | State | Meaning |
 | --- | --- |
 | `queued` | Recorded. Its turn has not come |
-| `waiting_for_worker` | The chosen worker is not connected. The job starts when it returns |
+| `waiting_for_worker` | The chosen worker is not connected, or for a pool job no worker is. The job starts when one returns |
 | `paused` | The queue is paused |
 | `transferring` | Inputs and profile content go to the worker |
 | `preparing` | The worker has the shot. It sets up the game, or waits for the shot before it |
@@ -20,6 +20,23 @@
 A job is `completed` only after the video, report, log and extra files are complete, checked and in the output directory. The video appears last.
 
 A worker gets the next shot while the current one renders, so two shots can be active at once. Only one of them is `rendering`.
+
+## Which computer renders
+
+`--worker` decides:
+
+| Value | The shot goes to |
+| --- | --- |
+| A device name or ID | That worker. The shot waits for it if it is away |
+| `local` | This computer |
+| `any` | The next free worker of the [network](pairing.md) |
+| Nothing | The only worker if there is one, otherwise `any` |
+
+A shot with `any` is a pool job. The job's `worker` is `pool` until a worker takes it, and `pool` is `true`. A worker with nothing to render takes the next pool job first. A busy worker takes one as its next shot only when no other worker is free. So a faster computer renders more shots of a batch, and the shots of a batch can finish out of order.
+
+A worker takes a pool job only if it has the renderer and the settings the shot needs. If it refuses the shot anyway, for example because its owner does not allow it or a version does not fit, the shot goes to another worker. This is no repeat and does not count against `max_retries`. The job fails only if no worker is left. The job's log says when a shot moved on.
+
+If a worker goes away before it has accepted the shot, the shot goes back to the pool as a new attempt. Once a worker has accepted it, the shot stays there, because that worker may already be rendering it. Each repeat and each `retry` goes back to the pool too.
 
 ## Files
 
@@ -56,6 +73,7 @@ If a finished video could not be delivered, for example because your disk is ful
 | Type | Sent when |
 | --- | --- |
 | `job.state` | A job changes its state |
+| `job.assigned` | A worker takes a [pool job](#which-computer-renders) |
 | `job.progress` | Bytes or frames advance. At most twice per second. Not stored |
 | `job.completed`, `job.failed`, `job.cancelled` | A job ends |
 | `batch.finished` | The last job of a batch ends |
