@@ -24,6 +24,6 @@ mod tests;
 
 pub use discovery::{AddressSource, LanDiscovery};
 pub use identity::{Identity, KeyringStore, MemoryStore, SecretStore};
-pub use node::{ConnectionEvent, Link, Node, NodeConfig, PeerDirectory, PeerStatus};
+pub use node::{ConnectionEvent, Link, Membership, Node, NodeConfig, PeerDirectory, PeerStatus};
 pub use pairing::{DeviceCard, PairedPeer, PendingPairing};
 pub use remote::RemoteWorker;

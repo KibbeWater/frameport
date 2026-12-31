@@ -7,7 +7,8 @@ use crate::{
     wire::{self, Hello, Sender},
 };
 use frameport_core::{
-    Error, ErrorCode, PEER_PROTOCOL_MIN, PEER_PROTOCOL_VERSION, PeerId, Result, traits::WorkerEndpoint,
+    Error, ErrorCode, PEER_PROTOCOL_MIN, PEER_PROTOCOL_VERSION, PeerId, Result, peer::Member,
+    traits::WorkerEndpoint,
 };
 use futures::{StreamExt, stream::FuturesUnordered};
 use quinn::{Connection, ConnectionError, Endpoint, Incoming, crypto::rustls::HandshakeData};
@@ -41,6 +42,12 @@ pub enum PeerStatus {
     Trusted,
     Revoked,
     Unknown,
+}
+
+/// Answers another member's list of devices with this device's list.
+#[async_trait::async_trait]
+pub trait Membership: Send + Sync {
+    async fn exchange(&self, from: &PeerId, theirs: Vec<Member>) -> Result<Vec<Member>>;
 }
 
 /// The caller's record of paired devices.
@@ -123,6 +130,7 @@ pub(crate) struct Inner {
     /// Offered only while a code is shown.
     pairing_tls: Arc<quinn::ServerConfig>,
     worker: RwLock<Option<Arc<dyn WorkerEndpoint>>>,
+    membership: RwLock<Option<Arc<dyn Membership>>>,
     peers: Mutex<HashMap<PeerId, Peer>>,
     events: broadcast::Sender<ConnectionEvent>,
 }
@@ -162,6 +170,7 @@ impl Node {
             pairing: pairing::Slot::default(),
             pairing_tls,
             worker: RwLock::default(),
+            membership: RwLock::default(),
             peers: Mutex::default(),
             events: broadcast::channel(256).0,
         });
@@ -198,6 +207,11 @@ impl Node {
     /// Exposes `worker` to paired peers. `None` refuses further calls.
     pub fn serve(&self, worker: Option<Arc<dyn WorkerEndpoint>>) {
         *self.0.worker.write().unwrap() = worker;
+    }
+
+    /// Answers other members' lists of devices. `None` refuses them.
+    pub fn share_members(&self, membership: Option<Arc<dyn Membership>>) {
+        *self.0.membership.write().unwrap() = membership;
     }
 
     /// Connection changes from now on. A receiver that lags misses the oldest
@@ -394,11 +408,12 @@ impl Inner {
         while let Ok((send, recv)) = connection.accept_bi().await {
             let Ok(permit) = calls.clone().acquire_owned().await else { break };
             let worker = self.worker.read().unwrap().clone();
+            let membership = self.membership.read().unwrap().clone();
             let (peer, max) = (peer.clone(), self.config.max_message_bytes);
             // Not tied to the connection: a call that already started, such as
             // accepting a job, finishes even when the controller goes away.
             tokio::spawn(async move {
-                serve::call(worker, peer, Sender::new(send), recv, max).await;
+                serve::call(worker, membership, peer, Sender::new(send), recv, max).await;
                 drop(permit);
             });
         }

@@ -9,6 +9,7 @@ mod delivery;
 mod handler;
 mod launch;
 mod logging;
+mod membership;
 mod peers;
 mod progress;
 mod publish;

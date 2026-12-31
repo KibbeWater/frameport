@@ -10,7 +10,11 @@ use std::{
 use tokio::sync::watch;
 
 /// One entry per schema version, applied in order. Never edit a released entry.
-const MIGRATIONS: &[&str] = &[include_str!("schema.sql"), include_str!("migrations/2-pool.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("schema.sql"),
+    include_str!("migrations/2-pool.sql"),
+    include_str!("migrations/3-network.sql"),
+];
 
 pub(crate) const PRUNED_THROUGH: &str = "events_pruned_through";
 pub(crate) const WORKER_SEQ: &str = "worker_seq";

@@ -47,6 +47,17 @@
     "id": {
       "$ref": "#/$defs/PeerId"
     },
+    "introduced_by": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PeerId"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The member that told this device about it. `None` if the two paired directly."
+    },
     "last_seen": {
       "anyOf": [
         {
@@ -71,6 +82,17 @@
     },
     "revoked": {
       "type": "boolean"
+    },
+    "revoked_at": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Timestamp"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "When it was removed from the network, here or on another member."
     },
     "roles": {
       "$ref": "#/$defs/Roles"

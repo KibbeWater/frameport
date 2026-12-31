@@ -379,7 +379,11 @@ pub async fn devices(session: &Session, command: args::Devices) -> Result<Reply>
         }
         D::Pair { address: Some(address), code: Some(code), .. } => {
             let device: PeerRecord = client.call(Request::DevicesPairConnect { address, code }).await?;
-            Reply::new(&device, format!("Paired with {} ({}).", device.name, device.id))
+            let text = format!(
+                "Paired with {} ({}). The devices it trusts join this one's network within a minute.",
+                device.name, device.id
+            );
+            Reply::new(&device, text)
         }
         D::Pair { cancel: true, .. } => {
             let done: Empty = client.call(Request::DevicesPairCancel).await?;
@@ -392,7 +396,7 @@ pub async fn devices(session: &Session, command: args::Devices) -> Result<Reply>
         D::Revoke { device } => {
             let PeerRecord { id: peer_id, name, .. } = find_device(&client, &device).await?;
             let done: Empty = client.call(Request::DevicesRevoke { peer_id }).await?;
-            Reply::new(&done, format!("Revoked {name}."))
+            Reply::new(&done, format!("Removed {name} from the network."))
         }
         D::Permissions { device, allow, ask, deny } => {
             let mut device = find_device(&client, &device).await?;

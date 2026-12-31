@@ -1,8 +1,8 @@
 use crate::fixture::*;
 use frameport_core::{
-    Digest, ErrorCode, PeerId,
+    Digest, ErrorCode, PeerId, Timestamp,
     event::EventBody,
-    peer::{Caller, Grant, Permission, Permissions},
+    peer::{Caller, Grant, Member, Permission, Permissions, Roles},
     profile::{ApprovalNeed, ContentSource},
 };
 
@@ -159,7 +159,8 @@ fn revoking_removes_everything_the_peer_was_given() {
         events.iter().map(|e| &e.body).collect::<Vec<_>>()[..],
         [
             EventBody::WorkerConnection { connected: false, .. },
-            EventBody::ApprovalDecided { granted: false, .. }
+            EventBody::ApprovalDecided { granted: false, .. },
+            EventBody::DeviceRemoved { .. }
         ]
     ));
     let stored = h.db.peer(&p.id).unwrap();
@@ -168,4 +169,95 @@ fn revoking_removes_everything_the_peer_was_given() {
     assert!(!h.db.has_approved(&caller, &Digest::of(b"jar")).unwrap());
     // A connection racing with the revocation does not count.
     assert!(h.db.set_peer_connected(&p.id, true).unwrap().is_none());
+}
+
+fn at(millis: i64) -> Timestamp {
+    Timestamp::from_unix_millis(1_767_225_600_000 + millis)
+}
+
+fn member(id: &str, joined: i64, removed: Option<i64>) -> Member {
+    Member {
+        id: PeerId(id.into()),
+        name: format!("Device {id}"),
+        roles: Roles { controller: false, worker: true },
+        addresses: vec!["192.0.2.7:4000".into()],
+        joined_at: at(joined),
+        removed_at: removed.map(at),
+    }
+}
+
+const ME: &str = "peer_me";
+const FROM: &str = "peer_from";
+
+fn merge(h: &Home, members: &[Member]) -> frameport_store::Merged {
+    h.db.merge_members(&PeerId(ME.into()), &PeerId(FROM.into()), members).unwrap()
+}
+
+#[test]
+fn another_member_introduces_new_devices() {
+    let h = Home::new();
+    h.db.save_peer(&peer(FROM)).unwrap();
+    let merged = merge(&h, &[member("peer_new", 10, None), member(ME, 0, Some(5)), member(FROM, 0, Some(5))]);
+    assert_eq!(merged.joined.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["peer_new"]);
+    assert!(merged.removed.is_empty());
+    assert!(
+        matches!(&merged.events[..], [e] if matches!(&e.body, EventBody::DeviceJoined { introduced_by, .. } if introduced_by.as_str() == FROM))
+    );
+    let new = h.db.peer(&PeerId("peer_new".into())).unwrap();
+    assert_eq!((new.revoked, new.paired_at, new.permissions), (false, at(10), Permissions::default()));
+    assert_eq!(new.introduced_by, Some(PeerId(FROM.into())));
+    // Neither this device nor the sender changes.
+    assert!(!h.db.peer(&PeerId(FROM.into())).unwrap().revoked);
+    assert!(h.db.peer(&PeerId(ME.into())).is_err());
+    // Hearing it again changes nothing.
+    assert!(!merge(&h, &[member("peer_new", 10, None)]).changed());
+}
+
+#[test]
+fn the_newer_word_about_a_device_wins() {
+    let h = Home::new();
+    merge(&h, &[member("peer_a", 10, None)]);
+    // An old removal does not count.
+    assert!(!merge(&h, &[member("peer_a", 0, Some(5))]).changed());
+    let removed = merge(&h, &[member("peer_a", 10, Some(20))]);
+    assert_eq!(removed.removed, [PeerId("peer_a".into())]);
+    assert!(removed.events.iter().any(|e| matches!(e.body, EventBody::DeviceRemoved { .. })));
+    let record = h.db.peer(&PeerId("peer_a".into())).unwrap();
+    assert_eq!((record.revoked, record.revoked_at), (true, Some(at(20))));
+    // A member that still trusts it from before cannot bring it back.
+    assert!(!merge(&h, &[member("peer_a", 10, None)]).changed());
+    // Joining again later can.
+    let back = merge(&h, &[member("peer_a", 30, None)]);
+    assert_eq!(back.joined.len(), 1);
+    assert!(!h.db.peer(&PeerId("peer_a".into())).unwrap().revoked);
+}
+
+#[test]
+fn a_removal_wins_a_tie_and_is_kept_for_strangers() {
+    let h = Home::new();
+    merge(&h, &[member("peer_a", 10, None)]);
+    assert_eq!(merge(&h, &[member("peer_a", 10, Some(10))]).removed.len(), 1);
+    // A device that left before this one heard of it is remembered as gone.
+    assert!(!merge(&h, &[member("peer_b", 0, Some(5))]).changed());
+    assert!(h.db.peer(&PeerId("peer_b".into())).unwrap().revoked);
+    assert!(!merge(&h, &[member("peer_b", 0, None)]).changed());
+}
+
+#[test]
+fn a_directly_paired_device_keeps_its_permissions() {
+    let h = Home::new();
+    let mut direct = peer("peer_a");
+    direct.paired_at = at(10);
+    direct.permissions.0.insert(Permission::InstallMods, Grant::Allow);
+    h.db.save_peer(&direct).unwrap();
+    let mut news = member("peer_a", 50, None);
+    news.addresses = vec!["198.51.100.4:4000".into()];
+    assert!(!merge(&h, &[news]).changed());
+    let record = h.db.peer(&PeerId("peer_a".into())).unwrap();
+    assert_eq!((record.permissions, record.introduced_by), (direct.permissions, None));
+    assert_eq!(record.addresses, ["192.0.2.1:4000", "198.51.100.4:4000"]);
+    // What this device says about others carries the removal time.
+    h.db.revoke_peer(&PeerId("peer_a".into())).unwrap();
+    let told = h.db.members().unwrap();
+    assert!(told[0].removed_at.is_some());
 }

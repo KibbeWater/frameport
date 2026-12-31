@@ -86,6 +86,12 @@ pub enum EventBody {
     /// known device is paired again.
     #[serde(rename = "device.paired")]
     DevicePaired { peer_id: PeerId, name: String },
+    /// Another member of the network told this device about a new member.
+    #[serde(rename = "device.joined")]
+    DeviceJoined { peer_id: PeerId, name: String, introduced_by: PeerId },
+    /// A device left the network, removed here or on another member.
+    #[serde(rename = "device.removed")]
+    DeviceRemoved { peer_id: PeerId },
     #[serde(rename = "approval.requested")]
     ApprovalRequested { approval_id: ApprovalId, label: String },
     #[serde(rename = "approval.decided")]

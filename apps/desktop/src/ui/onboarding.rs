@@ -150,8 +150,9 @@ impl Onboarding {
             h_flex().gap_2().child(back).child(finish).into_any_element(),
         ];
         self.step(
-            "Pair the other computer",
-            "Open Frameport on both computers. With only one computer, skip this step. You can pair later under Devices.",
+            "Join your other computers",
+            "Open Frameport on both computers. If the other one is already in a network, this computer joins all of \
+             it. With only one computer, skip this step. You can add computers later under Devices.",
             body,
             cx,
         )

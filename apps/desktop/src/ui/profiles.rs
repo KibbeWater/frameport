@@ -844,7 +844,7 @@ fn differences(
         return vec![empty(
             IconName::MonitorSmartphone,
             "No computer to compare with",
-            "Pair a computer that renders, or let this one render under Settings.",
+            "Add a computer that renders under Devices, or let this one render under Settings.",
             vec![go("to-devices", "Open devices", Screen::Devices).into_any_element()],
             cx,
         )];

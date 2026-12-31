@@ -263,9 +263,14 @@ impl Render for Pairing {
                 h_flex()
                     .gap_2()
                     .child(Icon::new(IconName::CircleCheck).size_4().text_color(cx.theme().success))
-                    .child(format!("Paired with {}.", d.name))
+                    .child(format!("{} joined your network.", d.name))
             }))
-            .child(section("Show a code here", Some("Then enter it on the other computer."), show, cx))
+            .child(section(
+                "Show a code here",
+                Some("Then enter it on the computer that joins, or that this one joins."),
+                show,
+                cx,
+            ))
             .child(section("Enter a code from the other computer", None, enter, cx))
     }
 }
@@ -355,6 +360,17 @@ fn permissions(device: &PeerRecord, cx: &App) -> AnyElement {
     section("What this device may do here", None, vec![rows(items.into(), cx)], cx)
 }
 
+/// Who brought the device into the network, as seen from here.
+fn added_by(d: &PeerRecord, model: &AppModel) -> String {
+    match &d.introduced_by {
+        None => "Paired with this computer".into(),
+        Some(id) => model.devices.iter().find(|p| p.id == *id).map_or_else(
+            || "Another computer of the network".into(),
+            |p| format!("{}, which told this computer", p.name),
+        ),
+    }
+}
+
 fn device(d: &PeerRecord, open: bool, this: &Entity<Devices>, model: &AppModel, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let (icon, colour) = if d.connected {
@@ -397,15 +413,18 @@ fn device(d: &PeerRecord, open: bool, this: &Entity<Devices>, model: &AppModel, 
     }
     let (peer_id, op) = (d.id.clone(), Op::Revoke(d.id.clone()));
     let revoke =
-        op_button("revoke", "Revoke access…", &op, cx).danger().outline().on_click(move |_, window, cx| {
+        op_button("revoke", "Remove from network…", &op, cx).danger().outline().on_click(move |_, window, cx| {
             let (peer_id, name) = (peer_id.clone(), name.clone());
             window.open_alert_dialog(cx, move |dialog, _, _| {
                 let peer_id = peer_id.clone();
                 dialog
                     .confirm()
-                    .title(format!("Revoke {name}?"))
-                    .description("It is disconnected and can do nothing here until you pair it again.")
-                    .ok_text("Revoke")
+                    .title(format!("Remove {name}?"))
+                    .description(
+                        "Every computer of your network disconnects it. It can do nothing there until you pair \
+                         it again.",
+                    )
+                    .ok_text("Remove")
                     .ok_variant(ButtonVariant::Danger)
                     .on_ok(move |_, _, cx| {
                         let request = Request::DevicesRevoke { peer_id: peer_id.clone() };
@@ -421,7 +440,8 @@ fn device(d: &PeerRecord, open: bool, this: &Entity<Devices>, model: &AppModel, 
         .child(permissions(d, cx))
         .child(facts(
             vec![
-                ("Paired", text(format::ago(&d.paired_at, format::now_ms()))),
+                ("Joined", text(format::ago(&d.paired_at, format::now_ms()))),
+                ("Added by", text(added_by(d, model))),
                 ("Addresses", mono(d.addresses.join("  "), cx)),
             ],
             cx,
@@ -447,8 +467,9 @@ impl Render for Devices {
         if devices.is_empty() {
             body.push(empty(
                 IconName::MonitorSmartphone,
-                "No paired computers",
-                "Pair the computer you edit on with the one that renders. Both need Frameport open.",
+                "No other computers",
+                "Add the computers that render, or the one you edit on. A computer that joins one of your \
+                 computers joins all of them. Frameport must be open on both.",
                 vec![],
                 cx,
             ));
@@ -461,9 +482,10 @@ impl Render for Devices {
                 .iter()
                 .map(|d| device(d, self.open.as_ref() == Some(&d.id), &this, model, cx))
                 .collect();
-            body.push(section("Paired computers", None, vec![rows(items, cx)], cx));
+            let hint = "A computer that joins any of these joins all of them.";
+            body.push(section("Your network", Some(hint), vec![rows(items, cx)], cx));
         }
-        let label = if self.adding { "Done" } else { "Pair a computer" };
+        let label = if self.adding { "Done" } else { "Add a computer" };
         let action = (!devices.is_empty()).then(|| {
             Button::new("add-device")
                 .small()

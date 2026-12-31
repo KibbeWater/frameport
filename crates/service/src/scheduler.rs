@@ -418,7 +418,8 @@ impl Inner {
         if let WorkerTarget::Peer(id) = target
             && let Some(remote) = self.network.remote(id)
         {
-            remote.set_pending_jobs(jobs.iter().any(|j| j.state != JobState::Paused));
+            let own = jobs.iter().any(|j| j.state != JobState::Paused);
+            remote.set_pending_jobs(own || self.pool_waits_for(target).await?);
         }
         let mut next = Next::default();
         let open = OpenAttempts::all(&self.store.db)?;
@@ -533,6 +534,18 @@ impl Inner {
             }
         }
         Ok(true)
+    }
+
+    /// Whether a pool job waits that `target` might take. A worker reached
+    /// over the internet connects only when it has work, and a pool job
+    /// becomes its work only once it is connected.
+    async fn pool_waits_for(&self, target: &WorkerTarget) -> Result<bool> {
+        if !self.pool_members().await?.contains(target) {
+            return Ok(false);
+        }
+        let target_copy = target.clone();
+        let waiting = self.with_store(move |s| s.db.waiting_for(&target_copy)).await?;
+        Ok(waiting.iter().any(|j| j.worker == WorkerTarget::Pool && !self.backoff.is_excluded(&j.id, target)))
     }
 
     /// Puts pool jobs that no worker took in the state that says why they wait.

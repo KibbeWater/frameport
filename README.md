@@ -21,7 +21,7 @@
   <a href="docs/command-reference.md">CLI reference</a>
 </p>
 
-Frameport turns Minecraft [Flashback](https://modrinth.com/mod/flashback) replays into video clips. Give it a replay, its saved editor state and a tick range. It renders locally or on a paired machine over your LAN, then checks the video and delivers it alongside a report and log.
+Frameport turns Minecraft [Flashback](https://modrinth.com/mod/flashback) replays into video clips. Give it a replay, its saved editor state and a tick range. It renders locally or on the other computers of your network, then checks the video and delivers it alongside a report and log.
 
 Close your terminal or let your agent work on the next cut. The queue keeps running. You can follow each shot from the desktop app, the system tray or a single `watch` command.
 
@@ -78,7 +78,7 @@ For real footage, source builds also need the [Fabric bridge](bridge/README.md).
 
 | What you want to do | How Frameport handles it |
 | --- | --- |
-| **Offload a render** | [Pair a worker](docs/pairing.md) once. It caches shared assets and returns each finished shot directly to your project. |
+| **Offload a render** | [Pair your computers](docs/pairing.md) once. Each shot goes to the next free one, which caches shared assets and returns the finished shot directly to your project. |
 | **Keep a batch consistent** | Save mods, shaders, resource packs and export settings in a [profile](docs/profiles.md). Queued shots keep their revision even if you change the look later. |
 | **Cut a sequence** | Describe [shots and batches](docs/manifest.md) in JSON. Start editing the first clip while the rest render. Resubmitting the same request returns the existing job. |
 | **Composite a shot** | Export H.264 in MP4 or ProRes in MOV. Request [alpha or depth passes](docs/manifest.md#passes-for-compositing) and the [camera pose for every frame](docs/manifest.md#camera-track). |

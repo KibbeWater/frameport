@@ -71,6 +71,15 @@ impl Trio {
     }
 }
 
+/// The worker no longer takes shots from the desk.
+async fn deny_desk(worker: &Device) {
+    let known: Vec<PeerRecord> = worker.call(Request::DevicesList).await;
+    let desk = known.into_iter().find(|p| p.name == "Desk").unwrap();
+    let mut permissions = desk.permissions.clone();
+    permissions.0.insert(Permission::SubmitRenders, Grant::Deny);
+    let _: PeerRecord = worker.call(Request::DevicesSetPermissions { peer_id: desk.id, permissions }).await;
+}
+
 fn slow(name: &str) -> ShotManifest {
     simulated(name, json!({"delay_ms_per_frame": 25}))
 }
@@ -102,11 +111,7 @@ async fn a_worker_that_is_away_leaves_its_shots_to_the_others() {
 #[tokio::test]
 async fn a_shot_that_one_worker_refuses_goes_to_another() {
     let trio = Trio::new().await;
-    let desk_on_attic = trio.attic.call::<Vec<PeerRecord>>(Request::DevicesList).await.remove(0);
-    let mut permissions = desk_on_attic.permissions.clone();
-    permissions.0.insert(Permission::SubmitRenders, Grant::Deny);
-    let request = Request::DevicesSetPermissions { peer_id: desk_on_attic.id, permissions };
-    let _: PeerRecord = trio.attic.call(request).await;
+    deny_desk(&trio.attic).await;
 
     let jobs = trio.submit("refused", ["a", "b", "c"].map(slow).to_vec(), Some("any")).await;
     assert_eq!(trio.workers_of(&jobs).await, HashSet::from([trio.peer("Studio").await]));
@@ -117,11 +122,7 @@ async fn a_shot_that_one_worker_refuses_goes_to_another() {
 async fn a_shot_that_no_worker_takes_fails() {
     let trio = Trio::new().await;
     for worker in [&trio.studio, &trio.attic] {
-        let desk = worker.call::<Vec<PeerRecord>>(Request::DevicesList).await.remove(0);
-        let mut permissions = desk.permissions.clone();
-        permissions.0.insert(Permission::SubmitRenders, Grant::Deny);
-        let _: PeerRecord =
-            worker.call(Request::DevicesSetPermissions { peer_id: desk.id, permissions }).await;
+        deny_desk(worker).await;
     }
     let jobs = trio.submit("nobody", vec![shot("a")], Some("any")).await;
     assert_eq!(trio.desk.fails(&jobs[0].id).await.code, ErrorCode::PermissionDenied);

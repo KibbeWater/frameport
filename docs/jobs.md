@@ -81,6 +81,8 @@ If a finished video could not be delivered, for example because your disk is ful
 | `hosted.changed` | The amount of unfinished work for other computers changes |
 | `worker.connection` | A worker connects or disconnects |
 | `device.paired` | A device was paired, on either side |
+| `device.joined` | Another member told this computer about a new device |
+| `device.removed` | A device was removed from the network, here or on another member |
 | `approval.requested`, `approval.decided` | Someone has to approve something, or has decided |
 
 ```json

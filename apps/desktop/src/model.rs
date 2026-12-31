@@ -703,6 +703,9 @@ impl AppModel {
                 }
                 effects.extend([Topic::Workers, Topic::Devices, Topic::Status].map(Topic::load));
             }
+            EventBody::DeviceJoined { .. } | EventBody::DeviceRemoved { .. } => {
+                effects.extend([Topic::Workers, Topic::Devices, Topic::Status].map(Topic::load));
+            }
             EventBody::DevicePaired { peer_id, .. } => {
                 self.pairing = None;
                 self.paired = Some(peer_id);

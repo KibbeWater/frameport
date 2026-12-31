@@ -177,7 +177,7 @@ pub fn next_step(error: &Error) -> &'static str {
         C::InvalidState => "Wait for the current step to finish, then try again.",
         C::AuthorizationRequired => "Approve the request on the computer that renders, under Devices.",
         C::PermissionDenied => "Allow this under Devices on the computer that renders.",
-        C::PeerRevoked => "Pair the two computers again under Devices.",
+        C::PeerRevoked => "Pair the computer again under Devices.",
         C::PairingFailed => "Show a new code on the other computer and enter it before it expires.",
         C::WorkerUnavailable => {
             "Turn on the other computer and open Frameport there. Queued shots wait for it."

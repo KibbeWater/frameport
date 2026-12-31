@@ -399,6 +399,22 @@ class DevicePaired(Event):
 
 
 @dataclass(frozen=True, kw_only=True)
+class DeviceJoined(Event):
+    """Another member of the network told this device about a new one."""
+
+    peer_id: str
+    name: str
+    introduced_by: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class DeviceRemoved(Event):
+    """The device was removed from the network, here or on another member."""
+
+    peer_id: str
+
+
+@dataclass(frozen=True, kw_only=True)
 class ApprovalRequested(Event):
     approval_id: str
     label: str
@@ -431,6 +447,8 @@ _EVENTS: dict[str, type[Event]] = {
     "hosted.changed": HostedChanged,
     "worker.connection": WorkerConnection,
     "device.paired": DevicePaired,
+    "device.joined": DeviceJoined,
+    "device.removed": DeviceRemoved,
     "approval.requested": ApprovalRequested,
     "approval.decided": ApprovalDecided,
 }

@@ -64,7 +64,7 @@ pub fn roles(s: &Settings, cx: &App) -> [AnyElement; 2] {
 pub fn device_name(s: &Settings, cx: &App) -> AnyElement {
     row(
         "Device name",
-        "Paired computers see this name",
+        "The other computers of your network see this name",
         Field::new("device-name", "Device name", s.device_name.clone(), |t, cx| {
             if t.is_empty() || t.chars().count() > 64 {
                 return Err("Use 1 to 64 characters.".into());

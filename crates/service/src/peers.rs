@@ -2,6 +2,7 @@
 
 use crate::{
     lock,
+    membership::{Share, keep_sharing},
     service::Inner,
     workers::{ANY, LOCAL},
 };
@@ -34,7 +35,7 @@ const FIRST_ANSWERS: Duration = Duration::from_secs(2);
 struct Directory(RwLock<HashMap<PeerId, PeerStatus>>);
 
 impl Directory {
-    fn set(&self, peer: PeerId, status: PeerStatus) {
+    pub(crate) fn set(&self, peer: PeerId, status: PeerStatus) {
         self.0.write().unwrap_or_else(|e| e.into_inner()).insert(peer, status);
     }
 }
@@ -56,7 +57,7 @@ impl AddressSource for Found {
 }
 
 #[derive(Default)]
-struct Transport {
+pub(crate) struct Transport {
     identity: Option<Identity>,
     open: Option<Open>,
 }
@@ -67,6 +68,7 @@ struct Open {
     /// As in the settings, where zero means any.
     port: u16,
     follower: AbortHandle,
+    sharer: AbortHandle,
 }
 
 #[derive(Default)]
@@ -74,8 +76,8 @@ pub(crate) struct Network {
     directory: Arc<Directory>,
     found: Arc<Found>,
     /// Held while anything about the transport changes.
-    transport: tokio::sync::Mutex<Transport>,
-    node: Mutex<Option<Node>>,
+    pub(crate) transport: tokio::sync::Mutex<Transport>,
+    pub(crate) node: Mutex<Option<Node>>,
     remotes: Mutex<HashMap<PeerId, Arc<RemoteWorker>>>,
     /// Why a worker is not connected.
     errors: Mutex<HashMap<PeerId, Error>>,
@@ -90,6 +92,16 @@ impl Network {
 
     pub fn error(&self, peer: &PeerId) -> Option<Error> {
         lock(&self.errors).get(peer).cloned()
+    }
+
+    /// Lets the transport accept or refuse a device from now on.
+    pub fn trust(&self, peer: PeerId, status: PeerStatus) {
+        self.directory.set(peer, status);
+    }
+
+    /// Devices this one calls and that answer now.
+    pub fn connected_remotes(&self) -> Vec<PeerId> {
+        lock(&self.remotes).iter().filter(|(_, r)| r.is_connected()).map(|(id, _)| id.clone()).collect()
     }
 
     pub fn any_connected(&self) -> bool {
@@ -140,6 +152,7 @@ impl Network {
         if let Some(open) = transport.open.take() {
             open.node.shutdown().await;
             open.follower.abort();
+            open.sharer.abort();
         }
     }
 }
@@ -200,9 +213,12 @@ impl Inner {
                 config.listen.set_port(settings.listen_port);
             }
             let node = Node::bind(identity, network.directory.clone(), config)?;
+            node.share_members(Some(Arc::new(Share(Arc::downgrade(self)))));
             let follower = self.spawn(follow_connections(self.clone(), node.clone(), node.events()));
             *lock(&network.node) = Some(node.clone());
-            transport.open = Some(Open { node, port: settings.listen_port, follower, host: host.clone() });
+            let sharer = self.spawn(keep_sharing(Arc::downgrade(self), node.clone()));
+            transport.open =
+                Some(Open { node, port: settings.listen_port, follower, sharer, host: host.clone() });
         }
         let Some(Open { node, .. }) = &transport.open else { return Ok(()) };
         self.serve_peers();
@@ -365,6 +381,8 @@ impl Inner {
             revoked: false,
             connected: false,
             roles,
+            revoked_at: None,
+            introduced_by: None,
         };
         // Held so that `apply_network` cannot bring back an older answer.
         let _unchanged = self.network.transport.lock().await;
@@ -389,12 +407,23 @@ impl Inner {
             }
         }
         self.start_lane(WorkerTarget::Peer(peer.id.clone()));
+        // The other members hear of it.
+        self.share_all();
     }
 
+    /// Removes a device from the network. The other members hear of it.
     pub async fn revoke(self: &Arc<Self>, peer: PeerId) -> Result<()> {
         let id = peer.clone();
         self.with_store(move |s| s.db.revoke_peer(&id)).await?;
         self.network.directory.set(peer.clone(), PeerStatus::Revoked);
+        self.forget_device(&peer).await?;
+        self.share_all();
+        Ok(())
+    }
+
+    /// Ends everything with a device that is no longer trusted.
+    pub(crate) async fn forget_device(self: &Arc<Self>, peer: &PeerId) -> Result<()> {
+        let peer = peer.clone();
         // In this order, `worker_changed` cannot bring the error back.
         lock(&self.network.remotes).remove(&peer);
         lock(&self.network.errors).remove(&peer);
@@ -417,7 +446,8 @@ impl Inner {
         // Another connection with the same device may still be open.
         self.record_connection(&peer_id, node.is_connected(&peer_id), address.filter(|_| connected)).await;
         if link == Link::Worker && connected {
-            self.spawn(learn_worker(self.clone(), peer_id));
+            self.spawn(learn_worker(self.clone(), peer_id.clone()));
+            self.spawn(crate::membership::share_with_task(self.clone(), peer_id));
         }
         self.poke();
     }

@@ -1,6 +1,9 @@
 //! Runs one call from a paired controller against the local worker.
 
-use crate::wire::{self, Reply, Request, Sender};
+use crate::{
+    node::Membership,
+    wire::{self, Reply, Request, Sender},
+};
 use frameport_core::{
     Error, PeerId, Result,
     peer::Caller,
@@ -18,6 +21,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// `peer` comes from the certificate of the connection.
 pub async fn call(
     worker: Option<Arc<dyn WorkerEndpoint>>,
+    membership: Option<Arc<dyn Membership>>,
     peer: PeerId,
     send: Sender,
     mut recv: RecvStream,
@@ -28,6 +32,10 @@ pub async fn call(
         .await
         .unwrap_or_else(|_| Err(unavailable("The request did not arrive in time.")));
     let result = match (request, worker) {
+        (Ok(Request::Members { members }), _) => match membership {
+            Some(membership) => reply.send(membership.exchange(&peer, members).await).await,
+            None => reply.refuse(unavailable("The other device does not share its devices right now.")).await,
+        },
         (Ok(request), Some(worker)) => {
             dispatch(&*worker, &Caller::Peer(peer), request, recv, &mut reply).await
         }
@@ -93,6 +101,7 @@ async fn dispatch(
         Request::Acknowledge { job, attempt } => {
             reply.send(worker.acknowledge(caller, &job, attempt).await).await
         }
+        Request::Members { .. } => unreachable!("answered before the worker is asked"),
         Request::Updates { after } => {
             let mut updates = match worker.updates(caller, after).await {
                 Ok(updates) => updates,

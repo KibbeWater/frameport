@@ -432,7 +432,7 @@ Output: one value with `--json`. Schema: `devices.pair_connect`, `devices.intern
 
 ## `frameport devices list`
 
-List paired devices and their permissions.
+List the devices of your network and whether they are connected.
 
 ```sh
 frameport devices list [OPTIONS]
@@ -452,9 +452,9 @@ Output: one value with `--json`. Schema: `devices.discover`. Exit codes: 0, 1, 2
 
 ## `frameport devices pair`
 
-Pair with another device using a short code.
+Add a device to your network using a short code.
 
-Run with `--listen` on one device. Enter its address and code on the other one.
+Run with `--listen` on one device. Enter its address and code on the other one. Each side joins every device the other one already trusts.
 
 ```sh
 frameport devices pair [OPTIONS] <ADDRESS|--listen|--cancel>
@@ -475,7 +475,7 @@ Output: one value with `--json`. Schema: `devices.pair_connect`, `devices.pair_l
 
 ## `frameport devices revoke`
 
-Remove a device's access at once.
+Remove a device from your network. Every member disconnects it.
 
 ```sh
 frameport devices revoke [OPTIONS] <DEVICE>

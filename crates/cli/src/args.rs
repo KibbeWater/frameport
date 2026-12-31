@@ -341,14 +341,14 @@ pub enum Devices {
         #[arg(long)]
         listen: bool,
     },
-    /// List paired devices and their permissions
+    /// List the devices of your network and whether they are connected
     List,
     /// Look for devices on the local network. Finding one grants nothing
     Discover,
-    /// Pair with another device using a short code
+    /// Add a device to your network using a short code
     ///
     /// Run with `--listen` on one device. Enter its address and code on the
-    /// other one.
+    /// other one. Each side joins every device the other one already trusts.
     #[command(group = ArgGroup::new("mode").required(true))]
     Pair {
         /// Address of the listening device, as host:port
@@ -364,7 +364,7 @@ pub enum Devices {
         #[arg(long, group = "mode")]
         cancel: bool,
     },
-    /// Remove a device's access at once
+    /// Remove a device from your network. Every member disconnects it
     Revoke {
         /// Device ID or unique name
         device: String,

@@ -151,6 +151,8 @@ pub fn peer(id: &str) -> PeerRecord {
         revoked: false,
         connected: false,
         roles: Roles { controller: false, worker: true },
+        revoked_at: None,
+        introduced_by: None,
     }
 }
 

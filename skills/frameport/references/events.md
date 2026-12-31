@@ -27,6 +27,8 @@ Each line is one JSON object with `schema_version`, `cursor`, `at` and `type`. T
 | `hosted.changed` | This computer has more or less work for other computers | no |
 | `worker.connection` | A worker connected or disconnected | no |
 | `device.paired` | A device was paired, on either side | no |
+| `device.joined` | Another member told this computer about a new device | no |
+| `device.removed` | A device was removed from the network, here or on another member | no |
 | `approval.requested`, `approval.decided` | The owner of a worker was asked, or has answered | no |
 
 Ignore types that you do not know.

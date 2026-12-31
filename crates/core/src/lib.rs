@@ -25,7 +25,7 @@ pub const API_VERSION: u32 = 1;
 /// Version of the event envelope.
 pub const EVENT_VERSION: u32 = 1;
 /// Newest peer protocol this build speaks.
-pub const PEER_PROTOCOL_VERSION: u32 = 2;
+pub const PEER_PROTOCOL_VERSION: u32 = 3;
 /// Oldest peer protocol this build still accepts.
 pub const PEER_PROTOCOL_MIN: u32 = 2;
 /// Version of the contract between Rust and the in-game bridge.

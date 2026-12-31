@@ -3,6 +3,7 @@
 
 mod api;
 mod delivery;
+mod network;
 mod pool;
 mod queue;
 mod remote;
@@ -57,6 +58,7 @@ fn options() -> RunOptions {
         },
         quotas: Quotas { reserve_bytes: 0, ..Quotas::default() },
         retry_delay: Duration::from_millis(20),
+        members_every: Duration::from_millis(100),
         ..RunOptions::default()
     }
 }

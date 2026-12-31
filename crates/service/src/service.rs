@@ -58,6 +58,8 @@ pub struct RunOptions {
     pub quotas: Quotas,
     /// Before a failed shot is tried again. Doubles with every attempt.
     pub retry_delay: Duration,
+    /// How often this device swaps lists of devices with the other members.
+    pub members_every: Duration,
     /// This program and its version, to check and undo an update of it.
     pub program: Option<PathBuf>,
     pub version: Version,
@@ -72,6 +74,7 @@ impl Default for RunOptions {
             network: NodeConfig::default(),
             quotas: Quotas::default(),
             retry_delay: Duration::from_secs(5),
+            members_every: Duration::from_secs(20),
             program: std::env::current_exe().ok(),
             version: env!("CARGO_PKG_VERSION").parse().expect("the package version is valid"),
         }

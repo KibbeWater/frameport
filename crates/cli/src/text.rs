@@ -2,7 +2,7 @@
 
 use crate::{output::describe, service::ServiceState};
 use frameport_core::{
-    Error,
+    Error, PeerId,
     api::{
         AttemptLog, CacheInfo, Capabilities, CatalogProject, Discovery, Hardware, ImportResult, OverallState,
         PairingSession, ShaderReport, SpareGame, Status, Submitted, WorkerEntry,
@@ -360,15 +360,18 @@ pub fn logs(logs: &[AttemptLog]) -> String {
 }
 
 pub fn devices(devices: &[PeerRecord]) -> String {
+    let name =
+        |id: &PeerId| devices.iter().find(|d| d.id == *id).map_or_else(|| id.to_string(), |d| d.name.clone());
     table(
-        ["DEVICE", "NAME", "CONNECTED", "LAST SEEN"],
+        ["DEVICE", "NAME", "CONNECTED", "LAST SEEN", "ADDED BY"],
         devices.iter().map(|d| {
-            let state = if d.revoked { "revoked".into() } else { yes(d.connected) };
+            let state = if d.revoked { "removed".into() } else { yes(d.connected) };
             [
                 d.id.to_string(),
                 d.name.clone(),
                 state,
                 d.last_seen.as_ref().map_or("never".into(), |t| t.0.clone()),
+                d.introduced_by.as_ref().map_or("pairing".into(), name),
             ]
         }),
     )
@@ -398,7 +401,10 @@ pub fn pairing(p: &PairingSession) -> String {
         format!("Code: {}", p.code),
         format!("Expires: {}", p.expires_at.0),
         list("Addresses", p.addresses.iter().cloned()),
-        format!("On the other device run `frameport devices pair {address} --code {}`.", p.code),
+        format!(
+            "On the other device run `frameport devices pair {address} --code {}`. Each side joins the other's network.",
+            p.code
+        ),
     ])
 }
 
@@ -455,6 +461,10 @@ pub fn event(e: &Event) -> String {
             format!("{peer_id} {}", if *connected { "connected" } else { "disconnected" })
         }
         B::DevicePaired { peer_id, name } => format!("{peer_id} paired: {name}"),
+        B::DeviceJoined { peer_id, name, introduced_by } => {
+            format!("{peer_id} joined the network: {name}, introduced by {introduced_by}")
+        }
+        B::DeviceRemoved { peer_id } => format!("{peer_id} left the network"),
         B::ApprovalRequested { approval_id, label } => format!("{approval_id} needs approval: {label}"),
         B::ApprovalDecided { approval_id, granted } => {
             format!("{approval_id} {}", if *granted { "approved" } else { "denied" })

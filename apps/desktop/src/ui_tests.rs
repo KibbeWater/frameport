@@ -107,7 +107,7 @@ fn every_screen_opens_by_keyboard_and_names_its_controls(cx: &mut TestAppContext
         "Show in folder",
         "Duplicate",
         "Import mod…",
-        "Pair a computer",
+        "Add a computer",
         "Clear unused files…",
         "Notifications",
         "Create preview",

@@ -183,6 +183,8 @@ impl World {
             revoked: false,
             connected: false,
             roles: Roles::default(),
+            revoked_at: None,
+            introduced_by: None,
         };
         self.store.db.save_peer(&record).unwrap();
         Caller::Peer(id)

@@ -7,7 +7,7 @@
 use frameport_core::{
     Digest, Error, ErrorCode, JobId, Result, Stage,
     job::JobOffer,
-    peer::ArtifactKind,
+    peer::{ArtifactKind, Member},
     profile::ProfileRevision,
     traits::{ByteStream, unavailable},
 };
@@ -104,6 +104,11 @@ pub enum Request {
     Acknowledge {
         job: JobId,
         attempt: u32,
+    },
+    /// The devices the caller knows. The reply has the devices the callee
+    /// knows. Not a worker call: any member of the network answers it.
+    Members {
+        members: Vec<Member>,
     },
 }
 

@@ -1,6 +1,8 @@
 # Pairing
 
-Pairing connects two of your computers. One sends shots, the other one renders them. In Frameport's words, one has the controller role and the other one the worker role. A computer can have both.
+Pairing adds a computer to your network. Computers in the network send shots to each other and render them. In Frameport's words, a computer that sends shots has the controller role, and a computer that renders them has the worker role. A computer can have both.
+
+You pair a new computer with one member of the network. It then joins the whole network. Every member trusts it, and it trusts every member. Shots go to the [next free computer](jobs.md#which-computer-renders).
 
 Both need Frameport and a direct UDP path. Use a local network or VPN, or try [internet pairing](coordinator.md). There is no relay. [Compatibility](compatibility.md) says what has been tested.
 
@@ -30,7 +32,7 @@ frameport workers list
 ```
 
 ```text
-Paired with desktop (peer_b0d532d8ef524f79813e91d14e4d84d16f0473024e745c57bbe04f413b624f48).
+Paired with desktop (peer_b0d532d8ef524f79813e91d14e4d84d16f0473024e745c57bbe04f413b624f48). The devices it trusts join this one's network within a minute.
 ```
 
 The code works once, for 2 minutes. After 3 wrong attempts it is void:
@@ -46,6 +48,22 @@ In a script, `frameport workers wait desktop --timeout 60` returns as soon as th
 If the address of the worker changes, discovery finds it again. Without discovery, give the worker a fixed address and set a fixed `listen_port`.
 
 A firewall on the worker has to allow incoming UDP for Frameport.
+
+## Add more computers
+
+Pair each new computer with any member of the network, in the same way. You do not have to pair it with every member.
+
+The members tell each other about the computers they trust. A controller tells a worker when it connects, and then about every 20 seconds. So a new computer can need up to a minute before every member knows it.
+
+`frameport devices list` shows how each device came in, in the `ADDED BY` column. `pairing` means that you paired the device with this computer. Otherwise the column names the member that told this computer about it.
+
+A computer that joins through another member gets the default permissions below. Change them on each worker if you want something else.
+
+A computer that you paired over the [internet](coordinator.md) joins too, but the other members can reach it only through a local network or a VPN. Pair it over the internet with each member that needs it.
+
+Two networks join when a member of each pairs. Every computer of one network then trusts every computer of the other one.
+
+Trust passes from member to member. Any member can add a computer to the whole network. Only pair computers that you control.
 
 ## What a paired device may do
 
@@ -111,10 +129,18 @@ You can change your mind with the same commands. `approvals list --all` shows pa
 
 Beyond a limit you get `LIMIT_EXCEEDED` or `INSUFFICIENT_DISK`.
 
-## End a pairing
+## Remove a computer
 
 ```sh
 frameport devices revoke laptop
 ```
 
-This closes the connection at once. Either side can do it. The other one gets `PEER_REVOKED`. To connect again, pair again.
+```text
+Removed laptop from the network.
+```
+
+This closes the connection at once. Any member can do it, and it tells the other members. They disconnect the computer too. The removed computer gets `PEER_REVOKED`.
+
+The members remember the removal. A member that still has the computer in its list does not bring it back. To add the computer again, pair it again.
+
+Members tell each other about changes with the time of the change. If two members disagree, the later change wins. If both changed it at the same time, the removal wins. So keep the clocks of your computers correct.

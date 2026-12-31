@@ -2,19 +2,36 @@ use crate::{
     Db,
     db::{json, tag, to_json},
     events::append,
+    fault::Fault,
     fault::Outcome,
     profiles::forget_worker_revisions,
 };
 use frameport_core::{
-    ApprovalId, Digest, Error, PeerId, Result, Timestamp,
+    ApprovalId, Digest, Error, ErrorCode, PeerId, Result, Timestamp,
     event::{Event, EventBody},
-    peer::{Approval, Caller, PeerRecord, Permission, Permissions},
+    peer::{Approval, Caller, Member, PeerRecord, Permission, Permissions},
     profile::ApprovalNeed,
 };
 use rusqlite::{Row, Transaction, params};
 
 const LOCAL: &str = "local";
 const MAX_ADDRESSES: usize = 8;
+
+/// What a list from another member changed here.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Merged {
+    /// Devices that are trusted now and were not before.
+    pub joined: Vec<PeerRecord>,
+    /// Devices that were trusted before and are not any more.
+    pub removed: Vec<PeerId>,
+    pub events: Vec<Event>,
+}
+
+impl Merged {
+    pub fn changed(&self) -> bool {
+        !self.joined.is_empty() || !self.removed.is_empty()
+    }
+}
 
 pub(crate) fn caller_key(caller: &Caller) -> &str {
     match caller {
@@ -102,25 +119,153 @@ impl Db {
     pub fn revoke_peer(&self, id: &PeerId) -> Result<Vec<Event>> {
         self.write(|tx| {
             peer(tx, id)?;
-            let mut events = Vec::from_iter(set_connected(tx, id, false)?);
-            tx.execute("UPDATE peers SET revoked = 1 WHERE id = ?1", [id.as_str()])?;
-            crate::db::put_value(tx, &format!("coordinator/{id}"), &Option::<String>::None)?;
-            forget_worker_revisions(tx, id.as_str(), 0)?;
-            let pending = tx
-                .prepare("SELECT id FROM approvals WHERE caller = ?1 AND granted IS NULL ORDER BY seq")?
-                .query_map([id.as_str()], |r| r.get(0))?
-                .collect::<rusqlite::Result<Vec<String>>>()?;
-            tx.execute("DELETE FROM approvals WHERE caller = ?1", [id.as_str()])?;
-            for approval in pending {
-                events.push(append(
-                    tx,
-                    EventBody::ApprovalDecided { approval_id: ApprovalId(approval), granted: false },
-                )?);
-            }
-            Ok(events)
+            revoke(tx, id, &Timestamp::now())
         })
     }
 
+    /// What this device tells other members: every device it knows, also
+    /// those that left.
+    pub fn members(&self) -> Result<Vec<Member>> {
+        Ok(self.peers()?.into_iter().map(member).collect())
+    }
+
+    /// Takes in what member `from` knows. The newer statement about a device
+    /// wins, and of two equally new ones the removal. Nothing changes about
+    /// this device, and about `from` only its addresses: their pairing decides.
+    pub fn merge_members(&self, me: &PeerId, from: &PeerId, theirs: &[Member]) -> Result<Merged> {
+        self.write(|tx| {
+            let mut merged = Merged::default();
+            if let Some(sender) = theirs.iter().find(|m| m.id == *from)
+                && let Some(known) = peer(tx, from).ok().filter(|k| !k.revoked)
+            {
+                add_addresses(tx, &known, &sender.addresses)?;
+            }
+            for member in theirs.iter().filter(|m| m.id != *me && m.id != *from) {
+                let known = match peer(tx, &member.id) {
+                    Ok(known) => Some(known),
+                    Err(Fault::Core(e)) if e.code == ErrorCode::NotFound => None,
+                    Err(e) => return Err(e),
+                };
+                let leaves = member.removed_at.is_some();
+                match known {
+                    Some(known) if known.revoked == leaves => {
+                        // Both agree. Only details can be news.
+                        if !leaves {
+                            add_addresses(tx, &known, &member.addresses)?;
+                        } else if member.changed_at() > known.changed_at() {
+                            let at = member.removed_at.as_ref().map(|t| &t.0);
+                            tx.execute(
+                                "UPDATE peers SET revoked_at = ?2 WHERE id = ?1",
+                                params![member.id.as_str(), at],
+                            )?;
+                        }
+                        continue;
+                    }
+                    Some(known) => {
+                        let (theirs, ours) = (member.changed_at(), known.changed_at());
+                        if theirs < ours || (theirs == ours && !leaves) {
+                            continue;
+                        }
+                    }
+                    None => {}
+                }
+                if let Some(at) = member.removed_at.as_ref().filter(|_| known_trusted(tx, &member.id)) {
+                    merged.events.extend(revoke(tx, &member.id, at)?);
+                    merged.removed.push(member.id.clone());
+                    continue;
+                }
+                let record = introduced(member, from);
+                save(tx, &record)?;
+                if record.revoked {
+                    // Kept, so that an older word about it cannot bring it back.
+                    continue;
+                }
+                let body = EventBody::DeviceJoined {
+                    peer_id: record.id.clone(),
+                    name: record.name.clone(),
+                    introduced_by: from.clone(),
+                };
+                merged.events.push(append(tx, body)?);
+                merged.joined.push(peer(tx, &record.id)?);
+            }
+            Ok(merged)
+        })
+    }
+}
+
+fn member(record: PeerRecord) -> Member {
+    let removed_at =
+        record.revoked.then(|| record.revoked_at.clone().unwrap_or_else(|| record.paired_at.clone()));
+    Member {
+        id: record.id,
+        name: record.name,
+        roles: record.roles,
+        addresses: record.addresses,
+        joined_at: record.paired_at,
+        removed_at,
+    }
+}
+
+/// The record for a device that another member vouches for, or that it says
+/// left before this device heard of it.
+fn introduced(member: &Member, from: &PeerId) -> PeerRecord {
+    let mut addresses = member.addresses.clone();
+    addresses.truncate(MAX_ADDRESSES);
+    PeerRecord {
+        id: member.id.clone(),
+        name: member.name.clone(),
+        paired_at: member.joined_at.clone(),
+        last_seen: None,
+        addresses,
+        // Trust that comes from another member starts from the defaults.
+        permissions: Permissions::default(),
+        revoked: member.removed_at.is_some(),
+        connected: false,
+        roles: member.roles,
+        revoked_at: member.removed_at.clone(),
+        introduced_by: Some(from.clone()),
+    }
+}
+
+fn known_trusted(tx: &Transaction<'_>, id: &PeerId) -> bool {
+    peer(tx, id).is_ok_and(|p| !p.revoked)
+}
+
+fn add_addresses(tx: &Transaction<'_>, known: &PeerRecord, more: &[String]) -> Outcome<()> {
+    let mut addresses = known.addresses.clone();
+    addresses.extend(more.iter().filter(|a| !known.addresses.contains(a)).cloned());
+    addresses.truncate(MAX_ADDRESSES);
+    if addresses != known.addresses {
+        tx.execute(
+            "UPDATE peers SET addresses = ?2 WHERE id = ?1",
+            params![known.id.as_str(), to_json(&addresses)?],
+        )?;
+    }
+    Ok(())
+}
+
+/// Removes a device from the network. Pairing again starts from nothing.
+fn revoke(tx: &Transaction<'_>, id: &PeerId, at: &Timestamp) -> Outcome<Vec<Event>> {
+    let mut events = Vec::from_iter(set_connected(tx, id, false)?);
+    tx.execute("UPDATE peers SET revoked = 1, revoked_at = ?2 WHERE id = ?1", params![id.as_str(), at.0])?;
+    crate::db::put_value(tx, &format!("coordinator/{id}"), &Option::<String>::None)?;
+    forget_worker_revisions(tx, id.as_str(), 0)?;
+    let pending = tx
+        .prepare("SELECT id FROM approvals WHERE caller = ?1 AND granted IS NULL ORDER BY seq")?
+        .query_map([id.as_str()], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    tx.execute("DELETE FROM approvals WHERE caller = ?1", [id.as_str()])?;
+    for approval in pending {
+        events.push(append(
+            tx,
+            EventBody::ApprovalDecided { approval_id: ApprovalId(approval), granted: false },
+        )?);
+    }
+    events.push(append(tx, EventBody::DeviceRemoved { peer_id: id.clone() })?);
+    Ok(events)
+}
+
+impl Db {
     /// No connection survives a restart.
     pub(crate) fn disconnect_all(&self) -> Result<()> {
         self.write(|tx| {
@@ -245,11 +390,13 @@ impl Db {
 
 fn save(tx: &Transaction<'_>, peer: &PeerRecord) -> Outcome<()> {
     tx.execute(
-        "INSERT INTO peers (id, name, paired_at, last_seen, addresses, permissions, roles, revoked)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        "INSERT INTO peers (id, name, paired_at, last_seen, addresses, permissions, roles, revoked, revoked_at,
+             introduced_by)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT (id) DO UPDATE SET name = excluded.name, paired_at = excluded.paired_at,
              last_seen = excluded.last_seen, addresses = excluded.addresses,
-             permissions = excluded.permissions, roles = excluded.roles, revoked = excluded.revoked",
+             permissions = excluded.permissions, roles = excluded.roles, revoked = excluded.revoked,
+             revoked_at = excluded.revoked_at, introduced_by = excluded.introduced_by",
         params![
             peer.id.as_str(),
             peer.name,
@@ -258,7 +405,9 @@ fn save(tx: &Transaction<'_>, peer: &PeerRecord) -> Outcome<()> {
             to_json(&peer.addresses)?,
             to_json(&peer.permissions)?,
             to_json(&peer.roles)?,
-            peer.revoked
+            peer.revoked,
+            peer.revoked_at.as_ref().map(|t| &t.0),
+            peer.introduced_by.as_ref().map(PeerId::as_str)
         ],
     )?;
     Ok(())
@@ -298,6 +447,8 @@ fn peer_from_row(r: &Row<'_>) -> Outcome<PeerRecord> {
         revoked: r.get("revoked")?,
         connected: r.get("connected")?,
         roles: json(r, "roles")?,
+        revoked_at: r.get::<_, Option<_>>("revoked_at")?.map(Timestamp),
+        introduced_by: r.get::<_, Option<_>>("introduced_by")?.map(PeerId),
     })
 }
 

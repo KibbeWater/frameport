@@ -484,6 +484,48 @@
           "type": "object"
         },
         {
+          "description": "Another member of the network told this device about a new member.",
+          "properties": {
+            "introduced_by": {
+              "$ref": "#/$defs/PeerId"
+            },
+            "name": {
+              "type": "string"
+            },
+            "peer_id": {
+              "$ref": "#/$defs/PeerId"
+            },
+            "type": {
+              "const": "device.joined",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "peer_id",
+            "name",
+            "introduced_by"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A device left the network, removed here or on another member.",
+          "properties": {
+            "peer_id": {
+              "$ref": "#/$defs/PeerId"
+            },
+            "type": {
+              "const": "device.removed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "peer_id"
+          ],
+          "type": "object"
+        },
+        {
           "properties": {
             "approval_id": {
               "$ref": "#/$defs/ApprovalId"

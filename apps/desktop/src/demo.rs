@@ -139,6 +139,8 @@ pub fn devices() -> Vec<PeerRecord> {
         revoked: false,
         connected,
         roles,
+        revoked_at: None,
+        introduced_by: None,
     };
     let mut trusted = Permissions::default();
     trusted.0.insert(Permission::InstallMods, Grant::Allow);

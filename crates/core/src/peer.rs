@@ -75,6 +75,45 @@ pub struct PeerRecord {
     pub revoked: bool,
     pub connected: bool,
     pub roles: Roles,
+    /// When it was removed from the network, here or on another member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revoked_at: Option<Timestamp>,
+    /// The member that told this device about it. `None` if the two paired directly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub introduced_by: Option<PeerId>,
+}
+
+impl PeerRecord {
+    /// The newer of joining and leaving. The latest statement about a device wins.
+    pub fn changed_at(&self) -> i64 {
+        latest(&self.paired_at, self.revoked_at.as_ref())
+    }
+}
+
+/// What members of a network tell each other about the devices they trust.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Member {
+    pub id: PeerId,
+    pub name: String,
+    pub roles: Roles,
+    /// `host:port` hints that worked for the sender, most recent first.
+    pub addresses: Vec<String>,
+    /// When it joined the network.
+    pub joined_at: Timestamp,
+    /// When it was removed from the network, if it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed_at: Option<Timestamp>,
+}
+
+impl Member {
+    pub fn changed_at(&self) -> i64 {
+        latest(&self.joined_at, self.removed_at.as_ref())
+    }
+}
+
+fn latest(joined: &Timestamp, removed: Option<&Timestamp>) -> i64 {
+    let millis = |t: &Timestamp| t.unix_millis().unwrap_or_default();
+    removed.map_or(millis(joined), |r| millis(r).max(millis(joined)))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use frameport_core::{
     Digest, Error, JobId, PeerId, Result, Stage,
     job::JobOffer,
-    peer::{ArtifactKind, BlobNeed, Caller, WorkerInfo, WorkerJobStatus},
+    peer::{ArtifactKind, BlobNeed, Caller, Member, WorkerInfo, WorkerJobStatus},
     profile::{DiffReport, ProfileRevision},
     traits::{ByteStream, WorkerEndpoint, unavailable},
 };
@@ -279,6 +279,12 @@ impl RemoteWorker {
         if !self.is_connected() {
             self.shared.wake.notify_one();
         }
+    }
+
+    /// Tells the other device which devices this one knows, and learns which
+    /// it knows. Works whether or not it renders.
+    pub async fn exchange_members(&self, members: Vec<Member>) -> Result<Vec<Member>> {
+        self.call(Request::Members { members }).await
     }
 
     fn max(&self) -> u32 {
