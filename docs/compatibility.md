@@ -40,6 +40,7 @@ With the simulated renderer, by automated tests on macOS with Apple silicon and 
 | Restart of the service during a render | yes |
 | Pairing, permissions, approvals, revoking | yes, between two services over the loopback address |
 | Remote render with return of the files | yes, in the same way |
+| A network of three or four computers: joining through one member, removing on one member, shots to the next free worker, moving a shot that a worker refuses | yes, between services over the loopback address |
 | Skill for Codex and Claude Code | Installation and every command of its example. Not a run with an agent |
 | MCP server | Protocol and tools with a plain client. Not with every agent |
 
@@ -81,6 +82,7 @@ The internet pairing trial has a separate [test summary](coordinator.md). A comp
 - **Minecraft on macOS as a worker.** The program and the bridge have tests there, but no automated render.
 - **Flashback Turbo.** [Profiles](profiles.md#other-mods-for-flashback) says what it would change.
 - **VPN, networks with IPv6 only, or with several interfaces.**
+- **Several real computers in one network.** How shots spread over workers with different graphics cards.
 - **Updates of real installations.** Automated tests cover installing, updating and going back, with test programs and test keys. The update from 1.0.0 to 1.0.1 is the first real one.
 
 ## Between Frameport versions
